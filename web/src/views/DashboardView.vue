@@ -12,7 +12,7 @@
     </div>
     <!-- 接口失败时卡片上显示「—」并给出提示：留着 0 看上去就像真的一个都没有 -->
     <el-alert v-if="failed" type="error" :closable="false" show-icon
-              title="数据没有取到，卡片上的数暂不可用" style="margin-bottom:16px">
+              title="数据获取失败，卡片数值暂不可用" style="margin-bottom:16px">
       <el-button size="small" @click="load">重新加载</el-button>
     </el-alert>
     <!-- 卡片先立起来（标题 + 0），数据回来再从 0 滚上去：等接口的这几百毫秒里

@@ -4,7 +4,7 @@
     <h2>角色管理</h2>
     <el-alert type="warning" :closable="false">
       <template v-if="coreOnly">
-        您是<b>{{ myDeptName }}</b>骨干：此处列出本部门成员，点「归我管理」将成员归到自己名下，
+        您是<b>{{ myDeptName }}</b>骨干：此处列出本部门成员，点击「归我管理」将成员归到自己名下，
         其可见范围与您一致。其他身份与层级请联系部长。
       </template>
       <template v-else-if="headOnly">
@@ -27,7 +27,7 @@
       <!-- 导出的是当前搜索条件下的全部人，不只这一页 -->
       <el-button @click="exportRoles">导出名单</el-button>
       <RefreshBar :load="load" :at="loadedAt" />
-      <span class="dim">{{ coreOnly ? '只列本部门的成员' : headOnly ? '不搜索时只列本部门的人，添加新成员请搜索学号' : '下方默认不列出仅志愿者身份的同学' }}</span>
+      <span class="dim">{{ coreOnly ? '只列本部门的成员' : headOnly ? '不搜索时仅列出本部门成员，添加新成员请搜索学号' : '下方默认不列出仅志愿者身份的同学' }}</span>
     </div>
 
     <DataCards v-if="narrow" :rows="rows" title-key="name" v-loading="loading"
@@ -377,7 +377,7 @@ function onDeptChange() {
 
 async function save() {
   const d = dlg.value
-  if (!d.roles.length) return ElMessage.warning('至少要保留一个身份')
+  if (!d.roles.length) return ElMessage.warning('至少须保留一个身份')
   d.busy = true
   try {
     await api.put(`/api/staff/roles/${d.row.id}`,
@@ -435,7 +435,7 @@ async function runBatch(dry) {
       b.visible = false
       ElMessage.success(`已调整 ${d.updated.length} 人`
         + (d.skipped.length ? `，跳过 ${d.skipped.length} 人` : '')
-        + (d.not_found.length ? `，${d.not_found.length} 个学号没找到` : ''))
+        + (d.not_found.length ? `，未找到 ${d.not_found.length} 个学号` : ''))
       load()
     }
   } finally { b.busy = false }

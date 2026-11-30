@@ -16,7 +16,7 @@
 
     <!-- 标题是这张码管的签到对象；培训/彩排标在旁边 -->
     <DataCards v-if="narrow" :rows="tasks" title-key="target_name"
-               style="margin-bottom:16px" :fields="[]" empty="还没有签到码">
+               style="margin-bottom:16px" :fields="[]" empty="暂无签到码">
       <template #extra="{ row }">
         <el-tag v-for="k in kindTags(row)" :key="k" size="small" effect="plain">{{ k }}</el-tag>
         <el-tag size="small" :type="row.active ? 'success' : 'info'">

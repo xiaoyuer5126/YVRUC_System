@@ -61,7 +61,7 @@ def test_骨干不能自己上岗_在班的人才能交班(client, db, liaison, 
     assert _set_duty(client, head, liaison.id, lin.id).status_code == 200
     # 在班的人不能撂挑子，要交给具体的人
     r = _set_duty(client, core, liaison.id, "")
-    assert r.status_code == 400 and "交班给谁" in r.json()["detail"]
+    assert r.status_code == 400 and "交接对象" in r.json()["detail"]
     r = _set_duty(client, core, liaison.id, extra_core.id, note="期中考试")
     assert r.status_code == 200, r.text
     assert r.json()["on_duty"]["id"] == extra_core.id

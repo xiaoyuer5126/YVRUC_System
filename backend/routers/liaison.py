@@ -97,7 +97,7 @@ def set_duty(dept_id: str, body: DutyBody, db: OrmSession = Depends(db_session),
             raise HTTPException(400, f"只有{dept.name}的部门骨干或部长可以值班")
     elif not boss:
         # 在班的人不能把班撂下就走：要交给一个具体的人
-        raise HTTPException(400, "请选择交班给谁")
+        raise HTTPException(400, "请选择交接对象")
     if (target.id if target else None) == (cur.id if cur else None):
         raise HTTPException(400, "值班人没有变化")
 

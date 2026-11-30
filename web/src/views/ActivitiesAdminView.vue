@@ -10,7 +10,7 @@
             <el-dropdown-menu>
               <el-dropdown-item v-for="t in docTemplates" :key="t.slot" :command="t"
                                 :disabled="!t.file">
-                {{ t.label }}{{ t.file ? '' : `（${vbDept}还没上传）` }}
+                {{ t.label }}{{ t.file ? '' : `（${vbDept} 尚未上传）` }}
               </el-dropdown-item>
             </el-dropdown-menu>
           </template>
@@ -46,7 +46,7 @@
       <DataCards v-if="narrow" :rows="list" title-key="title" v-loading="loading"
                  :fields="[{ key: 'time_text', label: '时间' },
                            { key: 'location', label: '地点' }]"
-                 empty="还没有活动">
+                 empty="暂无活动">
         <template #extra="{ row }">
           <el-tag size="small" :type="statusType(row.display_status)">{{ row.display_label }}</el-tag>
         </template>
@@ -65,7 +65,7 @@
                      @click="$router.push('/manage/' + row.id)">管理</el-button>
           <el-button size="small" @click="openCopy(row)">复制</el-button>
           <el-popconfirm v-if="row.status === 'approved'"
-                         :title="`发布后学生即可看到活动，${row.publish_hint}，确认？`"
+                         :title="`发布后学生即可看到活动，${row.publish_hint}。确认发布？`"
                          @confirm="transition(row, 'publish')">
             <template #reference><el-button size="small" type="success" plain>发布</el-button></template>
           </el-popconfirm>
@@ -124,7 +124,7 @@
                          @click="$router.push('/manage/' + row.id)">管理</el-button>
               <el-button size="small" link @click="openCopy(row)">复制</el-button>
               <el-popconfirm v-if="row.status === 'approved'"
-                             :title="`发布后学生即可看到活动，${row.publish_hint}，确认？`"
+                             :title="`发布后学生即可看到活动，${row.publish_hint}。确认发布？`"
                              @confirm="transition(row, 'publish')">
                 <template #reference><el-button size="small" type="success" link>发布</el-button></template>
               </el-popconfirm>

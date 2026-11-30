@@ -201,16 +201,16 @@ const gap = row => row.quota - row.existing - row.planned
  *  待分配，也就没什么可排的。后端同样拦，这里先给一句好懂的话。 */
 function notNeeded(forImport) {
   if (!props.shift.needs_assign) {
-    ElMessage.info('这是普通岗位，志愿者报名时就选好了岗位，不需要排班；'
-                   + '个别调整请用名单里的「调岗」')
+    ElMessage.info('该活动为即选岗位，志愿者报名时已选定岗位，无需排班；'
+                   + '如需个别调整，请使用名单中的「调岗」')
     return true
   }
   if (!props.shift.positions.some(s => !s.is_placeholder)) {
-    ElMessage.warning('请先在「岗位设置」里为这一批报名后统一分配建好岗位')
+    ElMessage.warning('请先在「岗位设置」中为该批次创建岗位')
     return true
   }
   if (!forImport && !props.shift.unassigned_count) {
-    ElMessage.info('这一批没有待分配的同学，不需要一键分配；要整体调整可以导入排班')
+    ElMessage.info('该批次没有待分配人员，无需一键分配；如需整体调整，可使用「导入排班」')
     return true
   }
   return false
@@ -243,7 +243,7 @@ async function onImportFile(e) {
   try {
     const d = await uploadFile(`/api/staff/shifts/${props.shift.id}/assign/import`, file)
     if (!d.plan.length && !d.errors.length) {
-      ElMessage.info('排班表里的岗位和现在一样，没有要调整的人')
+      ElMessage.info('排班表中的岗位与当前一致，没有需要调整的人员')
       return
     }
     preview.value = d

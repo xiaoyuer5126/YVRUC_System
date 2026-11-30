@@ -10,7 +10,7 @@
     <AnnouncementPanel v-if="tab === 'announcement'" />
     <el-card v-else shadow="never" v-loading="loading">
       <p class="dim page-note">
-        保存后立即生效，几秒内全平台按新值执行；修改记入操作日志。
+        保存后立即生效，全平台稍后按新值执行；修改记入操作日志。
         <template v-if="tab === '提示分'">提示分每次查看时按全部记录重算，改了分值，所有人的历史分会一起按新分值计算。</template>
       </p>
       <el-form label-position="top" class="set-form">

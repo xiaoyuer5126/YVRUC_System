@@ -53,7 +53,7 @@ async function request(method, url, body, opts = {}) {
       // nginx 自己回的错误页（413 太大、502 后端没起来）不是 JSON，也要提示：
       // 不然表单点了提交毫无反应
       const msg = resp.status === 413 ? t('上传的文件过大，请压缩或少传几份再试')
-        : t('请求失败({0})', [resp.status])
+        : t('请求失败（{0}）', [resp.status])
       if (!opts.silent && !opts.skipErrorToast) ElMessage.error(msg)
       const err = new Error(msg)
       err.status = resp.status
@@ -76,7 +76,7 @@ async function request(method, url, body, opts = {}) {
     const detail = typeof data.detail === 'string'
       ? t(data.detail)
       : (data.detail?.message ? t(data.detail.message)
-         : (JSON.stringify(data.detail) || t('请求失败({0})', [resp.status])))
+         : (JSON.stringify(data.detail) || t('请求失败（{0}）', [resp.status])))
     // 时段冲突由调用方弹确认框（见 withConflictConfirm），这里不再报一遍错
     if (!opts.silent && !opts.skipErrorToast && data.detail?.code !== TIME_CONFLICT) {
       // 部门成员走完整个流程、在最后一步被拦下，这是设计好的学习权限，不是出错
@@ -284,7 +284,7 @@ export async function uploadFile(url, file) {
   const data = await resp.json().catch(() => ({}))
   if (resp.status === 401) sessionExpired()
   if (!resp.ok) {
-    const detail = typeof data.detail === 'string' ? t(data.detail) : t('上传失败({0})', [resp.status])
+    const detail = typeof data.detail === 'string' ? t(data.detail) : t('上传失败（{0}）', [resp.status])
     if (data.detail?.code === 'TRAINEE_READONLY') ElMessage.warning(data.detail.message)
     else ElMessage.error(detail)
     throw new Error(detail)

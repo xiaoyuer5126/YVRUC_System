@@ -27,7 +27,7 @@
           <div v-if="e.comment" class="dim pre">{{ e.comment }}</div>
         </el-timeline-item>
       </el-timeline>
-      <div v-else class="dim" style="margin-bottom:8px">还没有提交过审批（在页头点「提交审批」）。</div>
+      <div v-else class="dim" style="margin-bottom:8px">还没有提交过审批（在页头点击「提交审批」）。</div>
       <!-- 立项书只在二级团体活动里出现：审批中可换，通过后留着下载打印。
            上传入口在「提交审批」弹窗里；草稿阶段就摆出来，内部活动的发起方
            会以为自己也得传一份 -->
@@ -63,7 +63,7 @@
                          :required="!files[s.kind]" @changed="load" />
         <el-divider style="margin:8px 0" />
       </template>
-      <el-table :data="hours?.items || []" size="small" empty-text="还没有提交过时长审核">
+      <el-table :data="hours?.items || []" size="small" empty-text="尚未提交时长审核">
         <el-table-column label="类型" width="70" prop="kind_label" />
         <el-table-column label="状态" width="90">
           <template #default="{ row }">
@@ -112,7 +112,7 @@
       <template v-else-if="vbc.can_resubmit">
         <el-alert type="error" show-icon :closable="false" style="margin-bottom:8px"
                   :title="`${vbDept}退回：${vbc.items[0]?.reply || ''}`"
-                  description="改好志愿北京活动名称后重新提交给外联；时长保持锁定，不用重新审核。" />
+                  description="修改志愿北京活动名称后重新提交给外联；时长保持锁定，无需重新审核。" />
         <VbNamesInput v-model="draftNames" />
         <div class="toolbar" style="margin-top:8px">
           <el-button type="primary" :loading="vbBusy" @click="resubmit">重新提交给外联</el-button>
@@ -121,7 +121,7 @@
       <template v-else-if="vbc.can_repush">
         <el-alert type="info" show-icon :closable="false" style="margin-bottom:8px"
                   title="活动已完成"
-                  description="志愿北京上还没录到、或者建错了重建一个时，改好名称再推一次给外联。确认或退回都只更新记录，不影响活动状态。" />
+                  description="志愿北京上尚未收录，或需重建时，修改名称后再次推送至外联。确认或退回仅更新记录，不影响活动状态。" />
         <VbNamesInput v-model="draftNames" />
         <el-input v-model="repushReason" type="textarea" :rows="2" maxlength="500"
                   show-word-limit style="margin-top:8px"

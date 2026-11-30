@@ -415,7 +415,7 @@ export default {
   '单张截图不得超过 {0} MB': 'Each screenshot must be under {0} MB.',
   '截图（可选，最多 {0} 张，单张不超过 {1} MB）':
     'Screenshots (optional, up to {0}, each under {1} MB)',
-  '提交失败({0})': 'Submission failed ({0})',
+  '提交失败（{0}）': 'Submission failed ({0})',
   '提交反馈': 'Submit feedback',
   '我的反馈': 'My feedback',
   '反馈平台问题': 'Report a platform issue',
@@ -707,10 +707,10 @@ export default {
     'Application submitted. The organizer selects volunteers after sign-up closes, and you will be notified of the result.',
   '登录已过期': 'Your session has expired',
   '登录已过期，请重新登录': 'Your session has expired. Please sign in again.',
-  '请求失败({0})': 'Request failed ({0})',
+  '请求失败（{0}）': 'Request failed ({0})',
   '上传的文件过大，请压缩或少传几份再试':
     'The upload is too large. Compress the files or upload fewer.',
-  '上传失败({0})': 'Upload failed ({0})',
+  '上传失败（{0}）': 'Upload failed ({0})',
   '上传失败': 'Upload failed',
   '未登录': 'Not signed in',
   '用户不存在': 'User not found',
