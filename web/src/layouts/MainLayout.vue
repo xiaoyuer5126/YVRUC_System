@@ -70,7 +70,7 @@
         <!-- 部门成员：按钮都在、都能点，只是最后一步不会保存。提示条常驻，
              否则他点了保存没生效，会以为系统坏了 -->
         <el-alert v-if="isTrainee()" type="warning" :closable="false" show-icon
-                  class="trainee-bar" :title="t('你当前是部门成员（学习权限）：可以走完每一个流程，但提交时不会真正保存')" />
+                  class="trainee-bar" :title="t('您当前是部门成员（学习权限）：可以走完每一个流程，但提交时不会真正保存')" />
         <router-view />
       </el-main>
     </el-container>

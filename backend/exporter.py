@@ -622,7 +622,7 @@ def build_activities_summary_workbook(
         end: datetime | None = None) -> tuple[BytesIO, int]:
     """活动级汇总：一场活动一行，末行合计，表底口径说明，给校青协做统计。
 
-    进表的是 SUMMARY_STATUSES 那几个状态的活动，含不公开招募（补记录）活动：
+    进表的是 SUMMARY_STATUSES 那几个状态的活动，含时长补录（或自行管理）活动：
     它们没有场次、不收报名，时长靠导入名单，统计时同样算数。
     区间按活动**结束时间**落在里头算（end 含当天整天，见 activities_ending_in），
     这场活动的人数、人次、时长整场都算在这一行。

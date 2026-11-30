@@ -40,7 +40,7 @@
         </el-button>
       </div>
       <DataCards v-if="d.showHistory && narrow" :rows="d.history" title-key="actor"
-                 row-key="created_at" style="margin-top:8px" empty="还没有交接记录"
+                 row-key="created_at" style="margin-top:8px" empty="暂无交接记录"
                  :fields="[{ key: 'created_at', label: '时间', format: fmtDT },
                            { key: 'from', label: '交接' },
                            { key: 'actor', label: '操作人' },
@@ -78,8 +78,8 @@
 
     <el-empty v-if="!rows.length && !loading"
               :description="duties.length && !duties.some(d => d.can_handover || d.can_assign)
-                ? '没有待你审批的活动（轮到你值班时，本部门的审批会出现在这里）'
-                : '没有待你审批的活动'" />
+                ? '没有待您审批的活动（轮到您值班时，本部门的审批会出现在这里）'
+                : '没有待您审批的活动'" />
 
     <el-card v-for="a in rows" :key="a.id" :id="'approval-' + a.id" shadow="never"
              class="item" :class="{ focused: a.id === focusId }">
@@ -106,9 +106,9 @@
         <el-descriptions-item label="活动时间">{{ a.time_text }}</el-descriptions-item>
         <el-descriptions-item label="地点">{{ a.location || '待定' }}</el-descriptions-item>
         <el-descriptions-item v-if="a.record_only" label="说明">
-          线下已办的补记录活动：不公开、不报名，通过后由发起方导入名单补记时长
+          线下已办的时长补录活动：不公开、不报名，通过后由发起方导入名单补录时长
         </el-descriptions-item>
-        <el-descriptions-item v-else label="场次数">{{ a.shifts_count }}</el-descriptions-item>
+        <el-descriptions-item v-else label="批次数">{{ a.shifts_count }}<span class="dim">（含岗位与批次）</span></el-descriptions-item>
       </el-descriptions>
       <!-- 提交人写的说明。审批人就是在这一屏点通过/驳回的，这句话必须在这里 -->
       <div class="submit-note">
@@ -120,7 +120,7 @@
         <b>立项书</b>
         <el-link v-if="a.proposal" type="primary" underline="never"
                  @click="download(`/api/materials/${a.proposal.id}`)">{{ a.proposal.title }}</el-link>
-        <el-tag v-else size="small" type="danger" effect="plain">未上传（不能通过，请驳回让发起方补传）</el-tag>
+        <el-tag v-else size="small" type="danger" effect="plain">未上传（无法通过，请驳回并通知发起方补传）</el-tag>
       </div>
       <div class="dim" style="margin-top:8px">
         提交于 {{ fmtDT(a.submitted_at) }} ·
@@ -227,7 +227,7 @@
         启用值班的部门由骨干轮流值班收审批通知；需交立项书/结项书的部门，归口它的活动按二级团体活动走；
         志愿北京对接部门只有一个。
       </el-alert>
-      <DataCards v-if="narrow" :rows="depts" title-key="name" empty="还没有部门"
+      <DataCards v-if="narrow" :rows="depts" title-key="name" empty="暂无部门"
                  :fields="[{ key: 'note', label: '说明' },
                            { key: 'head_name', label: '部长' },
                            { key: 'duty_enabled', label: '启用值班' },
@@ -324,7 +324,7 @@
             </div>
             <p v-if="!(dd.row.heads || []).length" class="dim" style="margin:0">尚未指定部长</p>
             <el-input v-model="dd.studentId"
-                      placeholder="填学号即新增一位部长，留空不动" />
+                      placeholder="填写学号即新增一位部长；留空则不修改" />
           </div>
         </el-form-item>
       </el-form>
@@ -449,7 +449,7 @@ async function removeHead(h) {
   const d = dd.value
   try {
     await ElMessageBox.confirm(`确定移除「${d.row.name}」的部长 ${h.name}（${h.student_id}）？`
-                               + '移除后他留在本部门，层级改为部门成员。',
+                               + '移除后该成员仍留在本部门，层级改为部门成员。',
                                '移除部长', { type: 'warning' })
   } catch { return }
   d.removing = h.id
@@ -527,7 +527,7 @@ async function setLiaison(row) {
   const oldName = depts.value.find(x => x.vb_liaison)?.name || '（未设）'
   try {
     await ElMessageBox.confirm(
-      `把志愿北京对接部门从「${oldName}」换成「${row.name}」？`
+      `将志愿北京对接部门由「${oldName}」更换为「${row.name}」？`
       + '志愿北京外联确认、校外时长补登审批与导出、立项书结项书模板都会交给新部门。',
       '更换志愿北京对接部门', { type: 'warning' })
   } catch { return }
@@ -559,7 +559,7 @@ onMounted(async () => {
   await nextTick()
   const el = document.getElementById('approval-' + focusId.value)
   if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  else ElMessage.info('这条活动已经不在待审批列表里了')
+  else ElMessage.info('该活动已不在待审批列表中')
 })
 
 const docTemplates = ref(null)
@@ -573,7 +573,7 @@ const withForm = d => ({ ...d, pick: '', note: '', busy: false, showHistory: fal
 /** 指定 / 交接值班：安排与交接是同一个接口，clear=true 时是撤下（user_id 传空，
  *  这个部门回到无人值班，通知回落到部长）。 */
 async function setDuty(d, clear = false) {
-  if (!clear && !d.pick) return ElMessage.warning(d.can_assign ? '请选择值班人' : '请选择交班给谁')
+  if (!clear && !d.pick) return ElMessage.warning(d.can_assign ? '请选择值班人' : '请选择交接对象')
   d.busy = true
   try {
     const r = await api.post(`/api/staff/duty/${d.dept_id}`,

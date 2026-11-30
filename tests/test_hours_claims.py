@@ -46,7 +46,7 @@ def test_提交成功并通知对外联络部(client, db, liaison, take_student)
     assert all(x.activity_id == "" for x in rows)
 
     # 待审批通知发给对外联络部部长（值班人优先，见 liaison.vb_contacts）
-    assert len(inbox(db, LIAISON_HEAD, f"[时长补登] {claim['title']}")) == 1
+    assert len(inbox(db, LIAISON_HEAD, f"时长补登｜{claim['title']}")) == 1
     # 留痕
     assert db.query(AuditLog).filter(AuditLog.target_type == "hours_claim",
                                      AuditLog.target_id == claim["id"]).count() == 1
@@ -340,7 +340,7 @@ def test_审批人自己的补登要由别人批(client, db, liaison, extra_core
     me = login(client, sid)
     claim = _submit(client, me, title="值班人自己的校外服务").json()
     # 轮到的值班人就是提交人：通知往上找部长，不发给他自己
-    assert len(inbox(db, LIAISON_HEAD, "[时长补登] 值班人自己的校外服务")) == 1
+    assert len(inbox(db, LIAISON_HEAD, "时长补登｜值班人自己的校外服务")) == 1
     assert inbox(db, sid, "[时长补登]") == []
 
     mine = [x for x in client.get("/api/staff/hours-claims", headers=me).json()["items"]

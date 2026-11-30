@@ -26,7 +26,7 @@
     </div>
 
     <div class="slot-divider" />
-    <div class="slot-sec">{{ t('可参与时段（不选格子就只按日期筛）') }}</div>
+    <div class="slot-sec">{{ t('可参与时段（不选择具体时段时仅按日期筛选）') }}</div>
 
     <div v-if="pages > 1" class="slot-nav">
       <el-button size="small" :disabled="page === 0" @click="page--">{{ t('‹ 上一周') }}</el-button>
@@ -54,12 +54,12 @@
     </div>
 
     <div class="slot-foot">
-      <span>{{ t('已选 {0} 格', [slots.length]) }}<template v-if="slots.length">
+      <span>{{ t('已选 {0} 个时段', [slots.length]) }}<template v-if="slots.length">
         · <el-link type="primary" underline="never" @click="clearSlots">{{ t('清空') }}</el-link>
       </template></span>
       <span class="dim">{{ t(slots.length
-        ? '只看报名中的活动；有岗位的时段落在所选时段里就列出来'
-        : '只按日期范围筛，状态可以照常选') }}</span>
+        ? '仅显示报名中的活动；岗位时段与所选时段重叠即列出'
+        : '仅按日期范围筛选，状态仍可正常选择') }}</span>
     </div>
   </div>
 </template>
@@ -192,7 +192,7 @@ function toggleKeys(keys) {
   const room = SLOT_MAX - s.size
   if (add.length > room) {
     add.slice(0, Math.max(room, 0)).forEach(k => s.add(k))
-    ElMessage.warning(t('一次最多选 {0} 格', [SLOT_MAX]))
+    ElMessage.warning(t('一次最多选择 {0} 个时段', [SLOT_MAX]))
   } else {
     add.forEach(k => s.add(k))
   }

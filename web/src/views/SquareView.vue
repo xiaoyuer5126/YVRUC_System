@@ -133,8 +133,8 @@ const STATUS_OPTIONS = [
 // 选项文字跟着语言走：切语言时下拉里的字也得跟着换
 const statusOptions = computed(() => STATUS_OPTIONS.map(o => ({ ...o, label: t(o.label) })))
 const emptyText = computed(() => (slots.value.length
-  ? t('所选时段里没有报名中的活动，换几格试试')
-  : (f.start || f.end ? t('这个时间范围内没有活动，换个范围试试') : t('暂无活动'))))
+  ? t('所选时段内暂无报名中的活动，可调整时段后重试')
+  : (f.start || f.end ? t('该时间范围内暂无活动，可调整范围后重试') : t('暂无活动'))))
 const slotButtonText = computed(() => {
   let text = t('按时段筛选')
   if (f.start && f.end) text += ` · ${fmtDTShort(f.start)}～${fmtDTShort(f.end)}`
@@ -235,7 +235,7 @@ async function toggleSub(a) {
     } else {
       const r = await api.post(url)
       a.subscribed = true
-      ElMessage.success(t('已订阅，将在报名开始前 {0} 分钟提醒你', [r.lead_minutes]))
+      ElMessage.success(t('已订阅，将于报名开始前 {0} 分钟提醒您', [r.lead_minutes]))
     }
   } finally {
     a.subBusy = false

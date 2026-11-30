@@ -7,9 +7,9 @@
               :title="state.block_reason" />
     <el-alert v-else type="info" :closable="false">
       每行一个人：<b>学号 时长 [备注]</b>，空格、制表符或逗号分隔；时长以小时计，
-      支持 0.5 小时，超过 {{ state.warn_hours }} 小时的会标出来请你核对。可直接从 Excel
+      支持 0.5 小时，超过 {{ state.warn_hours }} 小时的会标出来请您核对。可直接从 Excel
       复制三列粘贴，也可上传 .xlsx / .csv（前三列依次为学号、时长、备注，表头行自动跳过）。
-      先出预览，确认无误后点「确认导入」才写入。
+      先出预览，确认无误后点击「确认导入」才写入。
       平台里找不到的学号只会列出来提醒，不会建档。可以多次导入：新的人追加，
       <b>已在名单里的人按这次的时长覆盖</b>（有待处理申诉的除外）。
       时长核准后再改名单会撤销本轮核准，须到「时长管理」重新核准并通知志愿者。
@@ -96,7 +96,7 @@
         {{ result.unchanged }} 人与当前名单一致，不改动
       </div>
       <div v-if="result.not_found.length" style="margin-top:8px">
-        <span class="dim">平台里找不到这些学号（未建档，请提醒志愿者登录平台，登录后自动创建账户；或核对名单后重新导入）：</span>
+        <span class="dim">平台中未找到以下学号（未建档。请提醒志愿者登录平台，登录后自动创建账户；或核对名单后重新导入）：</span>
         <el-tag v-for="x in result.not_found" :key="x.line" type="danger" effect="plain"
                 size="small" style="margin:4px 4px 0 0">
           第 {{ x.line }} 行 {{ x.student_id }}
@@ -104,7 +104,7 @@
       </div>
       <DataCards v-if="result.skipped.length && narrow" :rows="result.skipped"
                  title-key="student_id" style="margin-top:8px"
-                 empty="没有跳过的行"
+                 empty="无跳过的行"
                  :fields="[{ key: 'line', label: '行', format: v => `第 ${v} 行` },
                            { key: 'name', label: '姓名' },
                            { key: 'reason', label: '跳过原因' }]" />
@@ -119,7 +119,7 @@
         <el-button type="primary" :loading="busy" :disabled="!changed.length"
                    @click="confirmImport">确认导入</el-button>
         <el-button :disabled="busy" @click="cancelPreview">取消</el-button>
-        <span v-if="!changed.length" class="dim">没有要写入的变动</span>
+        <span v-if="!changed.length" class="dim">无待写入的变动</span>
       </div>
     </el-card>
 
@@ -127,7 +127,7 @@
       当前名单（{{ state.items.length }} 人，合计 {{ state.total_hours }} 小时）
     </div>
     <DataCards v-if="narrow" :rows="state.items" title-key="user.name"
-               empty="还没有导入名单"
+               empty="尚未导入名单"
                :fields="[{ key: 'user.student_id', label: '学号' },
                          { key: 'user.college', label: '学院' },
                          { key: 'hours', label: '时长(h)' },
@@ -136,7 +136,7 @@
       <template #actions="{ row }">
         <template v-if="state.editable">
           <el-button size="small" link type="primary" @click="openEdit(row)">修改</el-button>
-          <el-tooltip :disabled="!row.appealed" content="有过时长申诉的记录不能删除，请改时长">
+          <el-tooltip :disabled="!row.appealed" content="该记录存在时长申诉，无法删除；如需更正，请修改时长">
             <span>
               <el-popconfirm :title="`从名单删除 ${row.user?.name}？`"
                              :disabled="row.appealed" @confirm="remove(row)">
@@ -153,7 +153,7 @@
       </template>
     </DataCards>
     <template v-else>
-      <el-empty v-if="!state.items.length" description="还没有导入名单" />
+      <el-empty v-if="!state.items.length" description="尚未导入名单" />
       <div v-else class="scroll-x">
         <el-table :data="state.items" size="small" style="min-width:600px">
           <el-table-column label="姓名" width="110">
@@ -174,7 +174,7 @@
               <template v-if="state.editable">
                 <div class="btn-row">
                   <el-button size="small" link type="primary" @click="openEdit(row)">修改</el-button>
-                  <el-tooltip :disabled="!row.appealed" content="有过时长申诉的记录不能删除，请改时长">
+                  <el-tooltip :disabled="!row.appealed" content="该记录存在时长申诉，无法删除；如需更正，请修改时长">
                     <span>
                       <el-popconfirm :title="`从名单删除 ${row.user?.name}？`"
                                      :disabled="row.appealed" @confirm="remove(row)">

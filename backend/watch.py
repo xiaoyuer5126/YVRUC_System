@@ -145,11 +145,11 @@ def _reason(slot_hit: bool, org_hit: bool, organizer: str,
             keyword: str | None = None) -> str:
     parts = []
     if slot_hit:
-        parts.append("有岗位的时段落在你订阅的空闲时段里")
+        parts.append("有岗位的时段与您订阅的空闲时段重叠")
     if org_hit:
-        parts.append(f"由你关注的「{organizer}」举办")
+        parts.append(f"由您关注的「{organizer}」举办")
     if keyword:
-        parts.append(f"活动名包含你订阅的关键词「{keyword}」")
+        parts.append(f"活动名称包含您订阅的关键词「{keyword}」")
     return "，".join(parts)
 
 

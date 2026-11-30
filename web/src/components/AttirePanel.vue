@@ -42,7 +42,7 @@
                row-key="student_id" :selectable="true" @selection-change="onSelect"
                :fields="[{ key: 'student_id', label: '学号' },
                          { key: 'position', label: '岗位' }]"
-               empty="还没有需要领取服装的志愿者">
+               empty="暂无需要领取服装的志愿者">
       <template #extra="{ row }">
         <el-tag size="small" :type="tagType(row)">{{ tagText(row) }}</el-tag>
       </template>
@@ -84,9 +84,9 @@
       <!-- 现场往往是「东门那几个人还没还」或者「通州校区那批」，
            整场群发等于给已经还了的人白推一条。可以不选、可以选几个 -->
       <el-form label-width="72px">
-        <el-form-item label="场次">
+        <el-form-item label="岗位">
           <el-select v-model="rm.shiftIds" multiple collapse-tags
-                     collapse-tags-tooltip clearable placeholder="全部场次"
+                     collapse-tags-tooltip clearable placeholder="全部岗位"
                      style="width:100%">
             <el-option v-for="g in allShifts" :key="g.id" :value="g.id"
                        :label="`${g.name}（${g.time_text}）`" />
@@ -102,7 +102,7 @@
         <!-- 现场的事常在提醒里补一句：还到哪间屋、几点之前 -->
         <el-form-item label="备注">
           <el-input v-model="rm.note" maxlength="100" show-word-limit
-                    placeholder="选填，跟着这条提醒一起发出去" />
+                    placeholder="选填，将随本条提醒一并发送" />
         </el-form-item>
       </el-form>
       <el-checkbox v-model="rm.needAck">要求志愿者点「我已知悉」</el-checkbox>
@@ -121,7 +121,7 @@
         <!-- 不出那串码、也不出链接：能念给群里、能转发的凭据，等于谁都能替别人领。
              要看码只有一条路——把这一屏亮在来领的人面前（同签到二维码那边） -->
         <div>{{ title }}·服装{{ qr.label }}码</div>
-        <div class="dim">请把这一屏亮在{{ qr.label }}处，别和另一张弄混</div>
+        <div class="dim">请将此屏展示在{{ qr.label }}处，避免与其他二维码混淆</div>
       </div>
     </el-dialog>
   </div>

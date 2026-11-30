@@ -166,8 +166,8 @@ def submit_lock_when_due(db: OrmSession) -> int:
                     db, act.id, f"志愿活动请上传材料｜{act.title}",
                     f"「{act.title}」的时长确认已结束，本该自动提交时长审核，"
                     f"但这是二级团体活动，还没有上传{'、'.join(missing)}。\n"
-                    f"请到活动管理的「审核」页签上传，上传后最多一分钟内系统会自动"
-                    f"提交；也可以直接点「提交时长审核」。",
+                    f"请到活动管理「审核」页签上传。上传后系统将在一分钟内自动"
+                    f"提交，也可直接点击「提交时长审核」。",
                     duty="hours", tab="review")
                 reminded += 1
             continue
@@ -178,8 +178,8 @@ def submit_lock_when_due(db: OrmSession) -> int:
                     db, act.id, f"请填写志愿北京活动名称｜{act.title}",
                     f"「{act.title}」的时长确认已结束，本该自动提交时长审核，"
                     f"但还没有填写志愿北京上的活动名称。\n"
-                    f"请到活动管理的「审核」页签填写（可填多个），保存后最多一分钟内"
-                    f"系统会自动提交；也可以在「时长管理」直接提交时长审核。",
+                    f"请到活动管理「审核」页签填写（可填多个），保存后系统将在一分钟内"
+                    f"自动提交；也可在「时长管理」直接点击「提交时长审核」。",
                     duty="hours", tab="review")
                 reminded += 1
             continue
@@ -232,9 +232,9 @@ def notify_managers_to_assign(db: OrmSession, act: Activity) -> None:
         return
     lines = "\n".join(f"· {g}" for g in gaps)
     notify_managers(db, act.id, f"报名已截止，请排岗｜{act.title}",
-                    f"「{act.title}」报名已截止，还有场次没排完：\n"
+                    f"「{act.title}」报名已截止，仍有岗位未完成排班：\n"
                     f"{lines}\n"
-                    f"请进入活动管理的「岗位设置」补齐岗位，"
+                    f"请进入活动管理「岗位设置」补全岗位，"
                     f"再到「志愿者管理」分配岗位。", duty="roster", tab="tree")
     logger.info("活动「%s」已截止，提醒管理者排岗：%s", act.title, "；".join(gaps))
 
@@ -271,8 +271,8 @@ def remind_stale_approvals(db: OrmSession) -> int:
         else:
             contacts = [who] if who is not None else []
         waited = int((now() - act.submitted_at).total_seconds() // 3600)
-        text = (f"「{act.title}」（{act.organizer_text()}）已提交 {waited} 小时未处理。\n"
-                f"请到「活动审批」通过或驳回，如不该由您审批可以转交。")
+        text = (f"「{act.title}」（{act.organizer_text()}）已提交 {waited} 小时仍未处理。\n"
+                f"请到「活动审批」通过或驳回；如不应由您审批，可转交他人。")
         copied = {u.id for u in contacts if u is not None}
         if who is None and dept is None:
             # 归口会长团的审批：待办只找会长；没标会长（换届空档）才发全体会长团
@@ -582,7 +582,7 @@ def send_duty_digests(db: OrmSession) -> int:
             msgcenter.send_user(
                 db, head, "custom", data={"route": "approvals"},
                 title=f"值班日报｜{dept.name} {t:%Y-%m-%d}",
-                content=(f"今日值班：{duty.name if duty else '无人值班（通知发给了您）'}\n"
+                content=(f"今日值班：{duty.name if duty else '无人值班（本条通知已发送给您）'}\n"
                          + "\n".join((block("今日新增", new), block("今日处理", done),
                                       block("尚未处理", waiting)))))
         db.commit()
@@ -622,12 +622,12 @@ def send_duty_handover_reminders(db: OrmSession) -> int:
         _new, _done, waiting = _duty_digest_lines(db, dept, day_start)
         if waiting:
             pending_part = (
-                f"当前还有 {len(waiting)} 条待办事项尚未处理：\n"
+                f"当前仍有 {len(waiting)} 条待办事项未处理：\n"
                 + "\n".join(f"· {x}" for x in waiting)
-                + "\n请尽快处理未完成的任务，并在完成后于「活动审批」页面办理值班交接。"
+                + "\n请尽快处理未完成任务，处理完毕后到「活动审批」页面办理值班交接。"
             )
         else:
-            pending_part = "待办事项已全部处理完毕，请在「活动审批」页面办理值班交接。"
+            pending_part = "待办事项已全部处理完毕，请到「活动审批」页面办理值班交接。"
         msgcenter.send_user(
             db, duty, "custom", data={"route": "approvals"},
             title=f"值班交接提醒｜{dept.name}",

@@ -15,7 +15,7 @@ export function emptyActivity() {
   }
 }
 
-/** 不公开招募（补记录）：线下办完、只补记时长的活动。 */
+/** 时长补录（或自行管理）：线下办完、只补记时长的活动。 */
 export const RECORD_MODE = 'record'
 
 /** 从活动详情回填表单（编辑用）。 */

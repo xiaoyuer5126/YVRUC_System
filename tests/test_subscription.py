@@ -64,7 +64,7 @@ def test_已开始报名或马上开始的活动不能订阅(client, db, open_gr
 
     soon = _upcoming(db, open_group, opens_in=timedelta(minutes=2))
     r = client.post(_url(soon), headers=h)
-    assert r.status_code == 409 and "马上开始" in r.json()["detail"]
+    assert r.status_code == 409 and "即将开始" in r.json()["detail"]
 
 
 def test_招募范围外的人不能订阅(client, db, open_group, take_student):

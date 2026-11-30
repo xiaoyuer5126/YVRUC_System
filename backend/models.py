@@ -524,7 +524,7 @@ class Activity(Base):
         return self.recruit_mode == "screened"
 
     def is_record(self) -> bool:
-        """不公开招募（补记录）：没有场次、不收报名，时长靠导入名单。"""
+        """时长补录（或自行管理）：没有场次、不收报名，时长靠导入名单。"""
         return self.recruit_mode == config.RECORD_MODE
 
     def held_rows(self) -> list:

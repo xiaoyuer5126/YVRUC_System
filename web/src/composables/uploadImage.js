@@ -7,7 +7,7 @@ export async function uploadTo(url, file) {
   const resp = await fetch(url, { method: 'POST', headers: authHeaders(), body: fd })
   const d = await resp.json().catch(() => ({}))
   if (!resp.ok) {
-    throw new Error(typeof d.detail === 'string' ? d.detail : `上传失败(${resp.status})`)
+    throw new Error(typeof d.detail === 'string' ? d.detail : `上传失败（${resp.status}）`)
   }
   return d
 }

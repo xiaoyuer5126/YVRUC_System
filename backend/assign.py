@@ -72,8 +72,8 @@ def match(candidates: list[tuple[str, list[str]]],
     return placed
 
 
-NOT_ASSIGN_SHIFT = ("这是普通岗位，志愿者报名时就选好了岗位，"
-                    "不需要排班；个别调整请用名单里的「调岗」")
+NOT_ASSIGN_SHIFT = ("这是普通岗位，志愿者报名时已选定岗位，"
+                    "无需排班；如需个别调整，请使用名单中的「调岗」")
 
 
 def _brief(u: User) -> dict:
@@ -205,7 +205,7 @@ def plan_from_workbook(db: OrmSession, shift: Shift, data: bytes) -> dict:
     try:
         wb = load_workbook(BytesIO(data), read_only=True, data_only=True)
     except Exception:       # 坏文件、不是 xlsx：openpyxl 抛的异常五花八门
-        raise ValueError("读不了这个文件，请上传「导出排班表」导出、改好的 .xlsx 文件")
+        raise ValueError("无法读取该文件，请上传由「导出排班表」导出和修改的 .xlsx 文件")
     if ROSTER_SHEET in wb.sheetnames:
         ws = wb[ROSTER_SHEET]
     elif len(wb.worksheets) == 1:
@@ -313,10 +313,10 @@ def apply_plan(db: OrmSession, shift: Shift, actor: User, plan: list[dict], *,
     for row in plan:
         enr = db.get(Enrollment, row.get("enrollment_id") or "")
         if enr is None or enr.shift_id != shift.id or enr.status != "enrolled":
-            raise ValueError(f"报名记录无效或不在该场次内：{row.get('enrollment_id')}")
+            raise ValueError(f"报名记录无效或不在该批次内：{row.get('enrollment_id')}")
         pid = (row.get("position_id") or "").strip()
         if pid and pid not in positions:
-            raise ValueError(f"岗位不属于该场次：{pid}")
+            raise ValueError(f"岗位不属于该批次：{pid}")
         if not pid and holder is not None:
             pid = holder.id
         rows.append((enr, positions.get(pid), bool(row.get("force"))))

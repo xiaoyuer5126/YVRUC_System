@@ -200,7 +200,7 @@ def test_不需要排班时直接说(client, admin, db, published, open_group, t
     # 报名即选岗位的场次
     _act, pick = open_group(3)
     r = client.post(f"/api/staff/shifts/{pick.id}/assign/preview", headers=admin, json={})
-    assert r.status_code == 400 and "不需要排班" in r.json()["detail"]
+    assert r.status_code == 400 and "无需排班" in r.json()["detail"]
 
 
 def test_待分配不能删(client, admin, db, published):

@@ -36,7 +36,7 @@ export default {
   '我的报名': 'My sign-ups',
   '完善个人信息': 'Complete your profile',
   '退出登录': 'Sign out',
-  '你当前是部门成员（学习权限）：可以走完每一个流程，但提交时不会真正保存':
+  '您当前是部门成员（学习权限）：可以走完每一个流程，但提交时不会真正保存':
     'You are a department member in learning mode: you can go through every step, but nothing is saved when you submit.',
   '教职工': 'Staff',
   '志愿者': 'Volunteer',
@@ -96,7 +96,7 @@ export default {
   '全部类型': 'All types',
   '即选即得': 'First come, first served',
   '报名后筛选': 'By application',
-  '不公开招募（补记录）': 'Not recruiting (record only)',
+  '时长补录（或自行管理）': 'Hour backfill (or self-managed)',
   '全部组织单位': 'All organizing units',
   '按时段筛选': 'Filter by time',
   '看所选时段的活动': 'Show activities in these slots',
@@ -108,9 +108,9 @@ export default {
   '距报名开始': 'Sign-up opens in ',
   '剩余': 'Spots left: ',
   '已报名 {0} 人': '{0} signed up',
-  '所选时段里没有报名中的活动，换几格试试':
+  '所选时段内暂无报名中的活动，可调整时段后重试':
     'No open activities in the selected slots. Try other slots.',
-  '这个时间范围内没有活动，换个范围试试':
+  '该时间范围内暂无活动，可调整范围后重试':
     'No activities in this date range. Try another range.',
   '暂无活动': 'No activities',
   '（{0} 格）': ' ({0} slots)',
@@ -141,7 +141,7 @@ export default {
   '老师不参与志愿报名': 'Staff cannot sign up as volunteers.',
   '变更记录': 'Change log',
   '查看全部': 'View all',
-  '您有时间冲突的活动：': 'You have time conflicts with:',
+  '您有时间冲突的志愿活动：': 'You have time conflicts with:',
   '本活动 ': 'This activity: ',
   '「{0}」': '“{0}” ',
   '（候补中）': ' (waitlisted)',
@@ -158,13 +158,13 @@ export default {
   '取消订阅': 'Cancel reminder',
   '已订阅 · 点此取消': 'Reminder set · tap to cancel',
   '已取消订阅': 'Reminder cancelled',
-  '已订阅，将在报名开始前 {0} 分钟提醒你': 'Reminder set. We will notify you {0} minutes before sign-up opens.',
+  '已订阅，将于报名开始前 {0} 分钟提醒您': 'Reminder set. We will notify you {0} minutes before sign-up opens.',
   '已订阅开始提醒，点击取消': 'Reminder set. Click to cancel.',
   '+ 订阅': '+ Remind me',
   '报名开始前 {0} 分钟提醒我': 'Notify me {0} minutes before sign-up opens',
   '报名申请': 'Application',
   '岗位安排': 'Positions',
-  '仅供了解；录取后由负责人安排到具体岗位':
+  '以下岗位供报名参考，提交申请后负责人安排录取。':
     'For reference only. The organizer assigns positions to selected volunteers.',
   '按岗位看': 'By position',
   '报名只锁定时段；岗位在报名截止后统一分配。':
@@ -239,13 +239,11 @@ export default {
   '不接受调剂': 'Not open to reassignment',
   '修改': 'Change',
   '接受岗位调剂': 'Open to reassignment',
-  '仅在名额不足时可能进行调剂，负责人可看到你的意愿':
+  '仅在名额不足时可能调整至有空缺的岗位，负责人可查看您的意愿':
     'You may be reassigned only if a position is short of people. The organizer can see your preference.',
-  '仅在名额不足时可能进行调剂，负责人可看到你的意愿。':
+  '仅在名额不足时可能调整至有空缺的岗位；负责人可查看您的意愿。':
     'You may be reassigned only if a position is short of people. The organizer can see your preference.',
-  '仅在名额不足时可能被调到有空缺的岗位；负责人会看到你的意愿。':
-    'If spots run short, you may be moved to a position with openings. The organizer can see your preference.',
-  '候补可能被调到有空缺的岗位；负责人会看到你的意愿':
+  '候补人员可能被调整至有空缺的岗位；负责人可查看您的意愿':
     'Waitlisted volunteers may be moved to a position with openings. The organizer can see your preference.',
   '名单已锁定': 'Roster locked',
   '已报名（岗位待分配）': 'Signed up (position pending)',
@@ -330,7 +328,7 @@ export default {
   '结果': 'Result',
   '名额已满，将进入候补队列': 'Full. You will join the waitlist.',
   '名额充足，即选即得': 'Spots available. Confirmed on sign-up.',
-  '请确认这些时间你可到场，如时间冲突需向负责人请假。':
+  '请确认可按时到场；如时间冲突，请向负责人请假。':
     'Make sure you can attend at these times. If you can’t, report an absence to the organizer.',
   '愿意担任组长': 'Willing to be team leader',
   '愿意担任组长（如岗位需要）': 'Willing to be team leader (if needed)',
@@ -393,7 +391,7 @@ export default {
   '提交申请': 'Submit application',
   '我的申请': 'My application',
   '报名问卷': 'Sign-up form',
-  '报名截止后由负责人筛选，结果会通过通知告诉你。':
+  '报名截止后由负责人筛选，结果将通过微信告知您。':
     'The organizer selects volunteers after sign-up closes. You will be notified of the result.',
   '填写报名问卷': 'Fill in the form',
   '不符合条件': 'Not eligible',
@@ -405,19 +403,19 @@ export default {
   '确认退选': 'Withdraw',
   '名单已锁定，此时退出会被记录一次。确定退出吗？':
     'The roster is locked. Withdrawing now will go on your record. Withdraw anyway?',
-  '本次名额有限，暂未能安排你参加，期待下次活动再见。':
+  '本次名额有限，暂未能安排您参加，期待下次活动再见。':
     'Spots were limited this time and we couldn’t include you. Hope to see you next time!',
-  '已提交，负责人处理后会通知你': 'Submitted. You will be notified once the organizer has reviewed it.',
-  '已提交，感谢反馈！处理后会通过站内消息通知你':
+  '已提交，负责人处理后将通知您': 'Submitted. You will be notified once the organizer has reviewed it.',
+  '已提交，感谢反馈！处理结果将通过微信通知您':
     'Thanks for your feedback! We will send you a message once it has been handled.',
-  '请描述遇到的问题：在哪个页面、做了什么、看到了什么。可附截图。':
+  '请描述遇到的问题：在哪个页面、做了什么、看到了什么，可附截图。':
     'Describe the problem: which page, what you did and what you saw. Screenshots are welcome.',
-  '截图只支持 png/jpg/webp 格式': 'Screenshots must be PNG, JPG or WebP.',
+  '截图仅支持 PNG、JPG、WebP 格式': 'Screenshots must be PNG, JPG or WebP.',
   '截图最多 {0} 张': 'Up to {0} screenshots.',
-  '单张截图不能超过 {0} MB': 'Each screenshot must be under {0} MB.',
+  '单张截图不得超过 {0} MB': 'Each screenshot must be under {0} MB.',
   '截图（可选，最多 {0} 张，单张不超过 {1} MB）':
     'Screenshots (optional, up to {0}, each under {1} MB)',
-  '提交失败({0})': 'Submission failed ({0})',
+  '提交失败（{0}）': 'Submission failed ({0})',
   '提交反馈': 'Submit feedback',
   '我的反馈': 'My feedback',
   '反馈平台问题': 'Report a platform issue',
@@ -431,12 +429,12 @@ export default {
   '提出对于青协工作的改进建议或想法': 'A suggestion for the association',
   '推荐校内外志愿服务资源、活动创意等': 'Recommend volunteering resources or activity ideas',
   '关联活动（选填）': 'Related activity (optional)',
-  '先列出你报过名的活动，也可以输入标题搜索': 'Your activities are listed first; type to search by title',
-  '请写下你的意见或问题': 'Write down your feedback or question',
+  '先列出您报名过的活动，也可输入标题搜索': 'Your activities are listed first; type to search by title',
+  '请填写您的意见或问题': 'Write down your feedback or question',
   '联系方式（选填），如手机号、微信号': 'Contact (optional), e.g. phone or WeChat ID',
   '匿名提交': 'Submit anonymously',
   '其他': 'Other',
-  '勾选后，处理反馈的同学看不到你的姓名、学号和学院；平台仍会记录提交人，以便把回复送到你这里。完全不想留下身份的，请填':
+  '勾选后，处理反馈的同学看不到您的个人信息；平台仍会记录提交人，以便将回复送达。如完全不想留痕，请填写':
     'If checked, the staff handling it will not see your name, student ID or college. The platform still records who submitted it so the reply can reach you. To leave no identity at all, use the ',
   '匿名表单': 'anonymous form',
   '。': '.',
@@ -452,9 +450,9 @@ export default {
   '身份证号应为 18 位（末位可为 X）': 'The ID number must be 18 characters (the last can be X).',
   '请输入微信号': 'Enter your WeChat ID',
   '11 位手机号': '11-digit phone number',
-  '请注意，wxid_ 开头的初始微信号无法被搜索添加':
+  '注意：以 wxid_ 开头的初始微信号无法通过搜索添加':
     'Note: default WeChat IDs starting with wxid_ cannot be found by search.',
-  '以下信息学校不提供，请先补全后才能报名':
+  '请先补全以下报名信息':
     'The university does not provide this information. Complete it before signing up.',
   '信息仅用于志愿服务组织联络，身份证号仅用于时长录入，不对外展示':
     'This information is used only to coordinate volunteering. Your ID number is used only to record volunteer hours and is never shown to others.',
@@ -475,27 +473,27 @@ export default {
   '重新上传': 'Replace file',
   '单个不超过 {0}MB，本活动最多传 {1} 个、合计 {2}MB；可传 {3}': 'Max {0} MB per file, up to {1} files and {2} MB in total for this activity. Allowed: {3}',
   '「{0}」为必填': '“{0}” is required',
-  '已沿用你之前填写的 {0} 题答案': 'Reused your earlier answers to {0} question(s)',
-  '把现场二维码放进框里，扫到自动完成': 'Hold the on-site QR code inside the frame. It scans automatically.',
+  '已沿用您此前填写的 {0} 题答案': 'Reused your earlier answers to {0} question(s)',
+  '将现场二维码置于取景框内，识别后自动完成': 'Hold the on-site QR code inside the frame. It scans automatically.',
   '扫码签到': 'Scan to check in',
   '扫码签退': 'Scan to check out',
   '正在签到…': 'Checking in…',
   '正在签退…': 'Checking out…',
   '正在打开摄像头…': 'Opening camera…',
-  '扫码功能没加载出来，请检查网络后重新打开':
+  '扫码功能加载失败，请检查网络后重新打开':
     'The scanner could not be loaded. Check your network and open it again.',
-  '摄像头只能在 https 下使用，请用平台正式网址打开':
+  '摄像头仅支持 HTTPS，请使用平台正式网址打开':
     'The camera only works over HTTPS. Open the platform at its official address.',
-  '打不开摄像头：{0}': 'Cannot open the camera: {0}',
+  '无法打开摄像头：{0}': 'Cannot open the camera: {0}',
   '定位只能在 https 下使用，请用平台正式网址打开':
     'Location only works over HTTPS. Open the platform at its official address.',
-  '您没有允许定位，无法签到；请在浏览器设置里允许后重试':
+  '您未授权定位，无法签到；请在设置中允许后重试':
     'Location access is blocked, so you cannot check in. Allow it in your browser settings and try again.',
-  '取不到定位，请到空旷处或窗边重试': 'Cannot get your location. Move to an open area or near a window and try again.',
+  '无法获取定位，请到空旷处或窗边重试': 'Cannot get your location. Move to an open area or near a window and try again.',
   '定位超时，请重试': 'Location timed out. Please try again.',
   '签到失败': 'Check-in failed',
   '签退失败': 'Check-out failed',
-  '这个浏览器不能定位，请联系负责人手动补签':
+  '当前浏览器不支持定位，请联系负责人手动补签':
     'This browser cannot get your location. Ask the organizer to check you in manually.',
   '刚签到不久，{0} 分钟后才能签退': 'You just checked in. You can check out in {0} min.',
   '签到': 'Check in',
@@ -506,9 +504,9 @@ export default {
   '服装领取码': 'Uniform pickup code',
   '服装归还码': 'Uniform return code',
   '可以操作': 'Ready',
-  '您已领取，请按照要求归还': 'Picked up. Please return it as instructed.',
+  '您已领取，请按要求归还': 'Picked up. Please return it as instructed.',
   '您已归还': 'Returned',
-  '没有您的领取记录': 'No pickup record for you',
+  '未查询到您的领取记录': 'No pickup record for you',
   '领取服装': 'Pick up uniform',
   '归还服装': 'Return uniform',
   '领取成功': 'Uniform picked up',
@@ -548,7 +546,7 @@ export default {
   '确认无误': 'Confirm',
   '「{0}」记 {1} 小时。确认后到截止前仍可改。':
     '“{0}”: {1} h. You can still change this until the deadline.',
-  '「{0}」当前记 {1} 小时。写清楚实际的到离时间，负责人核对后决定是否改。':
+  '「{0}」当前记为 {1} 小时。请填写实际到岗、离岗时间，负责人核对后决定是否修改。':
     '“{0}” is recorded as {1} h. Give your actual arrival and departure times; the organizer will review and decide.',
   '报酬方式（选劳务的段不记志愿时长）':
     'Compensation (time paid as work does not count as volunteer hours)',
@@ -559,8 +557,8 @@ export default {
   '志愿时长': 'Volunteer hours',
   '劳务': 'Paid work',
   '申报时长': 'Hours claimed',
-  '请把情况写清楚（至少 5 个字）': 'Please describe what happened (at least 5 characters).',
-  '例：忘记签退，实际 17:30 离场；或：14:00-15:00 被叫去搬物资，不在岗':
+  '请说明具体情况（不少于 5 个字）': 'Please describe what happened (at least 5 characters).',
+  '例：忘记签退，实际 17:30 离岗；或：14:00-15:00 临时协助搬运物资，不在岗':
     'e.g. Forgot to check out and actually left at 17:30; or: was away from my post 14:00–15:00 moving supplies',
   '时长（小时）': 'Hours',
   '截止 {0}': 'Due {0}',
@@ -571,41 +569,41 @@ export default {
   '在校外自行报名参加的志愿活动，登记后由{0}审批，通过即计入时长':
     'Volunteering you signed up for outside the university. Once {0} approves it, the hours count.',
   '登记校外活动': 'Log outside activity',
-  '要填活动名称、活动日期、时长、服务描述，并上传证明材料和本人活动照片':
+  '需填写活动名称、活动日期、时长、服务描述，并上传证明材料和本人活动照片':
     'You will need the activity name, date, hours and a description, plus proof and a photo of yourself there.',
   '还没有登记过校外时长': 'No outside hours logged yet',
   '活动名称': 'Activity name',
   '活动日期': 'Date',
-  '计入 {0}h': 'Counted: {0} h',
+  '计入 {0} 小时': 'Counted: {0} h',
   '驳回理由': 'Reason for rejection',
   '撤回': 'Withdraw',
-  '只登记已经参加完的校外志愿活动。通过后计入志愿时长，并随「时长记录」报给志愿北京。':
+  '仅可登记已完成的校外志愿活动。审批通过后计入志愿时长，并随「时长记录」报送志愿北京。':
     'Only log outside activities you have already completed. Once approved, the hours count as volunteer hours and are reported to Volunteer Beijing.',
   '例：XX 社区环保志愿服务': 'e.g. Community clean-up in XX',
   '参加活动的那一天': 'The day you took part',
   '时长': 'Hours',
   '小时，按 0.5 小时填': 'h, in steps of 0.5',
   '服务描述': 'Description',
-  '做了什么、服务对象是谁、大致过程（20 字以上）':
+  '服务内容、服务对象及大致过程（不少于 20 字）':
     'What you did, who you served and how it went (at least 20 characters)',
   '证明材料': 'Proof',
   '选择文件': 'Choose files',
-  '主办方开的证明、盖章文件或服务记录，图片或 PDF，最多 {0} 份、每份不超过 {1}MB':
+  '主办方出具的证明、盖章文件或服务记录，支持图片或 PDF，最多 {0} 份，每份不超过 {1}MB':
     'A certificate, stamped document or service record from the host, as images or PDF. Up to {0} files, each under {1} MB.',
   '活动照片': 'Photos',
-  '本人在活动现场的照片，最多 {0} 张、每张不超过 {1}MB':
+  '本人在活动现场的照片，最多 {0} 张，每张不超过 {1}MB':
     'Photos of yourself at the activity. Up to {0}, each under {1} MB.',
   '备注': 'Notes',
-  '选填，给审批的人看的补充说明': 'Optional. Anything the reviewer should know.',
-  '单个文件不能超过 {0}MB': 'Each file must be under {0} MB.',
+  '选填，供审批人参考的补充说明': 'Optional. Anything the reviewer should know.',
+  '单个文件不得超过 {0}MB': 'Each file must be under {0} MB.',
   '证明材料只支持图片和 PDF': 'Proof must be images or PDF.',
   '活动照片只支持图片': 'Photos must be images.',
   '{0}最多 {1} 份': '{0}: up to {1} files.',
-  '请填活动名称': 'Enter the activity name.',
-  '请选活动日期': 'Choose the date.',
-  '服务描述请写 20 字以上': 'The description must be at least 20 characters.',
-  '已提交，{0}审批后会通知你': 'Submitted. You will be notified once {0} has reviewed it.',
-  '撤回「{0}」这条登记？材料和照片会一起删掉，之后可以重新登记。':
+  '请填写活动名称': 'Enter the activity name.',
+  '请选择活动日期': 'Choose the date.',
+  '服务描述不少于 20 字': 'The description must be at least 20 characters.',
+  '已提交，{0} 审批后将通知您': 'Submitted. You will be notified once {0} has reviewed it.',
+  '撤回「{0}」这条登记？证明材料和照片将一并删除，之后可重新登记。':
     'Withdraw “{0}”? The proof and photos will be deleted. You can log it again later.',
   '撤回补登': 'Withdraw entry',
   '已撤回': 'Withdrawn',
@@ -625,18 +623,18 @@ export default {
   '未来 30 天': 'Next 30 days',
   '‹ 上一周': '‹ Previous week',
   '下一周 ›': 'Next week ›',
-  '可参与时段（不选格子就只按日期筛）':
+  '可参与时段（不选择具体时段时仅按日期筛选）':
     'When you’re free (leave blank to filter by date only)',
   '周{0}': '{0}',
   '周{0} {1} 点到 {2} 点': '{0} {1}:00–{2}:00',
   '{0} 周{1}，全选或清空这一天': '{0} {1}: select or clear the whole day',
   '{0} 点到 {1} 点，全选或清空这一行': '{0}:00–{1}:00: select or clear the row',
-  '已选 {0} 格': '{0} slots selected',
+  '已选 {0} 个时段': '{0} slots selected',
   '清空': 'Clear',
   '清除筛选': 'Clear filters',
-  '只按日期范围筛，状态可以照常选':
+  '仅按日期范围筛选，状态仍可正常选择':
     'Filtering by date only; you can still filter by status.',
-  '一次最多选 {0} 格': 'You can select up to {0} slots.',
+  '一次最多选择 {0} 个时段': 'You can select up to {0} slots.',
 
   // —— 报名状态 ——
   '已退选': 'Withdrawn',
@@ -709,10 +707,10 @@ export default {
     'Application submitted. The organizer selects volunteers after sign-up closes, and you will be notified of the result.',
   '登录已过期': 'Your session has expired',
   '登录已过期，请重新登录': 'Your session has expired. Please sign in again.',
-  '请求失败({0})': 'Request failed ({0})',
-  '上传的文件太大了，请压缩或少传几份再试':
+  '请求失败（{0}）': 'Request failed ({0})',
+  '上传的文件过大，请压缩或少传几份再试':
     'The upload is too large. Compress the files or upload fewer.',
-  '上传失败({0})': 'Upload failed ({0})',
+  '上传失败（{0}）': 'Upload failed ({0})',
   '上传失败': 'Upload failed',
   '未登录': 'Not signed in',
   '用户不存在': 'User not found',
@@ -734,7 +732,7 @@ export default {
     'Complete your profile (phone, WeChat, campus, ID number) before signing up.',
   '请选择具体岗位': 'Choose a position.',
   '岗位无效': 'Invalid position',
-  '本活动为补记录活动，不接受报名': 'This activity is record-only and does not accept sign-ups.',
+  '本活动为时长补录活动，不接受报名': 'This activity is record-only and does not accept sign-ups.',
   '本活动需填写报名问卷申请，由负责人筛选后录取':
     'This activity is by application: fill in the sign-up form and the organizer will select volunteers.',
   '活动已开始，无法退选；如有特殊情况请联系负责人。':
@@ -801,7 +799,7 @@ export default {
   '该服装码已关闭': 'This uniform code is closed',
   '您在本活动的服装不由平台统一发放': 'Uniforms for your position are not handed out through the platform.',
   '您已经领过服装了': 'You have already picked up your uniform.',
-  '没有您的领取记录，无法归还': 'There is no pickup record for you, so there is nothing to return.',
+  '未查询到您的领取记录，无法归还': 'There is no pickup record for you, so there is nothing to return.',
   '您已经归还过了': 'You have already returned it.',
   '未知操作': 'Unknown action',
   '未选择志愿者': 'No volunteer selected',
@@ -840,7 +838,7 @@ export default {
   '活动结束': 'Activity ended',
   '签到提醒': 'Check-in reminder',
   '已补招': 'Added by organizer',
-  '已补记': 'Recorded afterwards',
+  '已补录': 'Recorded afterwards',
   '时长核准': 'Hours approved',
   '时长锁定': 'Hours locked',
   '待签收提醒': 'Acknowledgement reminder',
@@ -906,13 +904,13 @@ export default {
   '{0}，全选或清空这一天': '{0}: select or clear the whole day',
   '{0}，全选或清空这一行': '{0}: select or clear the whole row',
   '关注的组织单位': 'Organizing units you follow',
-  '从已有活动的组织单位里选，可多选': 'Pick from existing organizing units',
+  '从已有活动的组织单位中选择，可多选': 'Pick from existing organizing units',
   '活动名关键词': 'Keywords in activity name',
   '输入后按回车添加，最多 {0} 个': 'Type and press Enter to add, up to {0}',
-  '活动名包含任一关键词就提醒，不分大小写。每个最多 {0} 个字': 'Alerts when the activity name contains any keyword, case-insensitive. Up to {0} characters each.',
+  '活动名称包含任一关键词即提醒，不区分大小写。每个关键词最多 {0} 个字': 'Alerts when the activity name contains any keyword, case-insensitive. Up to {0} characters each.',
   '关键词每个最多 {0} 个字': 'Each keyword can have up to {0} characters',
   '都不选即为关闭提醒': 'Leave everything empty to turn alerts off.',
-  '已保存，有符合的新活动上线时会提醒你': 'Saved. We will notify you when a matching activity goes live.',
+  '已保存，有符合条件的新活动上线时将提醒您': 'Saved. We will notify you when a matching activity goes live.',
   '已关闭上新提醒': 'New activity alerts turned off',
 
   // —— 岗位与时段（志愿者端不再出现「场次」）——
@@ -933,7 +931,7 @@ export default {
   '时段': 'Time slot',
   '服务时段': 'Time slots',
   '点击岗位名称可查看详细安排': 'Click a position name for details.',
-  '线下已组织过的活动，不在广场展示、不接受报名，没有岗位；审批通过后由管理者导入名单补记时长。': 'An activity already held offline. It is not listed in the square, takes no sign-ups and has no positions. After approval, the organizer imports the list to record hours.',
+  '线下已组织过的活动，不在广场展示、不接受报名，没有岗位；审批通过后由管理者导入名单补录时长。': 'An activity already held offline. It is not listed in the square, takes no sign-ups and has no positions. After approval, the organizer imports the list to record hours.',
   '（具体时段见下方岗位安排）': ' (see the positions below for exact times)',
   '可以勾多个岗位；负责人可录取其中一个或几个。': 'You can choose several positions. The organizer may select you for one or more of them.',
   '报名开放后填写，并勾选意向岗位': 'Fill this in once sign-up opens, and choose your preferred positions.',
@@ -949,8 +947,8 @@ export default {
   '随岗位的报名产生；不能参加请到活动页请假': 'Added with your position sign-up. If you can’t attend, report an absence on the activity page.',
   '参与活动数': 'Activities',
   '有岗位共 {0} 个时段，需全部参加': 'A position here has {0} time slots; attend all of them',
-  '只看报名中的活动；有岗位的时段落在所选时段里就列出来': 'Open activities only. An activity is listed if any of its positions has a time slot in the selected slots.',
-  '新活动上线时，如果有岗位的时段落在空闲时段里，或由你关注的组织单位举办，或活动名称包含关键词，就给你发一条上新提醒。': 'When a new activity goes live, you get a notification if one of its positions falls in your free time, it is run by an organizing unit you follow, or its name contains your keyword.',
+  '仅显示报名中的活动；岗位时段与所选时段重叠即列出': 'Open activities only. An activity is listed if any of its positions has a time slot in the selected slots.',
+  '新活动上线时，若岗位时段与您的空闲时段重叠，或由您关注的组织单位举办，或活动名称包含关键词，将向您发送提醒。': 'When a new activity goes live, you get a notification if one of its positions falls in your free time, it is run by an organizing unit you follow, or its name contains your keyword.',
   '与以下报名时间冲突：': 'This conflicts with the following sign-ups:',
   '这个时段您已有报名记录，请勿重复报名': 'You have already signed up for this time slot.',
   '岗位不属于该活动': 'The position does not belong to this activity',

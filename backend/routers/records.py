@@ -67,7 +67,7 @@ def _record_act(db: OrmSession, user: User, activity_id: str, *,
     if act is None:
         raise HTTPException(404, "活动不存在")
     if not act.is_record():
-        raise HTTPException(409, "只有「不公开招募（补记录）」活动才导入名单；"
+        raise HTTPException(409, "只有「时长补录（或自行管理）」活动才导入名单；"
                                  "其他活动的时长来自签到，补录请用时长管理的手动加减")
     return act
 
@@ -75,7 +75,7 @@ def _record_act(db: OrmSession, user: User, activity_id: str, *,
 def _ensure_importable(db: OrmSession, act: Activity) -> None:
     """审批通过（活动落「已结束」）之后、时长锁定之前才能动名单。"""
     if act.status in ("draft", "pending", "approved"):
-        raise HTTPException(409, "活动还没通过校青协立项审批，审批通过后才能导入名单")
+        raise HTTPException(409, "活动尚未通过校青协立项审批，审批通过后才可导入名单")
     ensure_hours_editable(db, act)
 
 
@@ -162,7 +162,7 @@ def rows_from_file(name: str, data: bytes) -> list[tuple[int, list[str]]]:
             except UnicodeDecodeError:
                 continue
         else:
-            raise HTTPException(400, "读不出这个文件的编码，请另存为 UTF-8 的 CSV")
+            raise HTTPException(400, "无法识别文件编码，请另存为 UTF-8 编码的 CSV 文件")
         if lower.endswith(".txt"):
             return rows_from_text(text)
         for i, row in enumerate(csv.reader(io.StringIO(text)), start=1):
@@ -277,7 +277,7 @@ def import_rows(db: OrmSession, act: Activity, user: User,
             skip(str(e), u.name)
             continue
         if u.user_type == "teacher":
-            skip("老师类型用户不参与志愿，不记时长", u.name)
+            skip("教师用户不参与志愿，不记时长", u.name)
             continue
         rec = existing.get(u.id)
         if rec is not None:
@@ -444,7 +444,7 @@ def _text_rows(text: str) -> list[tuple[int, list[str]]]:
 async def _file_rows(file: UploadFile) -> list[tuple[int, list[str]]]:
     data = await file.read(MAX_ROSTER_BYTES + 1)
     if len(data) > MAX_ROSTER_BYTES:
-        raise HTTPException(400, "文件太大（上限 2MB），请只保留学号、时长、备注三列")
+        raise HTTPException(400, "文件过大（上限 2MB），请仅保留学号、时长、备注三列")
     rows = rows_from_file(file.filename or "", data)
     if not rows:
         raise HTTPException(400, "文件里没有可导入的行")
@@ -586,7 +586,7 @@ def delete_record(activity_id: str, record_id: str,
     # 删整条要连它那一段一起删：活动行锁之后接着锁这一条记录，顺序同 import_rows
     rec = _record_of(db, act, record_id, for_update=True)
     if db.query(HoursAppeal).filter(HoursAppeal.record_id == rec.id).first():
-        raise HTTPException(409, "这条记录有过时长申诉，不能删除；如需更正请改时长")
+        raise HTTPException(409, "该记录存在时长申诉，无法删除；如需更正，请修改时长")
     u = db.get(User, rec.user_id)
     reapproval_required = hours_flow.revoke_approval(db, act)
     if reapproval_required and u is not None:

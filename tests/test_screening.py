@@ -367,7 +367,7 @@ def test_出题不能挂待分配占位岗位(client, admin, db):
                     "applies_to_positions": [holder]})
     assert r.status_code == 400, r.text
     detail = r.json()["detail"]
-    assert "待分配" in detail and "不是真岗位" in detail and "请选具体岗位" in detail
+    assert "待分配" in detail and "不是实际岗位" in detail and "请选择具体岗位" in detail
     # 整份表都没落库：还是原来那几道题
     assert [x["title"] for x in client.get(
         f"/api/staff/activities/{act_id}/form", headers=admin).json()["questions"]] \
@@ -1454,10 +1454,10 @@ def test_题目按适用校区学段出现(client, admin, db, take_student):
     # 不认识的校区、学段保存时拦下
     r = _save_form(client, admin, act_id, q, {
         "kind": "text", "title": "住哪", "applies_to_campuses": ["火星校区"]})
-    assert r.status_code == 400 and "适用校区" in r.json()["detail"]
+    assert r.status_code == 400 and "适用范围「校区」" in r.json()["detail"]
     r = _save_form(client, admin, act_id, q, {
         "kind": "text", "title": "住哪", "applies_to_stages": ["幼儿园"]})
-    assert r.status_code == 400 and "适用学段" in r.json()["detail"]
+    assert r.status_code == 400 and "适用范围「学段」" in r.json()["detail"]
 
     r = client.put(f"/api/staff/activities/{act_id}/form", headers=admin,
                    json={"questions": _form_with(q, {

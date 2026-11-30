@@ -256,7 +256,7 @@ def _watch_out(db: OrmSession, w) -> dict:
 
 def _no_teacher(user: User) -> None:
     if user.user_type == "teacher":
-        raise HTTPException(403, "老师类型用户不参与志愿报名")
+        raise HTTPException(403, "教师用户不参与志愿报名")
 
 
 @router.get("/activity-watch")
@@ -284,7 +284,7 @@ def put_activity_watch(body: WatchBody, db: OrmSession = Depends(db_session),
     _no_teacher(user)
     bad = [s for s in body.slots if s not in watch.SLOT_KEYS]
     if bad:
-        raise HTTPException(400, "时段格式不对")
+        raise HTTPException(400, "时段格式不正确")
     # 按周一到周日、上午到晚上排好再存，读出来的顺序和格子一致
     slots = [k for k in watch.SLOT_KEYS if k in set(body.slots)]
     organizers: list[str] = []

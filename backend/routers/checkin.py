@@ -457,7 +457,7 @@ def geo_checkin(enrollment_id: str, body: GeoBody,
         raise HTTPException(
             409, f"手机定位误差约 {round(body.accuracy)} 米，比签到范围"
                  f"（{geo.radius_m} 米）还大，证明不了您在现场。"
-                 f"请到空旷处或窗边重试；实在取不到定位，请联系负责人手动补签")
+                 f"请到空旷处或窗边重试；仍无法获取定位，请联系负责人手动补签")
 
     dist = _distance_m(body.lat, body.lng, geo.lat, geo.lng)
     if dist > geo.radius_m:

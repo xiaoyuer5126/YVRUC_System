@@ -234,7 +234,7 @@ def test_导出新的在前且超上限回绝(client, open_group, monkeypatch):
     monkeypatch.setattr(config, "OPLOG_EXPORT_MAX_ROWS", 2)
     r = client.get(dl_url(client, admin, f"/api/staff/oplogs.xlsx?{query}"))
     assert r.status_code == 400
-    assert "缩短时间段" in r.json()["detail"]
+    assert "缩短时间范围" in r.json()["detail"]
 
     monkeypatch.setattr(config, "OPLOG_EXPORT_MAX_ROWS", 100)
     r = client.get(dl_url(client, admin, f"/api/staff/oplogs.xlsx?{query}"))

@@ -137,7 +137,7 @@ def _identity(info: dict) -> dict:
     """
     sid = _pick(info, _ACCOUNT_KEY)
     if not sid:
-        raise ValueError("统一身份认证未返回可识别的学号/工号")
+        raise ValueError("统一身份认证未返回有效的学号或工号")
     acct = _account(info, sid)
     fallback_type, fallback_grade, fallback_stage = school_id.parse(sid)
 

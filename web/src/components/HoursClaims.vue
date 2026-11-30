@@ -13,7 +13,7 @@
     <div class="toolbar">
       <el-button type="primary" @click="openForm">{{ t('登记校外活动') }}</el-button>
       <span class="dim">
-        {{ t('要填活动名称、活动日期、时长、服务描述，并上传证明材料和本人活动照片') }}
+        {{ t('需填写活动名称、活动日期、时长、服务描述，并上传证明材料和本人活动照片') }}
       </span>
     </div>
 
@@ -26,7 +26,7 @@
       </template>
       <template #body="{ row }">
         <div v-if="row.status === 'approved'" class="dim">
-          {{ t('计入 {0}h', [row.counted_hours]) }}
+          {{ t('计入 {0} 小时', [row.counted_hours]) }}
         </div>
         <div v-if="row.reply" class="dim">
           {{ t('{0}：{1}', [t(row.status === 'rejected' ? '驳回理由' : '说明'), row.reply]) }}
@@ -43,7 +43,7 @@
       <el-table-column :label="t('活动名称')" min-width="220">
         <template #default="{ row }">
           <b>{{ row.title }}</b>
-          <div v-if="row.status === 'approved'" class="dim">{{ t('计入 {0}h', [row.counted_hours]) }}</div>
+          <div v-if="row.status === 'approved'" class="dim">{{ t('计入 {0} 小时', [row.counted_hours]) }}</div>
           <div v-if="row.reply" class="dim">
             {{ t('{0}：{1}', [t(row.status === 'rejected' ? '驳回理由' : '说明'), row.reply]) }}
           </div>
@@ -71,7 +71,7 @@
                :width="narrow ? '94%' : '620px'" @closed="reset"
                :before-close="guardForm" @opened="guardForm.snap">
       <p class="dim">
-        {{ t('只登记已经参加完的校外志愿活动。通过后计入志愿时长，并随「时长记录」报给志愿北京。') }}
+        {{ t('仅可登记已完成的校外志愿活动。审批通过后计入志愿时长，并随「时长记录」报送志愿北京。') }}
       </p>
       <el-form label-width="88px">
         <el-form-item :label="t('活动名称')" required>
@@ -90,7 +90,7 @@
         <el-form-item :label="t('服务描述')" required>
           <el-input v-model="form.desc" type="textarea" :rows="4" maxlength="1000"
                     show-word-limit
-                    :placeholder="t('做了什么、服务对象是谁、大致过程（20 字以上）')" />
+                    :placeholder="t('服务内容、服务对象及大致过程（不少于 20 字）')" />
         </el-form-item>
         <el-form-item :label="t('证明材料')" required>
           <el-upload v-model:file-list="form.proofs" :auto-upload="false" multiple
@@ -100,7 +100,7 @@
             <el-button>{{ t('选择文件') }}</el-button>
           </el-upload>
           <div class="dim">
-            {{ t('主办方开的证明、盖章文件或服务记录，图片或 PDF，最多 {0} 份、每份不超过 {1}MB', [MAX_FILES, MAX_MB]) }}
+            {{ t('主办方出具的证明、盖章文件或服务记录，支持图片或 PDF，最多 {0} 份，每份不超过 {1}MB', [MAX_FILES, MAX_MB]) }}
           </div>
         </el-form-item>
         <el-form-item :label="t('活动照片')" required>
@@ -112,12 +112,12 @@
             <el-icon><Plus /></el-icon>
           </el-upload>
           <div class="dim">
-            {{ t('本人在活动现场的照片，最多 {0} 张、每张不超过 {1}MB', [MAX_FILES, MAX_MB]) }}
+            {{ t('本人在活动现场的照片，最多 {0} 张，每张不超过 {1}MB', [MAX_FILES, MAX_MB]) }}
           </div>
         </el-form-item>
         <el-form-item :label="t('备注')">
           <el-input v-model="form.note" maxlength="256" show-word-limit
-                    :placeholder="t('选填，给审批的人看的补充说明')" />
+                    :placeholder="t('选填，供审批人参考的补充说明')" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -175,7 +175,7 @@ function onPick(file, which) {
   const okSize = (file.size || 0) <= MAX_MB * 1024 * 1024
   if (!okType || !okSize) {
     ElMessage.warning(okType
-      ? t('单个文件不能超过 {0}MB', [MAX_MB])
+      ? t('单个文件不得超过 {0}MB', [MAX_MB])
       : t(which === 'proofs' ? '证明材料只支持图片和 PDF' : '活动照片只支持图片'))
     form.value[which] = form.value[which].filter(f => f.uid !== file.uid)
   }
@@ -194,9 +194,9 @@ const isFuture = d => {
 
 async function submit() {
   const f = form.value
-  if (f.title.trim().length < 2) return ElMessage.warning(t('请填活动名称'))
-  if (!f.day) return ElMessage.warning(t('请选活动日期'))
-  if (f.desc.trim().length < 20) return ElMessage.warning(t('服务描述请写 20 字以上'))
+  if (f.title.trim().length < 2) return ElMessage.warning(t('请填写活动名称'))
+  if (!f.day) return ElMessage.warning(t('请选择活动日期'))
+  if (f.desc.trim().length < 20) return ElMessage.warning(t('服务描述不少于 20 字'))
   if (!f.proofs.length) return ElMessage.warning(t('请上传证明材料'))
   if (!f.photos.length) return ElMessage.warning(t('请上传本人活动照片'))
   f.busy = true
@@ -210,7 +210,7 @@ async function submit() {
     f.proofs.forEach(x => body.append('proofs', x.raw))
     f.photos.forEach(x => body.append('photos', x.raw))
     await api.post('/api/me/hours-claims', body)
-    ElMessage.success(t('已提交，{0}审批后会通知你', [vbDept.value]))
+    ElMessage.success(t('已提交，{0} 审批后将通知您', [vbDept.value]))
     f.visible = false
     load()
   } finally { f.busy = false }
@@ -219,7 +219,7 @@ async function submit() {
 async function withdraw(row) {
   try {
     await ElMessageBox.confirm(
-      t('撤回「{0}」这条登记？材料和照片会一起删掉，之后可以重新登记。', [row.title]),
+      t('撤回「{0}」这条登记？证明材料和照片将一并删除，之后可重新登记。', [row.title]),
       t('撤回补登'), { confirmButtonText: t('撤回'), cancelButtonText: t('取消'), type: 'warning' })
   } catch { return }
   await api.post(`/api/me/hours-claims/${row.id}/withdraw`)

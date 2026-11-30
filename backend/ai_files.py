@@ -61,8 +61,8 @@ def _check_zip(data: bytes, name: str) -> None:
                     and size > config.AI_ZIP_RATIO_MAX * max(info.compress_size, 1))
             if (size > config.AI_ZIP_ENTRY_MAX_BYTES or bomb
                     or total > config.AI_ZIP_TOTAL_MAX_BYTES):
-                raise HTTPException(400, f"「{name}」解压后太大或结构异常，读不了。"
-                                         "请删掉不需要的内容、另存一份再传")
+                raise HTTPException(400, f"「{name}」解压后过大或结构异常，无法读取。"
+                                         "请删除不需要的内容，另存后重新上传")
 
 
 def _media(data: bytes, folder: str, out: Extracted, name: str) -> None:
@@ -77,14 +77,14 @@ def _media(data: bytes, folder: str, out: Extracted, name: str) -> None:
                 # 先看解压后多大再读：文档本身只有 10MB，里面塞的图能解出几百 MB，
                 # 读进来再判大小的话，这一下内存就顶上去了
                 if z.getinfo(item).file_size > config.AI_IMAGE_MAX_BYTES:
-                    out.notes.append(f"「{name}」里的图片太大，没有发给模型")
+                    out.notes.append(f"「{name}」中的图片过大，未发送给模型")
                     continue
                 out.add_image(z.read(item), IMAGE_TYPES[ext], f"「{name}」里的图片")
             elif ext in (".emf", ".wmf"):
                 vector += 1
     if vector:
         # Word 里粘贴的 Excel 表格常是这种矢量图，不装 LibreOffice 读不了
-        out.notes.append(f"「{name}」里有 {vector} 张矢量图读不了，需要的话截图后作为图片上传")
+        out.notes.append(f"「{name}」中有 {vector} 张矢量图无法读取，如需保留请截图后以图片形式上传")
 
 
 def _docx(data: bytes) -> str:
@@ -136,13 +136,13 @@ def extract(files: list[UploadFile]) -> Extracted:
         name = f.filename or "附件"
         ext = PurePosixPath(name).suffix.lower()
         if ext in OLD_FORMATS:
-            raise HTTPException(400, f"「{name}」是旧格式或演示文稿，请另存为 docx / xlsx / pdf 再传")
+            raise HTTPException(400, f"「{name}」为旧版格式或演示文稿，请另存为 docx、xlsx 或 pdf 后重新上传")
         if ext not in DOC_TYPES and ext not in IMAGE_TYPES:
-            raise HTTPException(400, f"「{name}」的格式读不了，支持 docx、xlsx、pdf 和图片")
+            raise HTTPException(400, f"「{name}」格式无法读取，仅支持 docx、xlsx、pdf 和图片")
         # 同步读：起草接口是普通 def（在线程池里跑），等模型那一分钟不能卡住事件循环
         data = f.file.read(config.AI_FILE_MAX_BYTES + 1)
         if len(data) > config.AI_FILE_MAX_BYTES:
-            raise HTTPException(413, f"「{name}」太大了，单个文件不超过 "
+            raise HTTPException(413, f"「{name}」文件过大，单个文件不得超过 "
                                      f"{config.AI_FILE_MAX_BYTES // 1024 // 1024} MB")
         if ext in IMAGE_TYPES:
             out.add_image(data, IMAGE_TYPES[ext], f"「{name}」")
@@ -159,12 +159,12 @@ def extract(files: list[UploadFile]) -> Extracted:
             else:
                 text = _pdf(data, name)
                 if not text:
-                    raise HTTPException(400, f"「{name}」取不到文字（多半是扫描件），"
-                                             "请截图后作为图片上传")
+                    raise HTTPException(400, f"「{name}」无法提取文字（可能为扫描件），"
+                                             "请截图后以图片形式上传")
         except HTTPException:
             raise
         except Exception:       # 坏文件、加密文件：各个库抛的异常五花八门
-            raise HTTPException(400, f"「{name}」读不了，可能文件损坏或加了密码")
+            raise HTTPException(400, f"「{name}」无法读取，文件可能已损坏或设置了密码")
         if text:
             out.texts.append(f"【附件：{name}】\n{text}")
     return out

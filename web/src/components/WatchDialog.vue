@@ -6,7 +6,7 @@
   <el-dialog v-model="visible" :title="t('活动上新提醒')" :width="narrow ? '94%' : '560px'"
              append-to-body :before-close="guard" @opened="guard.snap">
     <div v-loading="loading" class="watch">
-      <p class="lead">{{ t('新活动上线时，如果有岗位的时段落在空闲时段里，或由你关注的组织单位举办，或活动名称包含关键词，就给你发一条上新提醒。') }}</p>
+      <p class="lead">{{ t('新活动上线时，若岗位时段与您的空闲时段重叠，或由您关注的组织单位举办，或活动名称包含关键词，将向您发送提醒。') }}</p>
 
       <div class="sec">{{ t('每周空闲时段') }}</div>
       <div class="grid">
@@ -27,21 +27,21 @@
         </template>
       </div>
       <div class="foot-line dim">
-        {{ t('已选 {0} 格', [slots.length]) }}<template v-if="slots.length"> ·
+        {{ t('已选 {0} 个时段', [slots.length]) }}<template v-if="slots.length"> ·
           <el-link type="primary" underline="never" @click="slots = []">{{ t('清空') }}</el-link>
         </template>
       </div>
 
       <div class="sec">{{ t('关注的组织单位') }}</div>
       <el-select v-model="organizers" multiple filterable clearable
-                 :placeholder="t('从已有活动的组织单位里选，可多选')" style="width:100%">
+                 :placeholder="t('从已有活动的组织单位中选择，可多选')" style="width:100%">
         <el-option v-for="o in options" :key="o" :value="o" :label="o" />
       </el-select>
 
       <div class="sec">{{ t('活动名关键词') }}</div>
       <el-input-tag v-model="keywords" :max="maxKeywords" clearable
                     :placeholder="t('输入后按回车添加，最多 {0} 个', [maxKeywords])" />
-      <div class="foot-line dim">{{ t('活动名包含任一关键词就提醒，不分大小写。每个最多 {0} 个字', [maxKeywordLen]) }}</div>
+      <div class="foot-line dim">{{ t('活动名称包含任一关键词即提醒，不区分大小写。每个关键词最多 {0} 个字', [maxKeywordLen]) }}</div>
 
       <el-alert v-if="!slots.length && !organizers.length && !keywords.length" type="info"
                 :closable="false" show-icon :title="t('都不选即为关闭提醒')" />
@@ -141,7 +141,7 @@ async function save() {
     const d = await api.put('/api/me/activity-watch',
       { slots: slots.value, organizers: organizers.value, keywords: keywords.value })
     ElMessage.success(d.slots.length || d.organizers.length || d.keywords.length
-      ? t('已保存，有符合的新活动上线时会提醒你') : t('已关闭上新提醒'))
+      ? t('已保存，有符合条件的新活动上线时将提醒您') : t('已关闭上新提醒'))
     emit('saved', d)
     visible.value = false
   } finally {

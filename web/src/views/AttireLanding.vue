@@ -65,10 +65,10 @@ const state = computed(() => {   // vuecheck: script-only
   return t.returned_at ? 'returned' : 'ready'
 })
 const TEXT = {
-  ready: '可以操作', taken: '您已领取，请按照要求归还',
+  ready: '可以操作', taken: '您已领取，请按要求归还',
   returned: '您已归还', closed: '该服装码已关闭',
   not_required: '您在本活动的服装不由平台统一发放',
-  no_record: '没有您的领取记录',
+  no_record: '未查询到您的领取记录',
 }
 const stateText = computed(() => t(TEXT[state.value] || ''))
 const stateType = computed(() => (

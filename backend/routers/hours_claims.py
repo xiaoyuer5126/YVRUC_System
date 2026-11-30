@@ -86,7 +86,7 @@ def _parse_day(raw: str, what: str) -> date:
     try:
         return date.fromisoformat(raw.strip())
     except ValueError:
-        raise HTTPException(400, f"{what}格式不对") from None
+        raise HTTPException(400, f"{what}格式不正确") from None
 
 
 def _parse_service_date(raw: str) -> date:
@@ -118,7 +118,7 @@ def _notify_pending(db: OrmSession, claim: HoursClaim, submitter: User) -> None:
     """
     try:
         for u in liaison.claim_contacts(db, submitter):
-            notify(db, u, f"[时长补登] {claim.title}",
+            notify(db, u, f"时长补登｜{claim.title}",
                    f"{submitter.name}（{submitter.student_id}）提交了一条校外时长补登：\n"
                    f"活动日期：{claim.service_date.isoformat()}\n"
                    f"申报时长：{claim.hours:g} 小时\n"

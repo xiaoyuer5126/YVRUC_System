@@ -197,7 +197,7 @@ def delete_department(dept_id: str, db: OrmSession = Depends(db_session),
                                  "请先在角色管理里把他们转到别的部门")
     acts = db.query(Activity).filter(Activity.approval_dept_id == d.id).count()
     if acts:
-        raise HTTPException(409, f"「{d.name}」归口着 {acts} 场活动，不能删除")
+        raise HTTPException(409, f"「{d.name}」归口 {acts} 场活动，无法删除")
     if d.vb_liaison:
         raise HTTPException(409, f"「{d.name}」是志愿北京对接部门，"
                                  "请先把对接部门换成别的部门再删除")
@@ -455,17 +455,17 @@ def decide(activity_id: str, body: DecideBody, bg: BackgroundTasks,
         raise HTTPException(403, "这条审批不在您名下")
     comment = body.comment.strip()
     if not body.approve and len(comment) < 2:
-        raise HTTPException(400, "驳回必须写明理由，会发给发起方")
+        raise HTTPException(400, "驳回时须填写理由，供发起方参考")
     # 转交进要求立项书的部门的活动可能还没传：批之前得有
     if body.approve and liaison.is_external(db, act) \
             and liaison.project_file(db, act.id, "proposal") is None:
-        raise HTTPException(400, "这场二级团体活动还没有上传立项书，请驳回让发起方补传")
+        raise HTTPException(400, "该二级团体活动尚未上传立项书，请驳回并通知发起方补传")
     # 通过即发布的活动截止已过：发出去就是「已截止」，没人报得上
     if body.approve and act.auto_publish and not act.is_record() \
             and act.reg_end is not None and act.reg_end <= now():
         raise HTTPException(
-            400, f"报名截止时间（{act.reg_end:%Y-%m-%d %H:%M}）已经过去，通过后没人"
-                 f"报得上。请让发起方先改报名时间再审批，或驳回")
+            400, f"报名截止时间（{act.reg_end:%Y-%m-%d %H:%M}）已过，通过后无人可报名。"
+                 f"可驳回后由发起方修改")
 
     # 部长自己发起的活动归口自己部门、由自己审——允许，但流水里标明是本人
     submit = (db.query(ApprovalEvent)
@@ -521,7 +521,7 @@ def decide(activity_id: str, body: DecideBody, bg: BackgroundTasks,
         title, body_text = (
             f"审批未通过｜{act.title}",
             f"「{act.title}」未通过校青协审批。\n意见：{comment}\n"
-            f"修改后可以重新提交。"
+            f"修改后可重新提交。"
             + ("\n原立项书已作废，重新提交时请上传新的立项书。"
                if dropped is not None else ""))
     audit_log(db, actor=user, action="approve" if body.approve else "reject",
@@ -606,7 +606,7 @@ def transfer(activity_id: str, body: TransferBody,
     else:
         raise HTTPException(400, "请选择要转交的部门、指定审批人或会长团")
     if target is not None and target.id == act.approval_assignee_id:
-        raise HTTPException(400, "转交对象就是当前审批人")
+        raise HTTPException(400, "转交对象不能为当前审批人")
 
     before = db.get(User, act.approval_assignee_id) if act.approval_assignee_id else None
     was_external = liaison.is_external(db, act)
@@ -650,7 +650,7 @@ def transfer(activity_id: str, body: TransferBody,
                 f"（{to_text}）。"
                 + ("\n现在按内部活动审批，已上传的立项书已删除。" if dropped else "")
                 + (f"\n{to_text}归口的活动须上传立项书：请到活动管理的「审核」页签上传，"
-                   f"传好后{to_text}才能审批。" if need_proposal else ""), act,
+                   f"材料上传完成后，{to_text}方可审批。" if need_proposal else ""), act,
                 route="manage", tab="review")
     db.commit()
     return {"ok": True,

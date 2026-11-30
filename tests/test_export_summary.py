@@ -295,9 +295,9 @@ def test_补记录活动进表草稿不进表且导出留痕(client, db, take_st
 
     # 日期格式不对：当场回绝，不吐半张表
     bad = client.get(dl_url(client, council, f"{PATH}?start=2019-13-01"))
-    assert bad.status_code == 400 and bad.json()["detail"] == "开始时间格式不对"
+    assert bad.status_code == 400 and bad.json()["detail"] == "开始时间格式不正确"
     bad = client.get(dl_url(client, council, f"{PATH}?end=2019-02-30"))
-    assert bad.status_code == 400 and bad.json()["detail"] == "截止时间格式不对"
+    assert bad.status_code == 400 and bad.json()["detail"] == "截止时间格式不正确"
 
 
 def test_归口地点范围违规四列(client, db, take_student):

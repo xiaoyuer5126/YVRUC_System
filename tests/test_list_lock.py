@@ -656,6 +656,6 @@ def test_一键锁定缺组长的几个组合成一条提醒(client, admin, db, 
     _enroll(client, act, g, take_student())
     _enroll(client, act, g2, take_student())
     _all(client, admin, act, "lock-all", {"locked": True})
-    msgs = inbox(db, "2025001", f"[组长空缺] {act.title}")
+    msgs = inbox(db, "2025001", f"组长空缺｜{act.title}")
     assert len(msgs) == 1
     assert "测试岗位" in msgs[0].content and "第二个岗位" in msgs[0].content

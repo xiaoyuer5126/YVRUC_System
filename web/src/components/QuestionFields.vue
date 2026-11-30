@@ -3,7 +3,7 @@
      reused 里的题（同一活动之前的报名答过）不再露出，答案由后端并进来。 -->
 <template>
   <div v-if="reusedCount" class="dim reused-note">
-    {{ t('已沿用你之前填写的 {0} 题答案', [reusedCount]) }}
+    {{ t('已沿用您此前填写的 {0} 题答案', [reusedCount]) }}
   </div>
   <el-form-item v-for="q in asked" :key="q.id" :label="q.title" :required="q.required">
     <el-radio-group v-if="q.kind === 'single'" v-model="answers[q.id]">

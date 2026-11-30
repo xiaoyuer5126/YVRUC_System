@@ -102,7 +102,7 @@ def scan(token: str, db: OrmSession = Depends(db_session),
         return {"ok": True, "action": "take", "message": "服装已领取，请按要求归还"}
 
     if rec is None:
-        raise HTTPException(409, "没有您的领取记录，无法归还")
+        raise HTTPException(409, "未查询到您的领取记录，无法归还")
     if rec.returned_at is not None:
         raise HTTPException(409, "您已经归还过了")
     rec.returned_at = now()
@@ -321,7 +321,7 @@ def attire_remind(activity_id: str, body: AttireRemindBody | None = None,
         empty_msg = "没有未归还的服装"
         title = f"请归还志愿服装｜{act.title}"
         text = (f"您在「{act.title}」领取的志愿服装尚未归还，"
-                f"请尽快到指定地点扫「归还码」交还。")
+                f"请尽快到指定地点归还并扫码登记。")
     else:
         # 领过就算数，不看还没还：还了的人已经领过这一次了，再催他去领
         # 「领取码」只会让他跑两趟

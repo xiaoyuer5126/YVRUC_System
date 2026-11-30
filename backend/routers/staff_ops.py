@@ -138,7 +138,7 @@ def create_task(shift_id: str, body: TaskBody,
     （「截止后统一分配」场次里待在占位岗位上的那些人）。"""
     g = db.get(Shift, shift_id)
     if g is None:
-        raise HTTPException(404, "场次不存在")
+        raise HTTPException(404, "岗位不存在")
     ensure_activity_manager(db, user, g.activity_id)
     act = db.get(Activity, g.activity_id)
     ensure_not_finished(act)
@@ -155,7 +155,7 @@ def create_task(shift_id: str, body: TaskBody,
         valid_from = parse_local_dt(body.valid_from) if body.valid_from else None
         valid_to = parse_local_dt(body.valid_to) if body.valid_to else None
     except ValueError:
-        raise HTTPException(400, "时间格式不对") from None
+        raise HTTPException(400, "时间格式不正确") from None
     live = live_task_conflict(db, g.id, period.id, None)
     if live is not None:
         raise HTTPException(409, _conflict_message(db, live, g))
@@ -236,7 +236,7 @@ def create_group_task(activity_id: str, body: GroupTaskBody,
         valid_to = parse_local_dt(body.valid_to) if body.valid_to else None
         day = day_of(parse_local_dt(body.date)) if body.date else None
     except ValueError:
-        raise HTTPException(400, "时间格式不对") from None
+        raise HTTPException(400, "时间格式不正确") from None
     if valid_from and valid_to and valid_to <= valid_from:
         raise HTTPException(400, "结束时间要晚于开始时间")
 
@@ -640,7 +640,7 @@ def toggle_task(task_id: str, body: dict,
                 try:
                     window[key] = parse_local_dt(raw)
                 except ValueError:
-                    raise HTTPException(400, "时间格式不对") from None
+                    raise HTTPException(400, "时间格式不正确") from None
         if window["valid_from"] and window["valid_to"] \
                 and window["valid_to"] <= window["valid_from"]:
             raise HTTPException(400, "结束时间要晚于开始时间")
@@ -710,7 +710,7 @@ def send_reminder(shift_id: str, body: ReminderBody | None = None,
     """
     g = db.get(Shift, shift_id)
     if g is None:
-        raise HTTPException(404, "场次不存在")
+        raise HTTPException(404, "岗位不存在")
     ensure_activity_manager(db, user, g.activity_id)
     ensure_not_finished(_act(db, g.activity_id))
 
@@ -726,7 +726,7 @@ def send_reminder(shift_id: str, body: ReminderBody | None = None,
         known = {p.id: p for p in g.positions}
         bad = [i for i in body.position_ids if i not in known]
         if bad:
-            raise HTTPException(400, "所选岗位不属于该场次")
+            raise HTTPException(400, "所选岗位不属于该批次")
         ids = list(body.position_ids)
         scope = "岗位" + "、".join(f"「{known[i].name}」" for i in ids)
 
@@ -878,7 +878,7 @@ def shift_board(shift_id: str, period_id: str = "",
     """
     g = db.get(Shift, shift_id)
     if g is None:
-        raise HTTPException(404, "场次不存在")
+        raise HTTPException(404, "岗位不存在")
     ensure_activity_manager(db, user, g.activity_id)
     act = db.get(Activity, g.activity_id)
     period = g.period_of(period_id) if period_id else None
@@ -1321,7 +1321,7 @@ def _parse_deadline(raw: str) -> datetime:
     try:
         deadline = parse_local_dt(raw)
     except ValueError:
-        raise HTTPException(400, "申诉截止时间格式不对") from None
+        raise HTTPException(400, "申诉截止时间格式不正确") from None
     if deadline <= now():
         raise HTTPException(400, "申诉截止时间要晚于现在")
     return deadline
@@ -1745,7 +1745,7 @@ def _manual_day(raw: str) -> datetime:
     try:
         moment = parse_local_dt(text)
     except ValueError:
-        raise HTTPException(400, "服务日期格式不对") from None
+        raise HTTPException(400, "服务日期格式不正确") from None
     return day_of(moment)
 
 
@@ -1792,7 +1792,7 @@ def hours_manual(activity_id: str, body: ManualHoursBody,
             raise HTTPException(404, f"学号 {it.get('student_id')} 不存在")
         if u.user_type == "teacher":
             # 与名单导入一个口径：老师不参与志愿，也不记时长
-            raise HTTPException(400, "老师类型用户不参与志愿，不记时长")
+            raise HTTPException(400, "教师用户不参与志愿，不记时长")
         if not _enrolled(db, act, u):
             raise HTTPException(
                 400, f"{u.name}（{u.student_id}）没有报名这场活动，不能直接加时长；"
@@ -2012,7 +2012,7 @@ def hours_confirm(activity_id: str, body: HoursConfirmBody | None = None,
             if u is None:
                 raise HTTPException(404, f"学号 {sid} 不存在")
             if u.user_type == "teacher":
-                raise HTTPException(400, "老师类型用户不参与志愿，不记时长")
+                raise HTTPException(400, "教师用户不参与志愿，不记时长")
             if not _enrolled(db, act, u):
                 raise HTTPException(
                     400, f"{u.name}（{u.student_id}）没有报名这场活动，不能直接加时长；"
@@ -2614,7 +2614,7 @@ def decide_hours_request(request_id: str, body: HoursDecideBody,
         raise HTTPException(403, f"只有归口部门的部长可以处理时长{req.kind_label()}申请")
     reply = body.reply.strip()
     if not body.approve and len(reply) < 2:
-        raise HTTPException(400, "驳回必须写明理由")
+        raise HTTPException(400, "驳回时须填写理由")
     # 自己提的申请自己拍板：审批记录和意见里都标出来，事后看得出是本人批的
     self_review = req.requested_by == user.id
     prefix = "【本人审批】" if self_review else ""

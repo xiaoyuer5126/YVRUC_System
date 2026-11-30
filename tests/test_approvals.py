@@ -154,7 +154,7 @@ def test_驳回必须写理由并退回草稿(client, admin, db, draft):
 
     r = client.post(f"/api/staff/activities/{draft}/decide", headers=head,
                     json={"approve": False, "comment": ""})
-    assert r.status_code == 400 and "必须写明理由" in r.json()["detail"]
+    assert r.status_code == 400 and "须填写理由" in r.json()["detail"]
 
     r = client.post(f"/api/staff/activities/{draft}/decide", headers=head,
                     json={"approve": False, "comment": "岗位要求写得太笼统"})
@@ -479,7 +479,7 @@ def test_名下还有人或活动的部门不能删(client, admin, db, draft,
     assert client.patch(f"/api/staff/departments/{_liaison(db).id}", headers=admin,
                         json={"head_student_id": QINGXIE_HEAD}).status_code == 200
     r = client.delete(f"/api/staff/departments/{empty}", headers=admin)
-    assert r.status_code == 409 and "归口着 1 场活动" in r.json()["detail"]
+    assert r.status_code == 409 and "归口 1 场活动" in r.json()["detail"]
 
 
 def test_部门改名撞已有名字时报冲突不报500(client, admin, db):

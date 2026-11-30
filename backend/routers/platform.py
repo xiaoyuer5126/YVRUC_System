@@ -122,8 +122,8 @@ def export_oplogs(start: str = "", end: str = "", person: str = "",
                              kind=kind):
         if len(rows) >= config.OPLOG_EXPORT_MAX_ROWS:
             raise HTTPException(
-                400, f"这段时间的日志超过 {config.OPLOG_EXPORT_MAX_ROWS} 条，"
-                     "请缩短时间段再导")
+                400, f"该时间段内日志超过 {config.OPLOG_EXPORT_MAX_ROWS} 条，"
+                     "请缩短时间范围后再导出")
         rows.append(r)
     titles = _titles(db, {r["activity_id"] for r in rows if r.get("activity_id")})
     wb = Workbook()
@@ -300,8 +300,8 @@ def export_notifications(start: str = "", end: str = "", person: str = "",
             .limit(config.OPLOG_EXPORT_MAX_ROWS + 1).all())
     if len(rows) > config.OPLOG_EXPORT_MAX_ROWS:
         raise HTTPException(
-            400, f"这段时间的通知超过 {config.OPLOG_EXPORT_MAX_ROWS} 条，"
-                 "请缩短时间段再导")
+            400, f"该时间段内通知超过 {config.OPLOG_EXPORT_MAX_ROWS} 条，"
+                 "请缩短时间范围后再导出")
     titles = _notify_titles(db, rows)
     wb = Workbook()
     ws = wb.active
@@ -417,7 +417,7 @@ def put_settings(body: SettingsBody, request: Request,
     for key, value in body.values.items():
         rule = rules.BY_KEY.get(key)
         if rule is None:
-            raise HTTPException(400, f"没有这一项设置：{key}")
+            raise HTTPException(400, f"无此设置项：{key}")
         if not rule.lo <= value <= rule.hi:
             raise HTTPException(
                 400, f"「{rule.label}」要在 {rule.lo}～{rule.hi} {rule.unit}之间")

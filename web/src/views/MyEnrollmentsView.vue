@@ -125,7 +125,7 @@
               {{ t(row.allow_reassign ? '接受调剂' : '不接受调剂') }}
             </el-tag>
             <el-tooltip placement="top"
-                        :content="t('仅在名额不足时可能进行调剂，负责人可看到你的意愿')">
+                        :content="t('仅在名额不足时可能调整至有空缺的岗位，负责人可查看您的意愿')">
               <el-button size="small" link type="primary"
                          @click="toggleReassign(row)">{{ t('修改') }}</el-button>
             </el-tooltip>
@@ -279,7 +279,7 @@ function openCheckin(row) {
 async function geoCheckin(row) {
   if (geoBusy.value) return
   if (!navigator.geolocation) {
-    ElMessage.error(t('这个浏览器不能定位，请联系负责人手动补签'))
+    ElMessage.error(t('当前浏览器不支持定位，请联系负责人手动补签'))
     return
   }
   geoBusy.value = true
@@ -311,8 +311,8 @@ async function geoCheckin(row) {
 function geoFailText(e) {
   if (typeof e?.code === 'number') {
     if (!window.isSecureContext) return t('定位只能在 https 下使用，请用平台正式网址打开')
-    if (e.code === 1) return t('您没有允许定位，无法签到；请在浏览器设置里允许后重试')
-    if (e.code === 2) return t('取不到定位，请到空旷处或窗边重试')
+    if (e.code === 1) return t('您未授权定位，无法签到；请在设置中允许后重试')
+    if (e.code === 2) return t('无法获取定位，请到空旷处或窗边重试')
     if (e.code === 3) return t('定位超时，请重试')
   }
   return e?.message || t('签到失败')

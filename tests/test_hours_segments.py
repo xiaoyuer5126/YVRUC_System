@@ -521,7 +521,7 @@ def test_老师类型不记时长(client, admin, db, take_student):
     db.commit()
     r = _manual(client, admin, act, teacher.student_id, 1)
     assert r.status_code == 400, r.text
-    assert r.json()["detail"] == "老师类型用户不参与志愿，不记时长"
+    assert r.json()["detail"] == "教师用户不参与志愿，不记时长"
 
 
 def test_手动加时的服务日期必填且要能解析(client, admin, db, take_student):
@@ -533,7 +533,7 @@ def test_手动加时的服务日期必填且要能解析(client, admin, db, tak
     assert r.status_code == 400 and "缺少服务日期" in r.json()["detail"], r.text
     r = client.post(f"/api/staff/activities/{act.id}/hours/manual",
                     headers=admin, json={**body, "date": "十月五日"})
-    assert r.status_code == 400 and "服务日期格式不对" in r.json()["detail"], r.text
+    assert r.status_code == 400 and "服务日期格式不正确" in r.json()["detail"], r.text
     # 未来的日期也收：补录一场已经定下来的服务是常事
     r = client.post(f"/api/staff/activities/{act.id}/hours/manual",
                     headers=admin, json={**body, "date": "2099-01-02"})

@@ -271,7 +271,7 @@ def test_组长退选后不自动补位而是提醒管理者(client, admin, db,
     admin_user = db.query(User).filter(User.student_id == ADMIN).one()
     n = (db.query(Notification)
          .filter(Notification.user_id == admin_user.id,
-                 Notification.title == f"[组长空缺] {act.title}").count())
+                 Notification.title == f"组长空缺｜{act.title}").count())
     assert n == 1, "管理者要收到（且只收到一条）重新指定的提醒"
 
 

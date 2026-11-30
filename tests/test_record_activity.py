@@ -1,4 +1,4 @@
-"""不公开招募（补记录）活动：线下办完、平台补记时长。
+"""时长补录（或自行管理）活动：线下办完、平台补记时长。
 
 创建（不要联络群、报名时间，要活动时间）→ 提交立项审批 → 通过即「已结束」
 → 导入「学号 + 时长」名单（找不到的只提醒、重复/非法/老师/已在名单跳过）
@@ -81,7 +81,7 @@ def test_创建不要联络群和报名时间_要活动时间(client, admin, db)
     assert act.contact_group_qr == "" and act.reg_start is None
     assert act.recruit_campuses == [] and act.held_periods
     d = client.get(f"/api/activities/{aid}", headers=admin).json()
-    assert d["record_only"] and d["recruit_label"] == "不公开招募（补记录）"
+    assert d["record_only"] and d["recruit_label"] == "时长补录（或自行管理）"
     assert d["time_text"] != "待定"
 
     # 不建场次、不设问卷、不发布
@@ -105,7 +105,7 @@ def test_已有场次的草稿不能改成补记录(client, admin):
     aid = make_draft(client, admin, proposal=False)
     r = client.patch(f"/api/staff/activities/{aid}", headers=admin,
                      json={"recruit_mode": "record"})
-    assert r.status_code == 409 and "场次" in r.json()["detail"]
+    assert r.status_code == 409 and "不设岗位" in r.json()["detail"]
 
 
 def test_审批前不能导入_通过即已结束(client, admin, db, take_student):
@@ -169,7 +169,7 @@ def test_导入名单_成功与跳过清单(client, admin, db, approved, take_st
     assert "不是数字" in reasons[(7, c)]
     assert "0.5" in reasons[(8, c2)]
     assert "大于 0" in reasons[(9, c3)]
-    assert "老师" in reasons[(10, TEACHER)]
+    assert "教师" in reasons[(10, TEACHER)]
     assert len(d["skipped"]) == 5
     # 找不到的学号不建档
     from backend.models import User
