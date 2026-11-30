@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session as OrmSession
 
-from .. import config, downloads, liaison, locks, uploads
+from .. import config, downloads, liaison, locks, rules, uploads
 from ..audit import log as audit_log
 from ..database import db_session
 from ..deps import (current_user, current_user_download, require_approver,
@@ -104,8 +104,8 @@ def _parse_hours(raw) -> float:
     # nan / inf 要先挡住：它们和 0、上限的比较恒为假，会一路混到下面的 round() 上炸成 500
     if not math.isfinite(hours):
         raise HTTPException(400, "时长请填数字")
-    if hours <= 0 or hours > config.CLAIM_HOURS_MAX:
-        raise HTTPException(400, f"时长要在 0～{config.CLAIM_HOURS_MAX} 小时之间")
+    if hours <= 0 or hours > rules.CLAIM_HOURS_MAX:
+        raise HTTPException(400, f"时长要在 0～{rules.CLAIM_HOURS_MAX} 小时之间")
     if abs(hours * 2 - round(hours * 2)) > 1e-6:
         raise HTTPException(400, "时长按 0.5 小时填")
     return hours
@@ -155,8 +155,8 @@ def _refuse_repeat(db: OrmSession, user: User, title: str, day: date) -> None:
             HoursClaim.service_date == day).first() is not None:
         raise HTTPException(400, "这条校外活动已经登记过（同名称、同一天），"
                                  "请在下面的列表里看进度或撤回后重填")
-    if locks.rate_count(_rate_key(user)) >= config.CLAIM_PER_HOUR:
-        raise HTTPException(429, f"每小时最多提交 {config.CLAIM_PER_HOUR} 条，"
+    if locks.rate_count(_rate_key(user)) >= rules.CLAIM_PER_HOUR:
+        raise HTTPException(429, f"每小时最多提交 {rules.CLAIM_PER_HOUR} 条，"
                                  f"请稍后再试")
 
 

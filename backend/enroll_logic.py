@@ -26,7 +26,7 @@ from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session as OrmSession, selectinload
 from sqlalchemy.orm.attributes import set_committed_value
 
-from . import config
+from . import rules
 from .integrations import msgcenter
 from .models import (Activity, CheckinRecord, Enrollment, Shift, ShiftPeriod,
                      Position, User, now, uid)
@@ -961,16 +961,16 @@ def confirm_deadline_from(start: datetime) -> datetime:
     1:00 → 10:00；7:00 → 10:00；恰好 23:00 → 次日 10:00；21:00 → 23:00
     （刚好在夜间开始那一刻用满，不再拖到第二天）。
     """
-    remaining = timedelta(hours=config.PROMOTE_CONFIRM_HOURS)
+    remaining = timedelta(hours=rules.PROMOTE_CONFIRM_HOURS)
     t = start
     while True:
-        if t.hour >= config.PROMOTE_QUIET_START:        # 深夜：跳到次日早上
+        if t.hour >= rules.PROMOTE_QUIET_START:        # 深夜：跳到次日早上
             t = (t + timedelta(days=1)).replace(
-                hour=config.PROMOTE_QUIET_END, minute=0, second=0, microsecond=0)
-        elif t.hour < config.PROMOTE_QUIET_END:         # 凌晨：跳到当天早上
-            t = t.replace(hour=config.PROMOTE_QUIET_END, minute=0, second=0,
+                hour=rules.PROMOTE_QUIET_END, minute=0, second=0, microsecond=0)
+        elif t.hour < rules.PROMOTE_QUIET_END:         # 凌晨：跳到当天早上
+            t = t.replace(hour=rules.PROMOTE_QUIET_END, minute=0, second=0,
                           microsecond=0)
-        day_end = t.replace(hour=config.PROMOTE_QUIET_START, minute=0, second=0,
+        day_end = t.replace(hour=rules.PROMOTE_QUIET_START, minute=0, second=0,
                             microsecond=0)
         if t + remaining <= day_end:
             return t + remaining

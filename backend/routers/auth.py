@@ -18,7 +18,7 @@ from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as OrmSession
 
-from .. import config, oplog, school_id
+from .. import config, oplog, rules, school_id
 from ..audit import log as audit_log
 from ..database import db_session
 from ..deps import create_session, current_token, current_user, session_key
@@ -358,11 +358,15 @@ def constants(user: User = Depends(current_user)):
         "stages": config.STAGES,
         "volunteer_benefit_default": config.DEFAULT_VOLUNTEER_BENEFIT,
         "rules": {
-            "lock_hours_default": config.LOCK_HOURS_DEFAULT,
-            "lock_hours_max": config.LOCK_HOURS_MAX,
-            "confirm_hours": config.PROMOTE_CONFIRM_HOURS,
+            "lock_hours_default": rules.LOCK_HOURS_DEFAULT,
+            "lock_hours_max": rules.LOCK_HOURS_MAX,
+            "confirm_hours": rules.PROMOTE_CONFIRM_HOURS,
             # 确认窗夜间不计时的起止整点，[23, 8] 即 23:00–次日 8:00
-            "confirm_quiet": [config.PROMOTE_QUIET_START, config.PROMOTE_QUIET_END],
+            "confirm_quiet": [rules.PROMOTE_QUIET_START, rules.PROMOTE_QUIET_END],
+            # 定位签到半径：默认值与可填范围（米）
+            "geo_radius": [rules.GEO_RADIUS_DEFAULT_M, rules.GEO_RADIUS_MIN_M,
+                           rules.GEO_RADIUS_MAX_M],
+            "checkin_reminder_minutes": rules.CHECKIN_REMINDER_MINUTES,
         },
         # 报名问卷文件题的限制：出题时提示管理者、答题时提示志愿者，与上传接口同源
         "answer_file": {

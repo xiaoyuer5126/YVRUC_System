@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+from backend import config
 from backend.models import (AuditLog, Enrollment, Position, Shift, now, uid)
 from conftest import mk_shift
 from conftest import POSITION_TEXT, inbox, login, mk_post
@@ -151,7 +152,26 @@ def test_新建岗位带N_超出范围拒绝(client, admin, db, open_group):
     assert db.get(Shift, r.json()["shift_id"]).lock_hours == 30
     r = mk_post(client, admin, act.id, name="晚场", periods=periods,
                 lock_hours=80)
-    assert r.status_code == 422
+    assert r.status_code == 400
+
+
+def test_锁定上限跟着平台设置走(client, admin, db, open_group):
+    """管理员在平台设置里把上限调到 96，80 小时就能填了。"""
+    act, g = open_group(3)
+    assert client.post(f"/api/staff/activities/{act.id}/edit-lock",
+                       headers=admin).status_code == 200
+    periods = [{"start_time": (g.start_time + timedelta(days=1)).isoformat(),
+                "end_time": (g.end_time + timedelta(days=1)).isoformat()}]
+    assert client.put("/api/staff/settings", headers=admin,
+                      json={"values": {"LOCK_HOURS_MAX": 96}}).status_code == 200
+    try:
+        r = mk_post(client, admin, act.id, name="晚场", periods=periods,
+                    lock_hours=80)
+        assert r.status_code == 200, r.text
+        assert db.get(Shift, r.json()["shift_id"]).lock_hours == 80
+    finally:
+        client.put("/api/staff/settings", headers=admin,
+                   json={"values": {"LOCK_HOURS_MAX": config.LOCK_HOURS_MAX}})
 
 
 # ======================= 锁定后退出 =======================

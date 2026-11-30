@@ -21,7 +21,7 @@ import time
 
 import httpx
 
-from . import config
+from . import config, rules
 from .models import Activity, FormQuestion, now, parse_local_dt
 from .serializers import recruit_scope_text
 
@@ -372,12 +372,12 @@ def _attached(a: dict, nos: dict) -> dict:
 def _lock_hours(v) -> int:
     """开场前多少小时锁定名单：不是 0～LOCK_HOURS_MAX 的整数就用默认值。"""
     if isinstance(v, bool):
-        return config.LOCK_HOURS_DEFAULT
+        return rules.LOCK_HOURS_DEFAULT
     try:
         n = int(v)
     except (TypeError, ValueError):
-        return config.LOCK_HOURS_DEFAULT
-    return n if 0 <= n <= config.LOCK_HOURS_MAX else config.LOCK_HOURS_DEFAULT
+        return rules.LOCK_HOURS_DEFAULT
+    return n if 0 <= n <= rules.LOCK_HOURS_MAX else rules.LOCK_HOURS_DEFAULT
 
 
 def _structure_missing(posts: list[dict], trainings: list[dict]) -> list[str]:
@@ -403,8 +403,8 @@ def structure_draft(act: Activity, text: str, images: list[str] = ()) -> dict:
     data = _chat(STRUCTURE_PROMPT.format(today=_today(), activity=_activity_brief(act),
                                          campuses="、".join(config.CAMPUSES),
                                          stages="、".join(config.STAGES),
-                                         lock_default=config.LOCK_HOURS_DEFAULT,
-                                         lock_max=config.LOCK_HOURS_MAX),
+                                         lock_default=rules.LOCK_HOURS_DEFAULT,
+                                         lock_max=rules.LOCK_HOURS_MAX),
                  text, images)
     # 岗位平铺，各带各的时段；序号 no 只用来让培训/彩排指认岗位，规整后换成下标
     posts, nos = [], {}

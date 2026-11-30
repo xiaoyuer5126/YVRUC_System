@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session as OrmSession, selectinload
 
 from ..audit import log as audit_log
 from ..codes import insert_with_unique_code
-from .. import config, downloads, hours as hours_flow, liaison
+from .. import config, downloads, hours as hours_flow, liaison, rules
 from ..stage import ensure_hours_editable, ensure_not_finished
 from ..database import db_session
 from ..deps import require_manager, require_manager_download
@@ -159,7 +159,7 @@ def create_task(shift_id: str, body: TaskBody,
     live = live_task_conflict(db, g.id, period.id, None)
     if live is not None:
         raise HTTPException(409, _conflict_message(db, live, g))
-    pad = timedelta(minutes=config.CHECKIN_WINDOW_PAD_MINUTES)
+    pad = timedelta(minutes=rules.CHECKIN_WINDOW_PAD_MINUTES)
     task = insert_with_unique_code(
         db, CheckinTask.token, new_checkin_token,
         lambda code: CheckinTask(
@@ -270,7 +270,7 @@ def create_group_task(activity_id: str, body: GroupTaskBody,
         if live is not None:
             raise HTTPException(409, _conflict_message(db, live, g))
 
-    pad = timedelta(minutes=config.CHECKIN_WINDOW_PAD_MINUTES)
+    pad = timedelta(minutes=rules.CHECKIN_WINDOW_PAD_MINUTES)
     group = uid("cg")
     made: list[CheckinTask] = []
     for st, g, period in rows:
@@ -479,7 +479,7 @@ class GeoBody(BaseModel):
     lat: float
     lng: float
     accuracy: float = 0
-    radius_m: int = config.GEO_RADIUS_DEFAULT_M
+    radius_m: int | None = None    # 不传按平台设置里的默认半径
     source: str = "gps"        # gps 现场量的 / map 图上点的 / campus 校区预设点
 
 
@@ -517,10 +517,12 @@ def set_geo(task_id: str, body: GeoBody,
         # 浏览器取不到定位时会给 (0,0)（几内亚湾），照单全收就成了一个
         # 谁都不在范围内的签到点，现场还查不出原因
         raise HTTPException(400, "没有取到有效定位，请到现场重新量一次")
-    if not (config.GEO_RADIUS_MIN_M <= body.radius_m <= config.GEO_RADIUS_MAX_M):
+    radius = (rules.GEO_RADIUS_DEFAULT_M if body.radius_m is None
+              else body.radius_m)
+    if not (rules.GEO_RADIUS_MIN_M <= radius <= rules.GEO_RADIUS_MAX_M):
         raise HTTPException(
-            400, f"签到范围请填 {config.GEO_RADIUS_MIN_M}~"
-                 f"{config.GEO_RADIUS_MAX_M} 米")
+            400, f"签到范围请填 {rules.GEO_RADIUS_MIN_M}~"
+                 f"{rules.GEO_RADIUS_MAX_M} 米")
 
     lat, lng = round(body.lat, 6), round(body.lng, 6)
     accuracy = round(body.accuracy, 1)
@@ -531,7 +533,7 @@ def set_geo(task_id: str, body: GeoBody,
             geo = CheckinGeo(id=uid("geo"), task_id=t.id, set_by=user.id)
             db.add(geo)
         geo.lat, geo.lng = lat, lng
-        geo.radius_m = body.radius_m
+        geo.radius_m = radius
         geo.accuracy_m = accuracy
         geo.set_by, geo.set_at = user.id, now()
 
@@ -541,12 +543,12 @@ def set_geo(task_id: str, body: GeoBody,
               target_label=f"{_act(db, task.activity_id).title}·{label}",
               activity_id=task.activity_id,
               summary=f"把「{label}」改成定位签到："
-                      f"({lat:.5f}, {lng:.5f})，半径 {body.radius_m} 米"
+                      f"({lat:.5f}, {lng:.5f})，半径 {radius} 米"
                       + (f"，量点时误差 ±{accuracy:.0f} 米" if accuracy else "")
                       + "；" + GEO_SOURCE_TEXT.get(body.source, GEO_SOURCE_TEXT["gps"]))
     db.commit()
     return {"ok": True, "geo": {"lat": lat, "lng": lng,
-                               "radius_m": body.radius_m,
+                               "radius_m": radius,
                                "accuracy_m": accuracy}}
 
 

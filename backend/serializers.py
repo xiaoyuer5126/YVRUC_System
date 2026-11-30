@@ -13,7 +13,7 @@ from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session as OrmSession
 from sqlalchemy.orm.attributes import set_committed_value
 
-from . import config, pubcache
+from . import pubcache, rules
 from .enroll_logic import (Occupancy, active_rows, reusable_answers, applies_to_shift, conflicts_among,
                            dedupe_conflicts,
                            enroll_deadline, group_leader_task, group_needs_leader, lock_at,
@@ -861,7 +861,7 @@ def _for_viewer(db: OrmSession, act: Activity, out: dict, user,
             ActivitySubscription.activity_id == act.id,
             ActivitySubscription.user_id == user.id).first() is not None
     # 离报名开始不到这么久就不显示订阅按钮（订了也赶不上发）
-    out["reg_reminder_minutes"] = config.REG_REMINDER_MINUTES
+    out["reg_reminder_minutes"] = rules.REG_REMINDER_MINUTES
     return with_times(out)
 
 

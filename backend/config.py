@@ -17,6 +17,17 @@ from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 
+def _env_int(name: str, default: int) -> int:
+    """整数型的运维参数：.env 里留空按默认值，填了不是整数就起不来。"""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        raise RuntimeError(f"{name} 必须是整数，现在是 {raw!r}") from None
+
+
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT_DIR / "data"
 
@@ -155,9 +166,9 @@ TILE_CACHE_DAYS = 30
 # 日志文件放在单独的目录，compose 给它挂单独的卷，和数据库、上传件分开
 OPLOG_DIR = Path(os.environ.get("YVRUC_OPLOG_DIR", "").strip()
                  or DATA_DIR / "oplog")
-OPLOG_RETAIN_DAYS = 180
+OPLOG_RETAIN_DAYS = _env_int("YVRUC_OPLOG_RETAIN_DAYS", 180)
 # 磁盘剩余低于这个数就停写：日志写满磁盘，数据库也就写不进去了
-OPLOG_MIN_FREE_BYTES = 1024 ** 3
+OPLOG_MIN_FREE_BYTES = _env_int("YVRUC_OPLOG_MIN_FREE_MB", 1024) * 1024 ** 2
 # 「操作日志」页一次最多查多少天：每次查询都要把这几天的文件整个读一遍
 OPLOG_QUERY_MAX_DAYS = 31
 # 导出上限：符合条件的记录要全写进一份工作簿，条数太多这份表格自己也就打不开了，
@@ -355,6 +366,8 @@ THREADS = int(os.environ.get("YVRUC_THREADS", "100"))
 TICKET_WAIT_SECONDS = float(os.environ.get("YVRUC_TICKET_WAIT_SECONDS", "30"))
 
 # —— 业务规则常量 ——
+# 其中 rules.py 里列出的那些只是默认值：管理员在「平台设置」页改过的，以库里
+# 的为准，代码里一律经 rules.py 读（rules.LOCK_HOURS_DEFAULT），不直接读这里。
 # 平台不对志愿者做任何限制：没有准入名单，也不拦任何人报名。名单锁定后退出
 # 只记一次「锁定后退出」供青协查看（见 enroll_logic.shift_locked）。
 LOCK_HOURS_DEFAULT = 12    # 场次开场前多少小时自动锁定名单
@@ -428,18 +441,18 @@ GEO_RADIUS_MIN_M = 30          # 再小就不是「人在现场」，是「贴�
 GEO_RADIUS_MAX_M = 3000
 
 # 活动开始前多少天起，每天给管理者推一条人员变动摘要；几点推
-ROSTER_DIGEST_DAYS = 3
-ROSTER_DIGEST_HOUR = 9
+ROSTER_DIGEST_DAYS = _env_int("YVRUC_ROSTER_DIGEST_DAYS", 3)
+ROSTER_DIGEST_HOUR = _env_int("YVRUC_ROSTER_DIGEST_HOUR", 9)
 # 值班日报：每晚这个点给启用值班的部门的部长发一份当天的审批汇总（本地时间）
-DUTY_DIGEST_HOUR = 21
+DUTY_DIGEST_HOUR = _env_int("YVRUC_DUTY_DIGEST_HOUR", 21)
 # 志愿北京名称被志愿北京对接部门退回、满这么多天管理者还没重提，每天这个点起
 # 提醒一次本活动的管理者（本地时间）
-VB_REMIND_DAYS = 3
-VB_REMIND_HOUR = 9
+VB_REMIND_DAYS = _env_int("YVRUC_VB_REMIND_DAYS", 3)
+VB_REMIND_HOUR = _env_int("YVRUC_VB_REMIND_HOUR", 9)
 
 # 学习材料单文件上限。文档自己存，视频走链接——自托管大视频要分片上传、
 # 断点续传和对象存储，代价远超收益。
-MAX_MATERIAL_BYTES = 50 * 1024 * 1024
+MAX_MATERIAL_BYTES = _env_int("YVRUC_MAX_MATERIAL_MB", 50) * 1024 * 1024
 
 # 意见反馈：正文字数、每条截图张数与单张大小、每人每小时条数。
 # 截图比答疑群二维码（2MB）大：手机原图截屏动辄两三兆，卡在 2MB 大半传不上
@@ -468,10 +481,10 @@ MAX_PENDING_ATTACHMENTS = 5
 MAX_PENDING_ATTACHMENT_BYTES = 50 * 1024 * 1024
 # 没有被任何答案引用的附件留这么久就清掉：填到一半关掉页面很常见，
 # 给足重来的时间，但不能永远留着。
-ORPHAN_ATTACHMENT_DAYS = 7
+ORPHAN_ATTACHMENT_DAYS = _env_int("YVRUC_ORPHAN_ATTACHMENT_DAYS", 7)
 # 上传的文件没有任何记录再用之后，在磁盘上再留这么多天才删（见 filestore）：
 # 万一哪处代码删错了记录，这段时间里文件还在，能找回来
-FILE_KEEP_DAYS = 7
+FILE_KEEP_DAYS = _env_int("YVRUC_FILE_KEEP_DAYS", 7)
 # 发通知的附件是先传后发：传上来过了这么久还没随通知发出去的，定时任务删掉
 NOTIFY_FILE_KEEP_HOURS = 24
 

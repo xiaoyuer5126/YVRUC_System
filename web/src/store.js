@@ -81,7 +81,7 @@ export const isManager = () =>
 // 青协层级：会长团 / 部长 / 部门骨干 / 部门成员。只在青协视角下有意义
 export const post = () => (auth.user?.qingxie_post || '')
 const qx = (...posts) => auth.activeIdentity === 'qingxie' && posts.includes(post())
-// 管理员视角，或会长团视角：除平台公告、操作日志、意见反馈外同权
+// 管理员视角，或会长团视角：除平台设置、操作日志、意见反馈外同权
 const full = () => auth.activeIdentity === 'admin' || qx('council')
 // 能管理全部活动：管理员与会长团。任何一场活动的管理页都进得去（见后端 perm）
 export const managesAllActivities = () => full()
@@ -98,7 +98,7 @@ export const canSee = {
   roles: () => full() || qx('head', 'core'),   // 骨干进来只为认领本部门成员
   // 启用值班的部门的骨干有值班资格：要看得到谁在班、轮到自己时接得了班、处理得了审批
   approvals: () => full() || qx('head') || (qx('core') && !!auth.user?.duty_eligible),
-  announcement: () => auth.activeIdentity === 'admin',
+  settings: () => auth.activeIdentity === 'admin',
   oplogs: () => auth.activeIdentity === 'admin',      // 会长团不行
   notifyLog: () => auth.activeIdentity === 'admin',   // 会长团不行
   // 意见反馈的处理端；提交入口人人都有。管理员看平台问题和志愿者反馈两个页签，

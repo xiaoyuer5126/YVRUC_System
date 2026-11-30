@@ -22,7 +22,7 @@ from datetime import datetime, time, timedelta
 from fastapi import BackgroundTasks
 from sqlalchemy.orm import Session as OrmSession
 
-from . import config
+from . import config, rules
 from .integrations import msgcenter
 from .models import Activity, ActivityWatch, User, day_text, now
 from .notify import rows_by_id
@@ -138,7 +138,7 @@ def _reg_line(act: Activity) -> str:
     if act.reg_start is None or act.reg_start <= now():
         return "现在已可报名，报名先到先得。"
     return (f"报名开始：{day_text(act.reg_start)} {act.reg_start:%H:%M}\n"
-            f"可在活动页订阅「报名开始前 {config.REG_REMINDER_MINUTES} 分钟提醒」。")
+            f"可在活动页订阅「报名开始前 {rules.REG_REMINDER_MINUTES} 分钟提醒」。")
 
 
 def _reason(slot_hit: bool, org_hit: bool, organizer: str,

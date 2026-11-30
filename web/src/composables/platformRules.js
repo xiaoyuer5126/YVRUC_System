@@ -1,0 +1,23 @@
+/** 平台设置里可调的规则（/api/auth/constants 的 rules）：锁定小时的默认值与上限、
+ *  定位签到半径、签到提醒提前几分钟。管理员在「平台设置」页改，以后端为准。
+ *
+ *  取到之前先用平台出厂的默认值顶着，免得表单一打开是空的；页面打开时
+ *  调一次 loadRules()，几个组件共用一次查询，查失败下次再查。 */
+import { reactive } from 'vue'
+import { api } from '../api'
+
+export const rules = reactive({
+  lock_hours_default: 12,
+  lock_hours_max: 72,
+  geo_radius: [200, 30, 3000],      // 默认、最小、最大（米）
+  checkin_reminder_minutes: 30,
+})
+
+let pending = null
+
+export function loadRules() {
+  pending ||= api.get('/api/auth/constants', { silent: true })
+    .then(c => { Object.assign(rules, c.rules || {}) })
+    .catch(() => { pending = null })
+  return pending
+}

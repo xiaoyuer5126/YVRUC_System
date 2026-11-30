@@ -146,6 +146,7 @@ LABELS = {
     'delete_department': '删除部门',
     'update_department': '修改部门',
     'put_announcement': '保存平台公告',
+    'put_settings': '保存平台设置',
     'export_notifications': '导出通知记录',
     'export_oplogs': '导出操作日志',
     'scan': '扫码领取/归还',

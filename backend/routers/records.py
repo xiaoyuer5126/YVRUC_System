@@ -36,7 +36,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session as OrmSession, selectinload
 
-from .. import config, hours as hours_flow
+from .. import hours as hours_flow, rules
 from ..audit import log as audit_log
 from ..database import db_session
 from ..deps import require_manager
@@ -243,8 +243,8 @@ def import_rows(db: OrmSession, act: Activity, user: User,
                                              "预览时不同），请刷新后重新预览再确认"})
 
     def warn_of(hours: float) -> str:
-        return (f"超过 {config.RECORD_WARN_HOURS} 小时，请核对"
-                if hours > config.RECORD_WARN_HOURS else "")
+        return (f"超过 {rules.RECORD_WARN_HOURS} 小时，请核对"
+                if hours > rules.RECORD_WARN_HOURS else "")
 
     added, skipped, not_found, overwritten = [], [], [], []
     changes = []
@@ -362,7 +362,7 @@ def import_rows(db: OrmSession, act: Activity, user: User,
         parts.append(f"{unchanged} 人与名单一致未改动")
     flagged = sum(1 for x in added + overwritten if x["warning"])
     if flagged:
-        parts.append(f"{flagged} 人超过 {config.RECORD_WARN_HOURS} 小时请核对")
+        parts.append(f"{flagged} 人超过 {rules.RECORD_WARN_HOURS} 小时请核对")
     if skipped:
         parts.append(f"跳过 {len(skipped)} 行")
     if not_found:
@@ -420,7 +420,7 @@ def record_roster(activity_id: str, db: OrmSession = Depends(db_session),
     return {"items": [_row_out(db, r, users, appeals) for r in rows],
             "total_hours": round(sum(r.settled_hours() for r in rows), 1),
             "editable": not block, "block_reason": block,
-            "warn_hours": config.RECORD_WARN_HOURS,
+            "warn_hours": rules.RECORD_WARN_HOURS,
             "held_text": act.time_text() if act.held_rows() else ""}
 
 

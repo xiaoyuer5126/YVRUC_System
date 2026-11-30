@@ -28,7 +28,7 @@ const routes = [
       { path: 'audit', component: () => import('./views/AuditLogsView.vue'), meta: { page: 'audit' } },
       { path: 'volunteers', component: () => import('./views/VolunteerArchiveView.vue'), meta: { page: 'volunteers' } },
       { path: 'roles', component: () => import('./views/RolesView.vue'), meta: { page: 'roles' } },
-      { path: 'announcement', component: () => import('./views/AnnouncementView.vue'), meta: { page: 'announcement' } },
+      { path: 'settings', component: () => import('./views/SettingsView.vue'), meta: { page: 'settings' } },
       { path: 'oplogs', component: () => import('./views/OplogsView.vue'), meta: { page: 'oplogs' } },
       { path: 'notifications-log', component: () => import('./views/NotificationRecordsView.vue'), meta: { page: 'notifyLog' } },
       { path: 'feedback', component: () => import('./views/FeedbackAdminView.vue'), meta: { page: 'feedback' } },
@@ -123,7 +123,7 @@ router.beforeEach((to) => {
   const adminOr = hasIdentity('admin') ? 'admin' : 'qingxie'
   const wanted = {
     feedback: hasIdentity('admin') ? 'admin' : auth.user?.vb_feedback ? 'qingxie' : '',
-    announcement: 'admin', oplogs: 'admin', notifyLog: 'admin',
+    settings: 'admin', oplogs: 'admin', notifyLog: 'admin',
     dashboard: adminOr, roles: adminOr, users: adminOr, approvals: adminOr,
     manage: hasIdentity('admin') ? 'admin' : hasIdentity('initiator') ? 'initiator' : 'qingxie',
     audit: hasIdentity('admin') ? 'admin' : hasIdentity('initiator') ? 'initiator' : 'qingxie',

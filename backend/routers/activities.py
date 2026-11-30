@@ -9,7 +9,7 @@ from sqlalchemy import and_, case, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as OrmSession
 
-from .. import config, enroll_logic as logic, oplog
+from .. import config, enroll_logic as logic, oplog, rules
 from ..database import db_session
 from ..deps import current_user
 from .. import notify
@@ -295,7 +295,7 @@ def list_activities(q: str = "", mode: str = "", organizer: str = "",
         "items": items,
         "total": total, "page": page, "size": size,
         # 离报名开始不到这么久就不显示订阅铃铛（订了也赶不上发）
-        "reg_reminder_minutes": config.REG_REMINDER_MINUTES,
+        "reg_reminder_minutes": rules.REG_REMINDER_MINUTES,
         "organizers": [o for (o,) in
                        db.query(Activity.organizer)
                        .filter(Activity.status.in_(PUBLIC_STATUSES),
@@ -342,7 +342,7 @@ def _check_subscribable(user: User, act: Activity) -> None:
     t = now()
     if reg_started(act.reg_start, t):
         raise HTTPException(409, "报名已经开始，直接报名即可")
-    if act.reg_start - t <= timedelta(minutes=config.REG_REMINDER_MINUTES):
+    if act.reg_start - t <= timedelta(minutes=rules.REG_REMINDER_MINUTES):
         raise HTTPException(409, "报名马上开始，留在本页等倒计时结束即可")
     scope = logic.unmet_recruit_scope(user, act)
     if scope:
@@ -367,7 +367,7 @@ def subscribe(activity_id: str,
         except IntegrityError:      # 同一个人连点两下，唯一索引兜住
             db.rollback()
     return {"subscribed": True,
-            "lead_minutes": config.REG_REMINDER_MINUTES}
+            "lead_minutes": rules.REG_REMINDER_MINUTES}
 
 
 @router.delete("/{activity_id}/subscription")
