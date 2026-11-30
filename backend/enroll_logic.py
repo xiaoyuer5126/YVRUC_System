@@ -781,7 +781,7 @@ def send_leader_vacancy(db: OrmSession, activity_id: str,
     from .notify import notify_managers
 
     activity = db.get(Activity, activity_id)
-    notify_managers(db, activity.id, f"组长空缺｜{activity.title}",
+    notify_managers(db, activity.id, f"志愿活动组长空缺｜{activity.title}",
                     f"{'、'.join(dict.fromkeys(labels))}目前没有组长，"
                     f"请在「志愿者管理」中指定。", duty="roster", tab="roster")
 

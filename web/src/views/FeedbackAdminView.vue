@@ -1,11 +1,11 @@
 <template>
   <div class="page page-wide">
     <h2>意见反馈</h2>
-    <!-- 管理员两个页签都有；会长团与对外联络部骨干、部长只处理志愿者反馈，
+    <!-- 管理员两个页签都有；会长团与对外联络部骨干、部长只处理志愿活动反馈，
          平台问题的接口也只给管理员 -->
     <el-tabs v-model="tab">
       <el-tab-pane v-if="isAdmin" label="平台问题" name="platform" />
-      <el-tab-pane label="志愿者反馈" name="volunteer" />
+      <el-tab-pane label="志愿活动反馈" name="volunteer" />
     </el-tabs>
     <el-card v-if="tab === 'volunteer'" shadow="never">
       <p class="dim page-note">
@@ -90,7 +90,7 @@ const isAdmin = computed(() => auth.activeIdentity === 'admin')
 // 志愿反馈的通知点开带 ?tab=volunteer；不是管理员的只有这一个页签
 const tab = ref(!isAdmin.value || route.query.tab === 'volunteer' ? 'volunteer' : 'platform')
 watch(() => route.query.tab, v => { if (v === 'volunteer') tab.value = 'volunteer' })
-// 切身份后页面不重开：失去管理员身份就退到志愿者反馈
+// 切身份后页面不重开：失去管理员身份就退到志愿活动反馈
 watch(isAdmin, v => { if (!v) tab.value = 'volunteer' })
 const items = ref([])
 const total = ref(0)
@@ -138,7 +138,7 @@ async function save() {
 }
 
 onMounted(load)
-// 从志愿者反馈切回平台问题时，页面打开时若没加载过就补一次
+// 从志愿活动反馈切回平台问题时，页面打开时若没加载过就补一次
 watch(tab, v => { if (v === 'platform' && !items.value.length) load() })
 
 function goPage(p) {

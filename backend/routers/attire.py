@@ -333,7 +333,7 @@ def attire_remind(activity_id: str, body: AttireRemindBody | None = None,
         empty_msg = "统一发放服装的人都已经领了"
         title = f"请领取志愿服装｜{act.title}"
         text = (f"您在「{act.title}」的岗位由平台统一发放志愿服装，尚无领取记录。\n"
-                f"请到指定地点扫「领取码」领取，并按要求归还。")
+                f"请到指定地点领取并扫码登记，之后按要求归还。")
 
     # 现场的事常在提醒里补一句（还到哪间屋、几点前），作为正文最后一行
     note = body.note.strip()

@@ -103,12 +103,12 @@ def test_管理员处理后提交人收到通知且看到回复(client, take_stu
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "handled"
 
-    notes = inbox(db, sid, "意见反馈已处理")
+    notes = inbox(db, sid, "志愿平台反馈已处理")
     assert len(notes) == 1 and "已修复，请刷新后再试" in notes[0].content
     # 点开要能落到「我的反馈」：站内和企业微信用同一个带查询串的地址
     assert notes[0].data["route"] == "feedback_mine"
     msgs = client.get("/api/me/notifications", headers=me).json()["items"]
-    note = [m for m in msgs if m["title"] == "意见反馈已处理"][0]
+    note = [m for m in msgs if m["title"] == "志愿平台反馈已处理"][0]
     assert note["page"] == "/messages?feedback=mine"
 
     mine = client.get("/api/feedback/mine", headers=me).json()
@@ -161,7 +161,7 @@ def test_新反馈通知管理员且点开进意见反馈页(client, take_studen
     notes = _admin_notes(client, admin, fid)
     assert len(notes) == 1
     n = notes[0]
-    assert n["title"] == "新的意见反馈"
+    assert n["title"] == "新的志愿平台反馈"
     assert sid in n["content"] and "导出的表格少了一列" in n["content"]
     assert n["content"].endswith("…」")          # 正文是摘要，不是全文
     assert n["page"] == "/feedback"

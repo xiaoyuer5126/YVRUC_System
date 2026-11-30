@@ -340,7 +340,7 @@ def test_审批人自己的补登要由别人批(client, db, liaison, extra_core
     me = login(client, sid)
     claim = _submit(client, me, title="值班人自己的校外服务").json()
     # 轮到的值班人就是提交人：通知往上找部长，不发给他自己
-    assert len(inbox(db, LIAISON_HEAD, "时长补登｜值班人自己的校外服务")) == 1
+    assert len(inbox(db, LIAISON_HEAD, "志愿时长补登审批｜值班人自己的校外服务")) == 1
     assert inbox(db, sid, "[时长补登]") == []
 
     mine = [x for x in client.get("/api/staff/hours-claims", headers=me).json()["items"]

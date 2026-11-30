@@ -488,8 +488,8 @@ def decide(activity_id: str, body: DecideBody, bg: BackgroundTasks,
         summary = f"审批通过（{who}），补记录活动可以导入名单" + (
             f"：{comment}" if comment else "")
         title, body_text = (
-            f"审批通过｜{act.title}",
-            f"「{act.title}」已通过校青协审批。请在活动管理页「名单导入」"
+            f"志愿活动审批通过｜{act.title}",
+            f"「{act.title}」已通过校青协审批。请到活动管理 →「名单导入」"
             f"导入参与者的学号与时长，再按时长管理的流程核准、提交审核。"
             + (f"\n审批意见：{comment}" if comment else ""))
     elif body.approve:
@@ -504,7 +504,7 @@ def decide(activity_id: str, body: DecideBody, bg: BackgroundTasks,
         summary = (f"审批通过（{who}）" + ("并发布" if published else "")
                    + (f"：{comment}" if comment else ""))
         title, body_text = (
-            f"审批通过｜{act.title}",
+            f"志愿活动审批通过｜{act.title}",
             f"「{act.title}」已通过校青协审批"
             + (f"并发布，{published_hint(act.reg_start)}。" if published
                else "，请在活动管理页点「发布」，学生即可看到活动。")
@@ -519,7 +519,7 @@ def decide(activity_id: str, body: DecideBody, bg: BackgroundTasks,
         if dropped is not None:
             summary += f"；立项书《{dropped.title}》作废"
         title, body_text = (
-            f"审批未通过｜{act.title}",
+            f"志愿活动审批未通过｜{act.title}",
             f"「{act.title}」未通过校青协审批。\n意见：{comment}\n"
             f"修改后可重新提交。"
             + ("\n原立项书已作废，重新提交时请上传新的立项书。"
@@ -635,21 +635,21 @@ def transfer(activity_id: str, body: TransferBody,
     else:
         contacts = [target]
     for c in contacts:
-        _notify(db, c, f"转来一条待审批｜{act.title}",
+        _notify(db, c, f"志愿活动待审批（转）｜{act.title}",
                 f"{user.name} 把「{act.title}」的审批转交给您。\n理由：{reason}"
                 + ("\n这场活动还没有上传立项书，已通知活动管理者补传。" if need_proposal else ""),
                 act, route="approvals")
-    _notify(db, before, f"审批已转出｜{act.title}",
+    _notify(db, before, f"志愿活动审批已转出｜{act.title}",
             f"您名下的「{act.title}」已由 {user.name} 转交给 {target_name}。\n"
             f"理由：{reason}", act)
     from ..models import ActivityManager
     for row in db.query(ActivityManager).filter(
             ActivityManager.activity_id == act.id).all():
-        _notify(db, db.get(User, row.user_id), f"审批已转交｜{act.title}",
+        _notify(db, db.get(User, row.user_id), f"志愿活动审批被转交｜{act.title}",
                 f"「{act.title}」的审批已转交给 {target_name}"
                 f"（{to_text}）。"
                 + ("\n现在按内部活动审批，已上传的立项书已删除。" if dropped else "")
-                + (f"\n{to_text}归口的活动须上传立项书：请到活动管理的「审核」页签上传，"
+                + (f"\n{to_text}归口的活动须上传立项书：请到活动管理 →「审核」页签上传，"
                    f"材料上传完成后，{to_text}方可审批。" if need_proposal else ""), act,
                 route="manage", tab="review")
     db.commit()

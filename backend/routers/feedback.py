@@ -234,8 +234,8 @@ def _notify_admins(db: OrmSession, fb: Feedback, submitter: User) -> None:
                         User.id != submitter.id).all())
         for u in rows:
             if u.has_role("admin", real=True):
-                notify(db, u, "新的意见反馈",
-                       f"{who} 提交了一条意见反馈：「{brief}」",
+                notify(db, u, "新的志愿平台反馈",
+                       f"{who} 提交了一条志愿平台反馈：「{brief}」",
                        data={"feedback_id": fb.id, "route": "feedback"})
         db.commit()
     except Exception:
@@ -253,7 +253,7 @@ def vb_feedback_contacts(db: OrmSession) -> list[User]:
 
 
 def _notify_vb_handlers(db: OrmSession, fb: Feedback, submitter: User) -> None:
-    """新的志愿反馈通知对外联络部值班人（没人值班发部长），点开进「意见反馈」的志愿者反馈页签。
+    """新的志愿反馈通知对外联络部值班人（没人值班发部长），点开进「意见反馈」的志愿活动反馈页签。
 
     匿名的：正文写「匿名志愿者」，并让这条通知不记触发人（anon_trigger），
     否则管理端「通知记录」的触发人一栏就是提交人。提交在先、通知单独一个事务，
@@ -267,9 +267,9 @@ def _notify_vb_handlers(db: OrmSession, fb: Feedback, submitter: User) -> None:
         for u in vb_feedback_contacts(db):
             if u.id == submitter.id:
                 continue
-            notify(db, u, f"新的志愿者反馈｜{fb.kind_label()}",
-                   f"{who} 提交了一条志愿者反馈【{fb.kind_label()}】：「{_brief(fb.content)}」\n"
-                   f"请到「意见反馈 → 志愿者反馈」回复。", data=data)
+            notify(db, u, f"新的志愿活动反馈｜{fb.kind_label()}",
+                   f"{who} 提交了一条志愿活动反馈【{fb.kind_label()}】：「{_brief(fb.content)}」\n"
+                   f"请到「意见反馈 → 志愿活动反馈」回复。", data=data)
         db.commit()
     except Exception:
         db.rollback()
@@ -361,8 +361,8 @@ def handle_feedback(feedback_id: str, body: HandleBody,
     fb.handled_by, fb.handled_at = user.id, now()
     submitter = db.get(User, fb.user_id)
     if submitter is not None:
-        notify(db, submitter, "意见反馈已处理",
-               f"您提交的意见反馈「{_brief(fb.content)}」已处理。"
+        notify(db, submitter, "志愿平台反馈已处理",
+               f"您提交的志愿平台反馈「{_brief(fb.content)}」已处理。"
                + (f"\n回复：{reply}" if reply else "")
                + "\n可在右上角菜单「意见反馈 → 我的反馈」查看。",
                # route="feedback_mine"：落消息中心并把「我的反馈」弹窗打开
@@ -460,8 +460,8 @@ def reply_volunteer_feedback(feedback_id: str, body: HandleBody,
         data = {"feedback_id": fb.id, "route": "feedback_mine"}
         if fb.anonymous:
             data["anon_recipient"] = True
-        notify(db, submitter, "志愿者反馈已回复",
-               f"您提交的志愿者反馈【{fb.kind_label()}】已回复：\n{reply}"
+        notify(db, submitter, "志愿活动反馈已回复",
+               f"您提交的志愿活动反馈【{fb.kind_label()}】已回复：\n{reply}"
                "\n可在右上角菜单「意见反馈 → 我的反馈」查看。", data=data)
     audit_log(db, actor=user, action="feedback", target_type="feedback",
               target_id=fb.id, target_label=fb.kind_label(),

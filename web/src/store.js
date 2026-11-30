@@ -101,8 +101,8 @@ export const canSee = {
   settings: () => auth.activeIdentity === 'admin',
   oplogs: () => auth.activeIdentity === 'admin',      // 会长团不行
   notifyLog: () => auth.activeIdentity === 'admin',   // 会长团不行
-  // 意见反馈的处理端；提交入口人人都有。管理员看平台问题和志愿者反馈两个页签，
-  // 会长团与对外联络部骨干、部长（后端下发 vb_feedback）只看志愿者反馈
+  // 意见反馈的处理端；提交入口人人都有。管理员看平台问题和志愿活动反馈两个页签，
+  // 会长团与对外联络部骨干、部长（后端下发 vb_feedback）只看志愿活动反馈
   feedback: () => auth.activeIdentity === 'admin'
     || (auth.activeIdentity === 'qingxie' && !!auth.user?.vb_feedback),
   personal: () => true,

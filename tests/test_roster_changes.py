@@ -58,7 +58,7 @@ def test_候补与转正也记流水(client, admin, db, open_group, take_student
 
 def _late_dropout_notices(db, act) -> int:
     return (db.query(Notification)
-            .filter(Notification.title == f"[锁定后减员] {act.title}").count())
+            .filter(Notification.title == f"志愿者退出提醒｜{act.title}").count())
 
 
 def test_锁定后退出立刻提醒管理者(client, db, admin, open_group, take_student):
@@ -90,7 +90,7 @@ def test_人员变动日报每天一条(client, db, open_group, take_student, mo
 
     def digests():
         return (db.query(Notification)
-                .filter(Notification.title == f"[人员变动] {act.title}")
+                .filter(Notification.title == f"志愿活动人员变动日报｜{act.title}")
                 .count())
 
     scheduled.send_roster_digests(db)
@@ -131,7 +131,7 @@ def test_放弃候补转正不算退出(client, db, open_group, take_student, mo
 def _digest_bodies(db, act) -> list[str]:
     """发给管理者的日报：一个活动一条（这里的活动只有 admin 一个管理者）。"""
     return [n.content for n in db.query(Notification)
-            .filter(Notification.title == f"[人员变动] {act.title}")
+            .filter(Notification.title == f"志愿活动人员变动日报｜{act.title}")
             .all()]
 
 

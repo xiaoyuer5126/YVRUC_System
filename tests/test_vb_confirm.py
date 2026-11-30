@@ -108,7 +108,7 @@ def test_提交时长审核必须带至少一个名称(client, admin, db, liaiso
     req = next(x for x in client.get("/api/staff/hours-requests", headers=admin).json()
                if x["activity_id"] == act.id)
     assert req["vb_names"] == NAMES
-    note = inbox(db, ADMIN, f"时长锁定审批｜{act.title}")
+    note = inbox(db, ADMIN, f"志愿活动结项审批｜{act.title}")
     assert note and NAMES[1] in note[0].content
     # 审核期间名称跟时长一起冻结
     r = client.put(f"/api/staff/activities/{act.id}/vb-names", headers=admin,
@@ -144,11 +144,11 @@ def test_时长通过后推给外联值班人_不论归口部门_确认即完成
     db.expire_all()
     assert db.get(Activity, act.id).hours_locked_at is not None
     # 通过意见随通知发给申请人
-    got = inbox(db, ADMIN, f"时长锁定已通过｜{act.title}")
+    got = inbox(db, ADMIN, f"志愿活动结项已通过｜{act.title}")
     assert got and "时长核对无误" in got[0].content and "对外联络部" in got[0].content
 
     # 外联值班人收到（带名称），部长不逐条收
-    title = f"志愿北京待确认｜{act.title}"
+    title = f"志愿北京立项待确认｜{act.title}"
     note = inbox(db, LIAISON_CORE, title)
     assert len(note) == 1 and NAMES[0] in note[0].content and NAMES[1] in note[0].content
     assert is_approval_todo(note)
@@ -167,7 +167,7 @@ def test_时长通过后推给外联值班人_不论归口部门_确认即完成
                     json={"approve": True, "reply": "已在志愿北京核对"})
     assert r.status_code == 200 and r.json()["status"] == "confirmed", r.text
     assert _status(db, act) == "completed"
-    got = inbox(db, ADMIN, f"志愿北京已确认｜{act.title}")
+    got = inbox(db, ADMIN, f"志愿北京立项已确认｜{act.title}")
     assert got and "已在志愿北京核对" in got[0].content
     # 处理过的不能再拍
     assert client.post(f"/api/staff/vb-confirms/{row['id']}/decide", headers=core,
@@ -181,8 +181,8 @@ def test_没人值班推给外联部长(client, admin, db, liaison):
     act = _approved_act(db, liaison.id)
     assert upload_stamped(client, admin, act.id).status_code == 200
     _lock(client, admin, act)
-    assert inbox(db, LIAISON_HEAD, f"志愿北京待确认｜{act.title}")
-    assert not inbox(db, LIAISON_CORE, f"志愿北京待确认｜{act.title}")
+    assert inbox(db, LIAISON_HEAD, f"志愿北京立项待确认｜{act.title}")
+    assert not inbox(db, LIAISON_CORE, f"志愿北京立项待确认｜{act.title}")
     # 不在班的骨干拍不了；部长能拍
     core = login(client, LIAISON_CORE)
     assert _pending_confirm(client, core, act) is None
@@ -220,7 +220,7 @@ def test_退回必须写理由_管理者改名称重提_外联再次收到(clien
                     json={"approve": False, "reply": "志愿北京上查不到「下午」这一场"})
     assert r.status_code == 200 and r.json()["status"] == "returned"
     assert _status(db, act) == "vb_pending"
-    got = inbox(db, ADMIN, f"志愿北京被退回｜{act.title}")
+    got = inbox(db, ADMIN, f"志愿北京立项被退回｜{act.title}")
     assert got and "查不到" in got[0].content
 
     # 重提：只有管理者、只在被退回时；名称照样校验
@@ -239,7 +239,7 @@ def test_退回必须写理由_管理者改名称重提_外联再次收到(clien
     assert client.post(rs, headers=admin, json={"names": new_names}).status_code == 409
 
     # 外联再次收到；时长保持锁定，没有新的时长审核
-    notes = inbox(db, LIAISON_CORE, f"志愿北京待确认｜{act.title}")
+    notes = inbox(db, LIAISON_CORE, f"志愿北京立项待确认｜{act.title}")
     assert len(notes) == 2 and "午后场" in notes[-1].content
     db.expire_all()
     a = db.get(Activity, act.id)
@@ -290,7 +290,7 @@ def test_解锁不作废外联确认_名称没变重新锁定沿用(client, admi
     assert kept.status == ("confirmed" if confirm_first else "pending")
     if not confirm_first:
         assert _pending_confirm(client, admin, act)["id"] == row["id"]
-    got = inbox(db, ADMIN, f"时长解锁已通过｜{act.title}")
+    got = inbox(db, ADMIN, f"志愿时长解锁已通过｜{act.title}")
     assert got and "同意，改完重新提交" in got[0].content
 
     # 名称没变，重新锁定沿用上一次的结果，不再让外联重复核对
@@ -298,7 +298,7 @@ def test_解锁不作废外联确认_名称没变重新锁定沿用(client, admi
     assert _status(db, act) == ("completed" if confirm_first else "vb_pending")
     db.expire_all()
     assert db.query(VbConfirm).filter(VbConfirm.activity_id == act.id).count() == 1
-    assert len(inbox(db, LIAISON_HEAD, f"志愿北京待确认｜{act.title}")) == 1
+    assert len(inbox(db, LIAISON_HEAD, f"志愿北京立项待确认｜{act.title}")) == 1
 
 
 def test_解锁后改名重新锁定_旧的待确认作废推新的(client, admin, db, liaison):
@@ -321,7 +321,7 @@ def test_解锁后改名重新锁定_旧的待确认作废推新的(client, admi
             .order_by(VbConfirm.submitted_at).all())
     assert [x.status for x in rows] == ["void", "pending"]
     assert rows[-1].names == ["改过的名称"]
-    assert len(inbox(db, LIAISON_HEAD, f"志愿北京待确认｜{act.title}")) == 2
+    assert len(inbox(db, LIAISON_HEAD, f"志愿北京立项待确认｜{act.title}")) == 2
 
 
 def test_已完成可以再次推送_活动保持已完成(client, admin, db, liaison):
@@ -363,7 +363,7 @@ def test_已完成可以再次推送_活动保持已完成(client, admin, db, li
     assert pending["reason"] == "志愿北京上漏录了补录场"
     assert any("推送原因：志愿北京上漏录了补录场" in n.content
                for who in (LIAISON_CORE, LIAISON_HEAD)
-               for n in inbox(db, who, f"志愿北京待确认｜{act.title}"))
+               for n in inbox(db, who, f"志愿北京立项待确认｜{act.title}"))
 
     # 再推一次：没处理的旧待确认作废
     r = client.post(url, headers=admin, json={"names": ["第三个名称"], "reason": "名称建错了"})
@@ -391,7 +391,7 @@ def test_时长审批_通过意见选填_驳回无意见400(client, admin, db, l
     assert r.status_code == 400
     r = _decide_hours(client, admin, act, approve=False, reply="两人时长对不上")
     assert r.status_code == 200
-    got = inbox(db, ADMIN, f"时长锁定未通过｜{act.title}")
+    got = inbox(db, ADMIN, f"志愿活动结项未通过｜{act.title}")
     assert got and "两人时长对不上" in got[0].content
     # 通过不写意见也行
     assert _submit(client, admin, act).status_code == 200
@@ -414,7 +414,7 @@ def test_活动立项_通过意见随通知发出_驳回无意见400(client, adm
                        json={"approve": False, "comment": ""}).status_code == 400
     r = client.post(url, headers=admin, json={"approve": True, "comment": "注意安全"})
     assert r.status_code == 200, r.text
-    got = inbox(db, ADMIN, f"审批通过｜{title}")
+    got = inbox(db, ADMIN, f"志愿活动审批通过｜{title}")
     assert got and "注意安全" in got[0].content
     events = client.get(f"/api/staff/activities/{aid}/approval", headers=admin).json()
     assert any("注意安全" in (e.get("comment") or "") for e in events["events"])
@@ -482,7 +482,7 @@ def test_外联超过24小时未确认催一次(client, admin, db, liaison):
     def of(a):
         db.expire_all()
         return (db.query(Notification)
-                .filter(Notification.title.like("志愿北京待确认已等待%"),
+                .filter(Notification.title.like("志愿北京立项待确认已等待%"),
                         Notification.title.endswith(a.title)).all())
 
     scheduled.remind_stale_vb_confirms(db)
@@ -503,7 +503,7 @@ def test_退回后三天未重提每天提醒管理者(client, admin, db, liaiso
     row = _pending_confirm(client, admin, act)
     assert client.post(f"/api/staff/vb-confirms/{row['id']}/decide", headers=admin,
                        json={"approve": False, "reply": "名称对不上"}).status_code == 200
-    title = f"请重新提交志愿北京活动名称｜{act.title}"
+    title = f"志愿北京立项待重提｜{act.title}"
     t0 = _at(0, 10)
 
     def run(at):
@@ -542,14 +542,14 @@ def test_时长审批只通知对接人_不抄送会长团与管理员(client, a
     act = _approved_act(db, liaison.id, names=NAMES)
     assert upload_stamped(client, admin, act.id).status_code == 200
     assert _submit(client, admin, act).status_code == 200
-    assert _who_got(db, f"时长锁定审批｜{act.title}") == {LIAISON_HEAD}
+    assert _who_got(db, f"志愿活动结项审批｜{act.title}") == {LIAISON_HEAD}
     head = login(client, LIAISON_HEAD)
     assert _decide_hours(client, admin, act).status_code == 200
 
     r = client.post(f"/api/staff/activities/{act.id}/hours/unlock-request",
                     headers=admin, json={"reason": "漏记了两个人的时长"})
     assert r.status_code == 200
-    assert _who_got(db, f"时长解锁申请｜{act.title}") == {LIAISON_HEAD}
+    assert _who_got(db, f"志愿时长解锁申请｜{act.title}") == {LIAISON_HEAD}
     assert client.post(f"/api/staff/hours-requests/{r.json()['id']}/decide",
                        headers=head, json={"approve": False, "reply": "先别动"}
                        ).status_code == 200
@@ -561,21 +561,21 @@ def test_找不到对接人就兜底发分管会长(client, admin, db, council_r
     for dept_id in (_office(db).id, None):
         act = _approved_act(db, dept_id, names=NAMES)
         assert _submit(client, admin, act).status_code == 200
-        assert _who_got(db, f"时长锁定审批｜{act.title}") == {COUNCIL}
+        assert _who_got(db, f"志愿活动结项审批｜{act.title}") == {COUNCIL}
 
     office = _office(db)
     student_row(db, ADMIN).remind_dept_ids = [office.id]
     db.commit()
     act = _approved_act(db, office.id, names=NAMES)
     assert _submit(client, admin, act).status_code == 200
-    assert _who_got(db, f"时长锁定审批｜{act.title}") == {ADMIN}
+    assert _who_got(db, f"志愿活动结项审批｜{act.title}") == {ADMIN}
 
     db.query(User).filter(User.qingxie_post == "council").update(
         {"is_president": False, "remind_dept_ids": []}, synchronize_session=False)
     db.commit()
     act = _approved_act(db, office.id, names=NAMES)
     assert _submit(client, admin, act).status_code == 200
-    assert _who_got(db, f"时长锁定审批｜{act.title}") == {ADMIN, COUNCIL}
+    assert _who_got(db, f"志愿活动结项审批｜{act.title}") == {ADMIN, COUNCIL}
 
 
 def test_时长审批超时催对接人抄送分管会长_只催一次(client, admin, db, liaison,
@@ -595,7 +595,7 @@ def test_时长审批超时催对接人抄送分管会长_只催一次(client, a
     def reminded(a) -> list[str]:
         db.expire_all()
         return sorted(n.user_id for n in db.query(Notification)
-                      .filter(Notification.title.like("时长锁定审批已等待%"),
+                      .filter(Notification.title.like("志愿活动结项审批已等待%"),
                               Notification.title.endswith(a.title)).all())
 
     # 外联部没人分管：抄送会长（张）

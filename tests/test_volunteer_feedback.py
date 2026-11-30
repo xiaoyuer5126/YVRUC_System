@@ -165,7 +165,7 @@ def test_匿名时通知和通知记录不露身份(client, admin, db, take_stud
     me_row = student_row(db, sid)
     fid = _submit(client, login(client, sid), anonymous=True).json()["id"]
 
-    notes = _notes_for(db, LIAISON_HEAD, fid, "新的志愿者反馈")
+    notes = _notes_for(db, LIAISON_HEAD, fid, "新的志愿活动反馈")
     assert len(notes) == 1
     assert "匿名志愿者" in notes[0].content
     assert sid not in notes[0].content and me_row.name not in notes[0].content
@@ -173,21 +173,21 @@ def test_匿名时通知和通知记录不露身份(client, admin, db, take_stud
 
     client.post(f"/api/staff/volunteer-feedback/{fid}/reply", headers=admin,
                 json={"reply": "已转达"})
-    assert len(_notes_for(db, sid, fid, "志愿者反馈已回复")) == 1
+    assert len(_notes_for(db, sid, fid, "志愿活动反馈已回复")) == 1
 
     # 管理端「通知记录」：回给他的那条不显示收件人，按学号也搜不出来；
     # 发给部长的那条触发人不是他
     from backend.routers import platform
-    reply = _notes_for(db, sid, fid, "志愿者反馈已回复")[0]
+    reply = _notes_for(db, sid, fid, "志愿活动反馈已回复")[0]
     shown = platform._notify_out(reply, sid, me_row.name, None, None, {})
     assert shown["recipient_name"] == "匿名志愿者" and shown["recipient_sid"] == ""
     row = platform._notify_excel_row(reply, sid, me_row.name, None, None, {})
     assert sid not in row and me_row.name not in row
     new = _records(client, admin, person=LIAISON_HEAD)
-    new = [x for x in new if x["title"].startswith("新的志愿者反馈")]
+    new = [x for x in new if x["title"].startswith("新的志愿活动反馈")]
     assert new and all(x["trigger_sid"] != sid for x in new)
     found = _records(client, admin, person=sid)
-    assert not [x for x in found if x["title"] == "志愿者反馈已回复"]
+    assert not [x for x in found if x["title"] == "志愿活动反馈已回复"]
     # 导出也一样
     r = client.get(f"/api/staff/notifications.xlsx?person={sid}", headers=admin)
     assert r.status_code == 200
@@ -212,7 +212,7 @@ def _records(client, admin, **params):
 def test_新反馈发值班人_没人值班发部长(client, db, take_student, liaison):
     me = login(client, take_student())
     fid = _submit(client, me).json()["id"]
-    head_notes = _notes_for(db, LIAISON_HEAD, fid, "新的志愿者反馈")
+    head_notes = _notes_for(db, LIAISON_HEAD, fid, "新的志愿活动反馈")
     assert len(head_notes) == 1
     assert not _notes_for(db, LIAISON_CORE, fid)
     from backend.integrations import msgcenter
@@ -224,7 +224,7 @@ def test_新反馈发值班人_没人值班发部长(client, db, take_student, l
     assert client.post(f"/api/staff/duty/{liaison.id}", headers=head,
                        json={"user_id": lin.id, "note": ""}).status_code == 200
     fid2 = _submit(client, me, "第二条").json()["id"]
-    assert len(_notes_for(db, LIAISON_CORE, fid2, "新的志愿者反馈")) == 1
+    assert len(_notes_for(db, LIAISON_CORE, fid2, "新的志愿活动反馈")) == 1
     assert not _notes_for(db, LIAISON_HEAD, fid2)
     # 管理员不逐条收志愿反馈的通知
     assert not _notes_for(db, ADMIN, fid2)
@@ -241,7 +241,7 @@ def test_回复后通知提交人且状态变已处理(client, db, take_student,
                     json={"reply": "下次活动会备足饮用水"})
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "handled" and r.json()["handled_by_name"] == "林骁"
-    notes = _notes_for(db, sid, fid, "志愿者反馈已回复")
+    notes = _notes_for(db, sid, fid, "志愿活动反馈已回复")
     assert len(notes) == 1 and "下次活动会备足饮用水" in notes[0].content
     from backend.integrations import msgcenter
     assert msgcenter.page_for(notes[0].template_key, notes[0].data) \
@@ -346,11 +346,12 @@ def test_日报列出志愿反馈且匿名不写名字(client, admin, db, take_s
             .order_by(Notification.created_at.desc()).first()).content
     new_part, rest = text.split("【今日处理】")
     done_part, pending_part = rest.split("【尚未处理】")
-    assert f"志愿者反馈【推荐校内外志愿服务资源、活动创意等】（{named.name} 提交）" in new_part
-    assert "志愿者反馈【存在不符合志愿性质的活动】（匿名志愿者 提交）" in new_part
-    assert anon.name not in text
-    assert "志愿者反馈【推荐校内外志愿服务资源、活动创意等】已回复" in done_part
-    assert "志愿者反馈【存在不符合志愿性质的活动】" in pending_part
+    # 只写类别计数：三组各有一类「志愿活动反馈」，具体是哪条、谁提交的都不列
+    for part in (new_part, done_part, pending_part):
+        assert "志愿活动反馈" in part and part.strip().endswith("条")
+    assert "条" in pending_part.strip()
+    assert named.name not in text and anon.name not in text
+    assert "推荐校内外志愿服务资源、活动创意等" not in text
 
 
 # ======================= 截图 =======================

@@ -257,7 +257,7 @@ def test_管理者收到的通知也点得进活动(client, admin, db, enrolled_
                     json={"locked": True})
     assert r.status_code == 200, r.text
     rows = [n for n in client.get("/api/me/notifications", headers=admin).json()["items"]
-            if n["title"] == f"组长空缺｜{act.title}"]
+            if n["title"] == f"志愿活动组长空缺｜{act.title}"]
     assert len(rows) == 1 and rows[0]["data"].get("activity_id") == act.id
 
 

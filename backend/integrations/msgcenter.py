@@ -44,7 +44,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     "waitlist_closed": (
         "候补未能递补｜{activity}",
         "「{activity}」· {shift} 已开始，本次候补未能递补，感谢您的关注。"
-        "\n期待与同学一起参与更多丰富多彩的志愿活动。"),
+        "\n让有爱者有力，让奉献者发光，期待与同学一起参与更多丰富多彩的志愿活动。"),
     "hours_approved": (
         "请确认志愿时长｜{activity}",
         "「{activity}」的志愿时长已核准：您本次记 {hours} 小时。"
@@ -61,7 +61,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "入群后请将群昵称改为「姓名+手机号」。"),
     # 措辞留余地：这一次没排上不代表什么，也不留任何记录
     "application_rejected": (
-        "志愿活动报名结果｜{activity}",
+        "志愿活动未被录取｜{activity}",
         "感谢您报名「{activity}」。本次名额有限，暂未能安排您参加。"
         "\n让有爱者有力，让奉献者发光，期待与同学一起参与更多丰富多彩的志愿活动。"),
     "waitlist_promoted": (
@@ -80,10 +80,10 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "岗位：{position}\n时间：{position_time}\n地点：{position_loc}\n"
         "请按新的时间地点到岗签到；如无法参加，请尽快联系负责人。"),
     "activity_changed": (
-        "活动变更提醒｜{activity}",
-        "「{activity}」信息变更：\n{change_summary}\n\n请留意最新安排。"),
+        "志愿活动信息变更｜{activity}",
+        "「{activity}」有以下改动：\n{change_summary}\n\n请留意最新安排。"),
     "activity_finished": (
-        "活动已结束｜{activity}",
+        "志愿活动已结束｜{activity}",
         "「{activity}」已结束，感谢您的参与！志愿时长将陆续录入。"),
     "leader_appointed": (
         "您已成为岗位组长｜{activity}",
@@ -93,7 +93,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "请提前与负责人对接现场安排。"),
     # 补招：管理者把人直接加进岗位。还没结束是叫他来，结束了是事后补登记
     "walkin_added": (
-        "您已被补招｜{activity}",
+        "志愿活动报名成功｜{activity}",
         "负责人已将您加入「{activity}」· {shift}。\n"
         "时间：{time}\n地点：{loc}\n岗位：{position}\n{attached}"
         "如无法参加，请尽快联系负责人。"),
@@ -120,7 +120,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     "ack_reminder": (
         "志愿通知待签收提醒｜{title}",
         "您有一条通知未签收：\n「{title}」\n"
-        "请到消息中心点击「我已知悉」，以便统计签收情况。"),
+        "请到消息通知点击「我已知悉」，以便统计签收情况。"),
     "custom": (
         "{title}",
         "{content}"),
@@ -177,7 +177,7 @@ TEMPLATE_PAGE: dict[str, str] = {
 ROUTE_PAGES = ("hours", "approvals", "feedback")
 # 不能直接当路径的落点。反馈回复是弹窗不是页面：去消息中心，前端读到这个
 # 查询串再把「我的反馈」弹窗打开。少了它，这条通知点开只是标已读。
-# 志愿反馈的处理端是「意见反馈」页的「志愿者反馈」页签。
+# 志愿反馈的处理端是「意见反馈」页的「志愿活动反馈」页签。
 ROUTE_QUERY_PAGES = {"feedback_mine": "/messages?feedback=mine",
                      "vb_feedback": "/feedback?tab=volunteer"}
 # route="manage"：发给活动管理者的，进活动管理页；data.tab 指定直接打开哪个页签
