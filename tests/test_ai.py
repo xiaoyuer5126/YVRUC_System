@@ -447,7 +447,7 @@ def test_附件转成文字_图片按多模态发_思考默认关(client, admin,
 
 
 def test_附件格式不对说清楚(client, admin, model):
-    for name, data, word in [("旧版.doc", b"xx", "另存为"), ("视频.mp4", b"xx", "读不了"),
+    for name, data, word in [("旧版.doc", b"xx", "另存为"), ("视频.mp4", b"xx", "无法读取"),
                              ("扫描.pdf", _blank_pdf(), "扫描件"), ("坏的.docx", b"xx", "损坏")]:
         r = client.post("/api/staff/ai/activity-draft", headers=admin, data={"text": TEXT},
                         files=[("files", (name, data, "application/octet-stream"))])
@@ -507,7 +507,7 @@ def test_正文解压炸弹打开之前就挡掉(client, admin, model):
     assert len(bomb) < 1024 * 1024
     r = client.post("/api/staff/ai/activity-draft", headers=admin, data={"text": TEXT},
                     files=[("files", ("排班.docx", bomb, DOCX))])
-    assert r.status_code == 400 and "解压后太大" in r.json()["detail"], r.text
+    assert r.status_code == 400 and "解压后过大" in r.json()["detail"], r.text
     assert not calls
 
 
@@ -519,7 +519,7 @@ def test_压缩包单项与总量上限(client, admin, model, monkeypatch, limit
     r = client.post("/api/staff/ai/activity-draft", headers=admin, data={"text": TEXT},
                     files=[("files", ("排班.xlsx", _bloated(_xlsx(), "xl/worksheets/sheet1.xml",
                                                           4096), "application/octet-stream"))])
-    assert r.status_code == 400 and "解压后太大" in r.json()["detail"], r.text
+    assert r.status_code == 400 and "解压后过大" in r.json()["detail"], r.text
     assert not calls
 
 

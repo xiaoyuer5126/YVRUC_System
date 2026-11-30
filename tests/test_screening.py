@@ -367,7 +367,7 @@ def test_出题不能挂待分配占位岗位(client, admin, db):
                     "applies_to_positions": [holder]})
     assert r.status_code == 400, r.text
     detail = r.json()["detail"]
-    assert "待分配" in detail and "不是真岗位" in detail and "请选具体岗位" in detail
+    assert "待分配" in detail and "不是实际岗位" in detail and "请选择具体岗位" in detail
     # 整份表都没落库：还是原来那几道题
     assert [x["title"] for x in client.get(
         f"/api/staff/activities/{act_id}/form", headers=admin).json()["questions"]] \

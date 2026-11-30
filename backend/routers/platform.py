@@ -417,7 +417,7 @@ def put_settings(body: SettingsBody, request: Request,
     for key, value in body.values.items():
         rule = rules.BY_KEY.get(key)
         if rule is None:
-            raise HTTPException(400, f"没有这一项设置：{key}")
+            raise HTTPException(400, f"无此设置项：{key}")
         if not rule.lo <= value <= rule.hi:
             raise HTTPException(
                 400, f"「{rule.label}」要在 {rule.lo}～{rule.hi} {rule.unit}之间")

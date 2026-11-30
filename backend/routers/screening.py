@@ -98,7 +98,7 @@ def save_form(activity_id: str, body: FormBody,
     ensure_activity_manager(db, user, activity_id)
     act = _act(db, activity_id, screened=False)
     if act.is_record():
-        raise HTTPException(409, "补记录活动不收报名，不设报名问卷")
+        raise HTTPException(409, "时长补录活动无报名，不设报名问卷")
     if act.status not in EDITABLE_FORM_STATUSES:
         raise HTTPException(409, "活动已公开，报名问卷不能再改")
     existing = {q.id: q for q in _questions(db, activity_id)}
@@ -179,7 +179,7 @@ def _clean_scope(positions: dict[str, Position], raw: list[str],
         if p.is_placeholder:
             raise HTTPException(
                 400, f"「{title}」的适用岗位不能选「{p.name}」："
-                     f"「{p.name}」不是真岗位，请选具体岗位")
+                     f"「{p.name}」不是实际岗位，请选择具体岗位")
         out.append(pid)
     return out
 
@@ -190,7 +190,7 @@ def _clean_choices(raw: list[str], allowed: list[str], title: str,
     out = list(dict.fromkeys(raw))
     bad = [v for v in out if v not in allowed]
     if bad:
-        raise HTTPException(400, f"「{title}」的适用{what}不认识：{'、'.join(bad)}")
+        raise HTTPException(400, f"「{title}」的适用范围「{what}」无法识别：{'、'.join(bad)}")
     return out
 
 
@@ -330,7 +330,7 @@ async def upload_answer_file(activity_id: str, file: UploadFile = File(...),
     if act.status != "published":
         raise HTTPException(409, f"活动当前为「{act.label_status()}」，不在报名期")
     if user.user_type == "teacher":
-        raise HTTPException(403, "老师类型用户不参与志愿报名")
+        raise HTTPException(403, "教师用户不参与志愿报名")
     if not reg_started(act.reg_start, now()):
         raise HTTPException(409, f"报名尚未开始（{act.reg_start:%m-%d %H:%M} 起）")
     if (db.query(Application)
@@ -348,7 +348,7 @@ async def upload_answer_file(activity_id: str, file: UploadFile = File(...),
         raise HTTPException(400, f"文件不能超过 {config.MAX_MATERIAL_BYTES // (1024 * 1024)}MB")
     # 视频是浏览器能直接播的类型，按扩展名回 video/* 之前先确认真是视频
     if ext in VIDEO_TYPES and not is_video(data):
-        raise HTTPException(400, "这个文件不是视频（改后缀也不行）")
+        raise HTTPException(400, "该文件未识别为视频")
     _ensure_upload_quota(db, act, user, len(data))
     stored = filestore.store(db, data, ext)
     row = Attachment(id=uid("att"), owner_type="application", owner_id=user.id,

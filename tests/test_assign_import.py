@@ -81,7 +81,7 @@ def test_导出改好再导入(client, admin, db, open_group, take_student):
 def test_导入只给截止后分配的场次_文件不对说清楚(client, admin, open_group):
     _act, pick = open_group(3)
     r = _upload(client, admin, pick, b"whatever")
-    assert r.status_code == 400 and "不需要排班" in r.json()["detail"]
+    assert r.status_code == 400 and "无需排班" in r.json()["detail"]
     _act, g = open_group(3, mode="assign")
     r = _upload(client, admin, g, b"not an xlsx")
     assert r.status_code == 400 and ".xlsx" in r.json()["detail"]

@@ -143,7 +143,7 @@ def demo_login(body: DemoLoginBody, request: Request,
     sid = body.student_id.strip()
     user = db.query(User).filter(User.student_id == sid).first()
     if user is None:
-        raise HTTPException(404, f"平台没有学号 {sid} 的档案")
+        raise HTTPException(404, f"平台中不存在学号为 {sid} 的档案")
     clear_failures(source)
     oplog.mark_login(request, user=user)
     return _logged_in(request, db, user, {"mode": "demo"})

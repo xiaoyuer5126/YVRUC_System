@@ -86,7 +86,7 @@ def _parse_day(raw: str, what: str) -> date:
     try:
         return date.fromisoformat(raw.strip())
     except ValueError:
-        raise HTTPException(400, f"{what}格式不对") from None
+        raise HTTPException(400, f"{what}格式不正确") from None
 
 
 def _parse_service_date(raw: str) -> date:

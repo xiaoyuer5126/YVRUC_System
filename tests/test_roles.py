@@ -75,7 +75,7 @@ def test_不能移除自己的管理员身份(client, admin, db):
 def test_至少保留一个身份(client, admin, db, take_student):
     u = student_row(db, take_student())
     r = client.put(f"/api/staff/roles/{u.id}", headers=admin, json={"roles": []})
-    assert r.status_code == 400 and "至少要保留一个身份" in r.json()["detail"]
+    assert r.status_code == 400 and "至少须保留一个身份" in r.json()["detail"]
 
 
 def test_未知身份被拒(client, admin, db, take_student):
@@ -299,7 +299,7 @@ def test_批量调整的边界(client, admin, db, take_student):
     dept = db.query(Department).first()
     r = client.post("/api/staff/roles/batch", headers=admin,
                     json={"action": "add", "role": "admin", "student_ids": ["x"]})
-    assert r.status_code == 400 and "管理员、志愿者不批量" in r.json()["detail"]
+    assert r.status_code == 400 and "批量操作仅支持" in r.json()["detail"]
     assert client.post("/api/staff/roles/batch", headers=admin,
                        json={"action": "eat", "role": "initiator",
                              "student_ids": ["x"]}).status_code == 400
@@ -350,14 +350,14 @@ def test_学生志愿者身份与教师活动发起方身份不可清除(client,
     u = student_row(db, take_student())
     r = client.put(f"/api/staff/roles/{u.id}", headers=admin,
                    json={"roles": ["initiator"]})
-    assert r.status_code == 400 and "学生的「志愿者」身份不可清除" in r.json()["detail"]
+    assert r.status_code == 400 and "学生的「志愿者」身份不可移除" in r.json()["detail"]
 
     teacher = db.query(User).filter(User.user_type == "teacher",
                                     User.student_id != ADMIN).first()
     assert teacher is not None
     r = client.put(f"/api/staff/roles/{teacher.id}", headers=admin,
                    json={"roles": ["student"]})
-    assert r.status_code == 400 and "教师的「活动发起方」身份不可清除" in r.json()["detail"]
+    assert r.status_code == 400 and "教师的「活动发起方」身份不可移除" in r.json()["detail"]
 
 
 def test_会长团可配置分管部门(client, admin, db, take_student, council_reset):

@@ -35,9 +35,9 @@ def _prepare(user: User, text: str, files: list[UploadFile],
     ex = ai_files.extract(files)
     full = "\n\n".join(x for x in [text.strip(), *ex.texts] if x)
     if len(full) < min_len and not ex.images:
-        raise HTTPException(400, "原文太短了，多贴一些活动信息或者传个文件再试")
+        raise HTTPException(400, "原文过短，请补充活动信息或上传文件后重试")
     if len(full) > config.AI_INPUT_MAX:
-        raise HTTPException(400, f"原文太长了（{len(full)} 字），请删到 "
+        raise HTTPException(400, f"原文过长（{len(full)} 字），请删减至 "
                                  f"{config.AI_INPUT_MAX} 字以内，或者少传几个文件")
     return full, ex
 

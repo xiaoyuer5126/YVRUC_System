@@ -70,7 +70,7 @@ def overview(start: str = "", end: str = "",
         lo = parse_local_dt(start) if start else None
         hi = parse_local_dt(end) + timedelta(days=1) if end else None
     except ValueError:
-        raise HTTPException(400, "时间格式不对") from None
+        raise HTTPException(400, "时间格式不正确") from None
     ranged = lo is not None or hi is not None
 
     total_students = (db.query(func.count(User.id))
@@ -178,12 +178,12 @@ def export_activities_summary(start: str = "", end: str = "",
         try:
             lo = parse_local_dt(start)
         except ValueError:
-            raise HTTPException(400, "开始时间格式不对") from None
+            raise HTTPException(400, "开始时间格式不正确") from None
     if end:
         try:
             hi = parse_local_dt(end)
         except ValueError:
-            raise HTTPException(400, "截止时间格式不对") from None
+            raise HTTPException(400, "截止时间格式不正确") from None
     buf, count = build_activities_summary_workbook(db, lo, hi)
     # 文件名按解析后的日期拼，不照抄查询串：不然手写地址栏里带的斜杠、
     # 引号会原样进 Content-Disposition

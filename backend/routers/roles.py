@@ -112,7 +112,7 @@ def _guard_head_scope(actor: User, target: User, roles: list[str],
     if target.is_admin(real=True) or target.post(real=True) in ("council", "head"):
         raise HTTPException(403, "部长只能调整本部门的骨干与成员")
     if target.department_id not in (None, actor.department_id):
-        raise HTTPException(403, "这位同学属于别的部门")
+        raise HTTPException(403, "该成员属于其他部门")
     if (set(roles) ^ set(target.roles or [])) - {"qingxie"}:
         raise HTTPException(403, "部长只能调整青协身份，其他身份请找会长团")
     if "qingxie" in roles:
@@ -168,7 +168,7 @@ def _check_supervisor(db: OrmSession, target: User, body: "RoleBody",
     if boss is None:
         raise HTTPException(400, "部门成员必须指定归属的部门骨干")
     if boss.id == target.id:
-        raise HTTPException(400, "不能归属自己")
+        raise HTTPException(400, "不能将自己设为归属人")
     if boss.post(real=True) != "core" or boss.department_id != dept_id:
         raise HTTPException(400, f"{boss.name} 不是这个部门的骨干")
     return boss.id
@@ -381,9 +381,9 @@ def set_roles(user_id: str, body: RoleBody,
     _guard_head_scope(user, target, roles, body.qingxie_post, dept_id)
     _guard_core_scope(user, target, body)
     if target.user_type == "student" and "student" not in roles:
-        raise HTTPException(400, "学生的「志愿者」身份不可清除")
+        raise HTTPException(400, "学生的「志愿者」身份不可移除")
     if target.user_type == "teacher" and "initiator" not in roles:
-        raise HTTPException(400, "教师的「活动发起方」身份不可清除")
+        raise HTTPException(400, "教师的「活动发起方」身份不可移除")
 
     orphans = _orphaned_activities(db, target, roles, body.qingxie_post)
     if orphans:
@@ -480,12 +480,12 @@ def _batch_change(db: OrmSession, actor: User, target: User,
         if body.role not in roles:
             raise HTTPException(400, f"没有「{ROLE_LABELS.get(body.role)}」身份")
         if target.user_type == "student" and body.role == "student":
-            raise HTTPException(400, "学生的「志愿者」身份不可清除")
+            raise HTTPException(400, "学生的「志愿者」身份不可移除")
         if target.user_type == "teacher" and body.role == "initiator":
-            raise HTTPException(400, "教师的「活动发起方」身份不可清除")
+            raise HTTPException(400, "教师的「活动发起方」身份不可移除")
         roles = [r for r in roles if r != body.role]
         if not roles:
-            raise HTTPException(400, "至少要保留一个身份，先给他别的身份再撤")
+            raise HTTPException(400, "至少须保留一个身份，请先为其设置其他身份再撤销")
     post = target.qingxie_post or "member"
     dept_id = target.department_id or None
     supervisor = target.supervisor_id or None
@@ -542,10 +542,10 @@ def batch_roles(body: BatchRoleBody, db: OrmSession = Depends(db_session),
         raise HTTPException(400, "操作只能是 添加 / 移除")
     if body.role not in ("qingxie", "initiator"):
         raise HTTPException(400, "批量只支持「青协」与「活动发起方」两个身份；"
-                                 "管理员、志愿者不批量")
+                                 "批量操作仅支持「青协」与「活动发起方」两种身份")
     ids = list(dict.fromkeys(s.strip() for s in body.student_ids if s.strip()))
     if not ids:
-        raise HTTPException(400, "请填写学号，一行一个")
+        raise HTTPException(400, "请填写学号，每行一个")
     if len(ids) > BATCH_MAX:
         raise HTTPException(400, f"一次最多 {BATCH_MAX} 个学号（收到 {len(ids)} 个）")
     if body.action == "add" and body.role == "qingxie":

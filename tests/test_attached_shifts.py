@@ -539,7 +539,7 @@ def test_服务场次不能请假(client, admin, db, act_with_positions, take_st
 
     r = client.post(f"/api/activities/enrollments/{enr.id}/excuse", headers=h,
                     json={"excused": True, "reason": "有事"})
-    assert r.status_code == 400 and "请走退选" in r.json()["detail"]
+    assert r.status_code == 400 and "请退选" in r.json()["detail"]
 
 
 def test_开始后不能再改请假(client, admin, db, act_with_positions, take_student):

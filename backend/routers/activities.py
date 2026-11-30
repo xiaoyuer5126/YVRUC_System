@@ -131,12 +131,12 @@ def _date_range(start: str, end: str) -> tuple[datetime | None, datetime | None]
         try:
             lo = parse_local_dt(start)
         except ValueError:
-            raise HTTPException(400, "开始日期格式不对") from None
+            raise HTTPException(400, "开始日期格式不正确") from None
     if end.strip():
         try:
             hi = parse_local_dt(end) + timedelta(days=1)
         except ValueError:
-            raise HTTPException(400, "结束日期格式不对") from None
+            raise HTTPException(400, "结束日期格式不正确") from None
     return lo, hi
 
 
@@ -153,12 +153,12 @@ def _slots(raw: str) -> list[tuple[datetime, datetime]]:
         try:
             t = datetime.strptime(part.strip(), "%Y-%m-%dT%H")
         except ValueError:
-            raise HTTPException(400, "时段格式不对") from None
+            raise HTTPException(400, "时段格式不正确") from None
         if t.hour not in SLOT_HOURS:
-            raise HTTPException(400, "时段格式不对")
+            raise HTTPException(400, "时段格式不正确")
         out.append((t, t + SLOT_LEN))
     if len(out) > SLOT_MAX:
-        raise HTTPException(400, "选的时段太多了，少选几格再试")
+        raise HTTPException(400, "所选时段过多，请减少后重试")
     return out
 
 
@@ -336,14 +336,14 @@ def get_activity(activity_id: str,
 def _check_subscribable(user: User, act: Activity) -> None:
     """能不能订阅报名开始提醒：已发布、还没开始报名、离开始还够发一条提醒。"""
     if user.user_type == "teacher":
-        raise HTTPException(403, "老师类型用户不参与志愿报名")
+        raise HTTPException(403, "教师用户不参与志愿报名")
     if not is_public(act) or act.status != "published":
         raise HTTPException(409, f"活动当前为「{act.label_status()}」，不能订阅")
     t = now()
     if reg_started(act.reg_start, t):
         raise HTTPException(409, "报名已经开始，直接报名即可")
     if act.reg_start - t <= timedelta(minutes=rules.REG_REMINDER_MINUTES):
-        raise HTTPException(409, "报名马上开始，留在本页等倒计时结束即可")
+        raise HTTPException(409, "报名即将开始，可留在本页等待倒计时结束")
     scope = logic.unmet_recruit_scope(user, act)
     if scope:
         raise HTTPException(403, f"本活动的招募范围不含您：{'；'.join(scope)}")
@@ -429,7 +429,7 @@ def _check_eligibility(db: OrmSession, user: User, act: Activity,
 
     # 老师类型不参与报名（无信用分/时长等个人数据）
     if user.user_type == "teacher":
-        raise HTTPException(403, "老师类型用户不参与志愿报名")
+        raise HTTPException(403, "教师用户不参与志愿报名")
 
     # 学生必须先完善个人信息（学校接口里没有手机号/微信号/身份证号/校区）。
     # 带 code：前端按它弹出资料表单，提示语会被翻译，不能拿原句判断
@@ -655,7 +655,7 @@ def enroll(activity_id: str, shift_id: str, body: EnrollBody,
                 label = {"enrolled": "已报名为正式成员", "waitlisted": "已在候补队列中",
                          "pending_confirm": "有候补转正待确认"}.get(
                              ledger.mine, "已有报名记录")
-                raise HTTPException(409, f"这个时段{label}，请勿重复报名")
+                raise HTTPException(409, f"该时段{label}，请勿重复报名")
             # 排锁期间负责人进了编辑态：附属场次、名额都可能正在改，锁外那份
             # 名单不能再用（见上面查附属场次处）
             if ledger.editing:
@@ -732,7 +732,7 @@ def enroll(activity_id: str, shift_id: str, body: EnrollBody,
                 db.commit()
             except IntegrityError:  # 唯一索引兜底：锁失效时的并发重复报名
                 db.rollback()
-                raise HTTPException(409, "这个时段您已有报名记录，请勿重复报名")
+                raise HTTPException(409, "该时段您已有报名记录，请勿重复报名")
             enrolled = True         # 到这儿报名已经落库了，剩下的只是收尾
     finally:
         if not enrolled:
@@ -773,14 +773,14 @@ def set_excuse(enrollment_id: str, body: ExcuseBody,
         raise HTTPException(404, "报名记录不存在")
     g = db.get(Shift, enr.shift_id)
     if not g.is_attached():
-        raise HTTPException(400, "只有培训/彩排可以请假；服务岗位请走退选")
+        raise HTTPException(400, "仅培训/彩排可请假；服务岗位请假请退选")
     if enr.status != "enrolled":
         raise HTTPException(409, "该报名记录不在生效状态")
     if now() >= g.start_time:
         raise HTTPException(409, f"「{g.name}」已经开始，不能再改请假状态")
     reason = body.reason.strip()
     if body.excused and len(reason) < 2:
-        raise HTTPException(400, "请简单说明无法参加的原因")
+        raise HTTPException(400, "请简要说明无法参加的原因")
 
     enr.excused = body.excused
     enr.excuse_reason = reason if body.excused else ""

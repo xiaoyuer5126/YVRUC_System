@@ -255,9 +255,9 @@ def _clean_point(raw) -> dict | None:
     try:
         lat, lng = float(raw["lat"]), float(raw["lng"])
     except (KeyError, TypeError, ValueError):
-        raise HTTPException(400, "地点定位的坐标不对，请重新在地图上选")
+        raise HTTPException(400, "地点定位坐标无效，请重新在地图上选择")
     if not (-90 <= lat <= 90 and -180 <= lng <= 180):
-        raise HTTPException(400, "地点定位的坐标不对，请重新在地图上选")
+        raise HTTPException(400, "地点定位坐标无效，请重新在地图上选择")
     return {"lat": round(lat, 6), "lng": round(lng, 6)}
 
 
@@ -410,7 +410,7 @@ def unique_copy_title(db: OrmSession, title: str) -> str:
         candidate = f"{name} {i}"
         if not db.query(Activity.id).filter(Activity.title == candidate).first():
             return candidate
-    raise HTTPException(409, f"已有太多同名活动「{name}」，请自己起个名字")
+    raise HTTPException(409, f"同名活动「{name}」过多，请重新命名")
 
 
 @router.post("/activities")
@@ -888,8 +888,8 @@ def copy_positions_route(shift_id: str, body: CopyPositionsBody,
     _ensure_editing(db, src.activity_id)
     if not src.needs_assign():
         raise HTTPException(
-            400, "只有「截止后统一分配」的场次能批量复制岗位；普通岗位换时段"
-                 "再招一批人请用 POST /api/staff/posts/{id}/copy")
+            400, "仅「报名后统一分配」的批次可批量复制岗位；普通岗位如需更换时段重新招募，"
+                 "请使用岗位复制功能")
     sources = sorted(src.positions, key=lambda p: p.sort)
     if body.position_ids:
         wanted = set(body.position_ids)
@@ -1015,7 +1015,7 @@ def ensure_reg_times(act: Activity, future: bool = True) -> None:
                  f"（{act.reg_start:%Y-%m-%d %H:%M}）")
     if future and act.reg_end <= now():
         raise HTTPException(
-            400, f"报名截止时间（{act.reg_end:%Y-%m-%d %H:%M}）已经过去，"
+            400, f"报名截止时间（{act.reg_end:%Y-%m-%d %H:%M}）已过，"
                  f"请重新选择报名截止时间")
 
 
@@ -1249,7 +1249,7 @@ def _clean_periods(items, *, label: str = "服务时段") -> list[dict]:
             raise HTTPException(400, f"请填写{label}的结束时间")
         start, end = _parse_dt(raw_start), _parse_dt(raw_end)
         if start is None or end is None:
-            raise HTTPException(400, f"{label}的时间格式不对")
+            raise HTTPException(400, f"{label}的时间格式不正确")
         if end <= start:
             raise HTTPException(400, f"{label}的结束时间必须晚于开始时间")
         rows.append({"start_time": start, "end_time": end})
@@ -3309,7 +3309,7 @@ async def assign_import(shift_id: str, file: UploadFile = File(...),
     ensure_not_finished(_act(db, g.activity_id))
     data = await file.read(IMPORT_MAX_BYTES + 1)
     if len(data) > IMPORT_MAX_BYTES:
-        raise HTTPException(413, "文件太大了，排班表一般不会超过 5 MB")
+        raise HTTPException(413, "文件过大（排班表一般不超过 5 MB）")
     try:
         return assign.plan_from_workbook(db, g, data)
     except ValueError as exc:
@@ -3565,7 +3565,7 @@ def add_walkin(shift_id: str, body: dict,
     if u is None:
         raise HTTPException(404, f"学号 {sid} 不存在")
     if u.user_type == "teacher":
-        raise HTTPException(400, "老师类型用户不参与志愿报名，无法补招")
+        raise HTTPException(400, "教师用户不参与志愿报名，无法补招")
 
     force = bool(body.get("force"))
     confirm = bool(body.get("confirm_conflict"))

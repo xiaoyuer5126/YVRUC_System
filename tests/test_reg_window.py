@@ -237,7 +237,7 @@ def _new_activity(client, admin, reg_start, reg_end):
 def test_新建时截止早于此刻或早于开始都拦(client, admin):
     r = _new_activity(client, admin, now() - timedelta(days=3),
                       now() - timedelta(hours=1))
-    assert r.status_code == 400 and "已经过去" in r.json()["detail"]
+    assert r.status_code == 400 and "已过" in r.json()["detail"]
     r = _new_activity(client, admin, now() + timedelta(days=3),
                       now() + timedelta(days=2))
     assert r.status_code == 400 and "须晚于报名开始" in r.json()["detail"]
@@ -247,7 +247,7 @@ def test_改报名时间时也拦(client, admin, two_shifts):
     url = f"/api/staff/activities/{two_shifts}"
     r = client.patch(url, headers=admin,
                      json={"reg_end": (now() - timedelta(hours=1)).isoformat()})
-    assert r.status_code == 400 and "已经过去" in r.json()["detail"]
+    assert r.status_code == 400 and "已过" in r.json()["detail"]
     r = client.patch(url, headers=admin,
                      json={"reg_start": (now() + timedelta(days=6)).isoformat()})
     assert r.status_code == 400 and "须晚于报名开始" in r.json()["detail"]
@@ -259,7 +259,7 @@ def test_截止已过的活动提交审批和审批通过都拦(client, admin, d
     act.reg_end = now() - timedelta(minutes=5)
     db.commit()
     r = client.get(f"/api/staff/activities/{two_shifts}/submit-check", headers=admin)
-    assert r.status_code == 400 and "已经过去" in r.json()["detail"]
+    assert r.status_code == 400 and "已过" in r.json()["detail"]
 
     # 提交时还没过，审批时过了：通过即发布的活动不能就这样发出去
     act.reg_end = now() + timedelta(days=5)
@@ -276,7 +276,7 @@ def test_截止已过的活动提交审批和审批通过都拦(client, admin, d
     db.commit()
     r = client.post(f"/api/staff/activities/{two_shifts}/decide", headers=admin,
                     json={"approve": True})
-    assert r.status_code == 400 and "已经过去" in r.json()["detail"]
+    assert r.status_code == 400 and "已过" in r.json()["detail"]
     db.expire_all()
     assert db.get(Activity, two_shifts).status == "pending"
 
