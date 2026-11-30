@@ -1406,7 +1406,7 @@
           </el-form-item>
           <el-form-item label="锁定名单">
             <span class="dim" style="margin-right:8px">开场前</span>
-            <el-input-number v-model="groupForm.lock_hours" :min="0" :max="72" />
+            <el-input-number v-model="groupForm.lock_hours" :min="0" :max="rules.lock_hours_max" />
             <span class="dim" style="margin-left:8px">小时自动锁定</span>
             <div class="dim" style="margin-top:4px">
               锁定名单后不再接受新报名，停止候补自动转正，此后退出的志愿者会被记录；
@@ -1460,7 +1460,7 @@
           </el-form-item>
           <el-form-item label="锁定名单">
             <span class="dim" style="margin-right:8px">开场前</span>
-            <el-input-number v-model="stationForm.lock_hours" :min="0" :max="72" />
+            <el-input-number v-model="stationForm.lock_hours" :min="0" :max="rules.lock_hours_max" />
             <span class="dim" style="margin-left:8px">小时自动锁定</span>
             <div class="dim" style="margin-top:4px">
               锁定名单后不再接受新报名，停止候补自动转正，此后退出的志愿者会被记录；
@@ -1812,6 +1812,7 @@ import { ElMessage, ElMessageBox, ElTag } from 'element-plus'
 import { api, download as dl, downloadExport, fmtDT, pageUrl, qrBase,
          uploadFile, withConflictConfirm } from '../api'
 import AiStructureAssist from '../components/AiStructureAssist.vue'
+import { loadRules, rules } from '../composables/platformRules'
 import AssignPanel from '../components/AssignPanel.vue'
 import CheckinPanel from '../components/CheckinPanel.vue'
 import RefreshBar from '../components/RefreshBar.vue'
@@ -2397,7 +2398,7 @@ function badPeriods(list) {
 
 const emptyGroup = () => ({
   name: '', periods: [emptyPeriod()], capacity: 10, note: '',
-  waitlist_quota: 3, lock_hours: 12, flexible_time: false,
+  waitlist_quota: 3, lock_hours: rules.lock_hours_default, flexible_time: false,
   hours_mode: 'checkin', campusReq: [], stageReq: [],
 })
 
@@ -2411,7 +2412,7 @@ function openShift(g) {
     periods: (g.periods || [emptyPeriod()]).map(periodCopy),
     capacity: g.capacity, note: g.note,
     waitlist_quota: g.waitlist_quota ?? 3,
-    lock_hours: g.lock_hours ?? 12,
+    lock_hours: g.lock_hours ?? rules.lock_hours_default,
     flexible_time: !!g.flexible_time,
     hours_mode: g.hours_mode || 'checkin',
     campusReq: g.requirement_tags?.校区 || [],
@@ -2435,7 +2436,7 @@ async function saveShift() {
     const body = {
       // 这个对话框只管统一分配；分工清楚的直接建岗位（岗位自带时段）
       name: f.name, capacity: f.capacity, mode: 'assign', note: f.note,
-      waitlist_quota: f.waitlist_quota ?? 3, lock_hours: f.lock_hours ?? 12,
+      waitlist_quota: f.waitlist_quota ?? 3, lock_hours: f.lock_hours ?? rules.lock_hours_default,
       flexible_time: !!f.flexible_time,
       // 时间灵活一人签好几轮到，固定计时会把每轮都算成一整场
       hours_mode: flexibleFixed.value ? 'checkin' : (f.hours_mode || 'checkin'),
@@ -2716,7 +2717,7 @@ const emptyStation = () => ({
   group_name: '',
   genderReq: '', collegeReq: [], campusReq: [], stageReq: [],
   service_task: '', position_requirement: '', training_note: '',
-  periods: [emptyPeriod()], lock_hours: 12, hours_mode: 'checkin',
+  periods: [emptyPeriod()], lock_hours: rules.lock_hours_default, hours_mode: 'checkin',
   flexible_time: false, note: '',
 })
 
@@ -2737,7 +2738,7 @@ function stationOf(st) {
     service_task: st.service_task, position_requirement: st.position_requirement || '',
     training_note: st.training_note,
     periods: (g.periods?.length ? g.periods : [emptyPeriod()]).map(periodCopy),
-    lock_hours: g.lock_hours ?? 12, hours_mode: g.hours_mode || 'checkin',
+    lock_hours: g.lock_hours ?? rules.lock_hours_default, hours_mode: g.hours_mode || 'checkin',
     flexible_time: !!g.flexible_time, note: g.note || '',
   }
 }
@@ -2813,7 +2814,7 @@ async function saveStation() {
     }
     if (post) {
       Object.assign(body, {
-        periods: f.periods, lock_hours: f.lock_hours ?? 12,
+        periods: f.periods, lock_hours: f.lock_hours ?? rules.lock_hours_default,
         // 时间灵活的岗位一人签好几轮到，固定计时会把每轮都算成一整场
         hours_mode: postFlexibleFixed.value ? 'checkin' : f.hours_mode,
         flexible_time: !!f.flexible_time, note: f.note || '',
@@ -2888,6 +2889,7 @@ async function delStation(st) {
 // —— 基本信息 ——
 onMounted(async () => {
   activityId = route.params.id
+  loadRules()
   // 学院选项与招募范围同源：从已有用户档案汇总，不用 constants 里的演示清单
   const [c, cl] = await Promise.all([api.get('/api/auth/constants'),
                                      api.get('/api/staff/colleges')])

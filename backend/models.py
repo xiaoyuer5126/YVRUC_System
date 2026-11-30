@@ -29,7 +29,7 @@ from sqlalchemy.orm import (Mapped, Session as OrmSession,
                             mapped_column, object_session, relationship)
 from sqlalchemy.orm.attributes import flag_modified
 
-from . import config
+from . import config, rules
 from .crypto import EncryptedString
 from .database import Base
 
@@ -417,7 +417,7 @@ class Activity(Base):
     # 置顶（急招）：会长团/管理员点的，有值即置顶，广场上排最前并挂「急招」。
     # 只有报名中的活动能置顶；状态一离开「报名中」就清掉（见下面的
     # _drop_pin_off_published），恢复报名后要急招得再点一次。同时最多
-    # config.URGENT_LIMIT 个，见 staff_activities.pin。
+    # rules.URGENT_LIMIT 个，见 staff_activities.pin。
     pinned_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -912,7 +912,7 @@ class Shift(Base):
     # 开场前 lock_hours 小时自动锁定，0 = 不自动锁定，只靠手动。
     # 锁定后不收新报名、新候补，候补不自动顶上（管理者手动转正），
     # 已报的人退出记一次「锁定后退出」。
-    lock_hours: Mapped[int] = mapped_column(Integer, default=config.LOCK_HOURS_DEFAULT)
+    lock_hours: Mapped[int] = mapped_column(Integer, default=lambda: rules.LOCK_HOURS_DEFAULT)
     # 手动锁定，或改 N 时落实下来的锁定
     list_locked: Mapped[bool] = mapped_column(Boolean, default=False)
     # 自动锁定已经生效过：管理者过了锁定点再手动解锁，不会被自动锁回去
@@ -1384,7 +1384,7 @@ class CheckinTask(Base):
         必须是个确定的时刻：过了它还没签退的人按这一段的结束时间兜底（见
         routers/staff_ops.effective_checkout），「不限」就永远判不出来。
         """
-        pad = timedelta(minutes=config.CHECKIN_WINDOW_PAD_MINUTES)
+        pad = timedelta(minutes=rules.CHECKIN_WINDOW_PAD_MINUTES)
         return (self.valid_from or period.start_time - pad,
                 self.valid_to or period.end_time + pad)
 
@@ -1404,7 +1404,7 @@ class CheckinGeo(Base):
                                          unique=True, index=True)
     lat: Mapped[float] = mapped_column(Float)
     lng: Mapped[float] = mapped_column(Float)
-    radius_m: Mapped[int] = mapped_column(Integer, default=config.GEO_RADIUS_DEFAULT_M)
+    radius_m: Mapped[int] = mapped_column(Integer, default=lambda: rules.GEO_RADIUS_DEFAULT_M)
     # 量锚点的那一刻手机报的误差，只用于展示（让管理员知道这个点准不准）
     accuracy_m: Mapped[float] = mapped_column(Float, default=0)
     set_by: Mapped[str] = mapped_column(String(32), default="")
@@ -2067,6 +2067,16 @@ class Announcement(Base):
     title: Mapped[str] = mapped_column(String(60), default="")
     body: Mapped[str] = mapped_column(Text, default="")
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class PlatformSetting(Base):
+    """平台设置里改过的一项（见 rules.py）。没有行的项按 config.py 的默认值。"""
+    __tablename__ = "platform_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[int] = mapped_column(Integer)
     updated_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 

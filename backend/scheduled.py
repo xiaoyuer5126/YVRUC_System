@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session as OrmSession
 
-from . import config
+from . import config, rules
 from .audit import log as audit_log
 from .enroll_logic import close_waitlists_at_start, expire_stale_promotions
 from .integrations import msgcenter
@@ -26,9 +26,6 @@ from .notify import (notify_checkin, notify_edit_changes, notify_finished,
 from .perm import activity_manager_ids
 
 logger = logging.getLogger(__name__)
-
-REMINDER_LEAD = timedelta(minutes=config.CHECKIN_REMINDER_MINUTES)
-REG_REMINDER_LEAD = timedelta(minutes=config.REG_REMINDER_MINUTES)
 
 
 def run_once(db: OrmSession) -> dict[str, int]:
@@ -767,7 +764,7 @@ def release_stale_edit_locks(db: OrmSession) -> int:
     """
     from .routers.materials import drop_orphan_materials
 
-    deadline = now() - timedelta(hours=config.EDIT_LOCK_HOURS)
+    deadline = now() - timedelta(hours=rules.EDIT_LOCK_HOURS)
     # 行锁同「保存并发布」（staff_activities.finish_editing）：管理者恰好这时
     # 点了发布就让给他，跳过这一行，志愿者不会收到两份汇总
     rows = (db.query(Activity)
@@ -788,7 +785,7 @@ def release_stale_edit_locks(db: OrmSession) -> int:
             published.append(act.id)
         audit_log(db, actor=None, action="update", target_type="activity",
                   target_id=act.id, target_label=act.title, activity_id=act.id,
-                  summary=f"编辑态超过 {config.EDIT_LOCK_HOURS} 小时未保存，"
+                  summary=f"编辑态超过 {rules.EDIT_LOCK_HOURS} 小时未保存，"
                           f"系统自动解冻并恢复报名")
         if who is not None:
             # 落点进活动管理页的「岗位设置」页签：「调整岗位」按钮就在那儿，
@@ -796,7 +793,7 @@ def release_stale_edit_locks(db: OrmSession) -> int:
             msgcenter.send_user(db, who, "custom",
                             title=f"报名已自动恢复｜{act.title}",
                             content=f"您对「{act.title}」的编辑态超过 "
-                                    f"{config.EDIT_LOCK_HOURS} 小时未保存，"
+                                    f"{rules.EDIT_LOCK_HOURS} 小时未保存，"
                                     f"系统已自动解冻并恢复报名。\n"
                                     f"如仍需调整，请重新点击「调整岗位」。",
                             data={"activity_id": act.id, "route": "manage",
@@ -832,7 +829,8 @@ def send_checkin_reminders(db: OrmSession) -> int:
             .join(Activity, Shift.activity_id == Activity.id)
             .filter(ShiftPeriod.reminder_sent_at.is_(None),
                     ShiftPeriod.start_time > t,
-                    ShiftPeriod.start_time <= t + REMINDER_LEAD,
+                    ShiftPeriod.start_time <= t + timedelta(
+                        minutes=rules.CHECKIN_REMINDER_MINUTES),
                     Activity.status.in_(("published", "closed"))).all())
     sent = 0
     for period, g in rows:
@@ -914,7 +912,8 @@ def send_reg_open_reminders(db: OrmSession) -> int:
             .filter(Activity.status == "published",
                     Activity.reg_start.isnot(None),
                     Activity.reg_start > t,
-                    Activity.reg_start <= t + REG_REMINDER_LEAD,
+                    Activity.reg_start <= t + timedelta(
+                        minutes=rules.REG_REMINDER_MINUTES),
                     (ActivitySubscription.reminded_for.is_(None))
                     | (ActivitySubscription.reminded_for != Activity.reg_start))
             .all())

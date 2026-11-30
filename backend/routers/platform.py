@@ -1,27 +1,32 @@
-"""平台级的三样东西：操作日志的查看与导出、通知记录的查看与导出、平台弹窗公告。
+"""平台级的几样东西：操作日志的查看与导出、通知记录的查看与导出、平台弹窗公告、
+平台设置。
 
   · 操作日志 → 仅管理员（会长团不行）。记录本身在文件里，见 oplog.py。
   · 通知记录 → 仅管理员。从 notifications 表读，每条通知是谁发的、发给了谁。
   · 平台公告 → 管理员编辑；所有登录用户读当前生效的那一条。公告的修改
     不另写审计日志：改公告的请求本身进操作日志。
+  · 平台设置 → 仅管理员。业务规则的可调参数（见 rules.py），改了哪几项、
+    从多少改成多少写进操作日志的说明，并留一条审计。
 """
 from __future__ import annotations
 
 from datetime import datetime, timedelta
 from io import BytesIO
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from openpyxl import Workbook
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session as OrmSession, aliased
 
-from .. import config, downloads, oplog
+from .. import config, downloads, oplog, rules
+from ..audit import log as audit_log
 from ..database import db_session
 from ..deps import current_user, require_admin, require_admin_download
 from ..exporter import disarm_formulas
 from ..integrations import msgcenter
-from ..models import (Activity, Announcement, Notification, User, iso,
+from ..models import (Activity, Announcement, Notification, PlatformSetting,
+                      User, iso,
                       like_pattern, now, parse_local_dt)
 
 router = APIRouter(tags=["platform"])
@@ -371,3 +376,82 @@ def put_announcement(body: AnnouncementBody,
     row.updated_by, row.updated_at = user.id, now()
     db.commit()
     return _admin_out(db, row)
+
+
+# ======================= 平台设置 =======================
+
+class SettingsBody(BaseModel):
+    # 只传要改的项；改回默认值就传默认值
+    values: dict[str, StrictInt]
+
+
+def _settings_out(db: OrmSession) -> dict:
+    rows = {r.key: r for r in db.query(PlatformSetting)}
+    editors = {u.id: u.name for u in db.query(User).filter(
+        User.id.in_({r.updated_by for r in rows.values() if r.updated_by}))}
+    items = []
+    for rule in rules.RULES:
+        row = rows.get(rule.key)
+        items.append({
+            "key": rule.key, "group": rule.group, "label": rule.label,
+            "unit": rule.unit, "min": rule.lo, "max": rule.hi, "help": rule.help,
+            "value": row.value if row else rule.default(),
+            "default": rule.default(),
+            "updated_at": iso(row.updated_at) if row else None,
+            "updated_by_name": editors.get(row.updated_by, "") if row else "",
+        })
+    return {"groups": rules.GROUPS, "items": items}
+
+
+@router.get("/api/staff/settings")
+def get_settings(db: OrmSession = Depends(db_session),
+                 user: User = Depends(require_admin)):
+    return _settings_out(db)
+
+
+@router.put("/api/staff/settings")
+def put_settings(body: SettingsBody, request: Request,
+                 db: OrmSession = Depends(db_session),
+                 user: User = Depends(require_admin)):
+    """保存平台设置。"""
+    for key, value in body.values.items():
+        rule = rules.BY_KEY.get(key)
+        if rule is None:
+            raise HTTPException(400, f"没有这一项设置：{key}")
+        if not rule.lo <= value <= rule.hi:
+            raise HTTPException(
+                400, f"「{rule.label}」要在 {rule.lo}～{rule.hi} {rule.unit}之间")
+    rows = {r.key: r for r in db.query(PlatformSetting).with_for_update()}
+    current = {r.key: (rows[r.key].value if r.key in rows else r.default())
+               for r in rules.RULES}
+    merged = {**current, **body.values}
+    reason = rules.check(merged)
+    if reason:
+        raise HTTPException(400, reason)
+
+    changes = []
+    t = now()
+    for key, value in body.values.items():
+        rule = rules.BY_KEY[key]
+        if value == current[key]:
+            continue
+        changes.append(f"{rule.label} {current[key]}→{value}")
+        row = rows.get(key)
+        # 改回默认值就删掉这一行：以后 config.py 的默认值调整了，这一项跟着变
+        if value == rule.default():
+            if row is not None:
+                db.delete(row)
+            continue
+        if row is None:
+            row = PlatformSetting(key=key)
+            db.add(row)
+        row.value, row.updated_by, row.updated_at = value, user.id, t
+    if changes:
+        summary = "；".join(changes)
+        audit_log(db, actor=user, action="update", target_type="platform_settings",
+                  target_label="平台设置", summary=f"修改平台设置：{summary}")
+        oplog.mark_note(request, summary)
+    db.commit()
+    if changes:
+        rules.changed()
+    return _settings_out(db)

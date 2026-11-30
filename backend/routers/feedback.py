@@ -19,7 +19,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from sqlalchemy.orm import Session as OrmSession
 
-from .. import config, downloads, locks, uploads
+from .. import config, downloads, locks, rules, uploads
 from ..audit import log as audit_log
 from ..database import db_session
 from .. import liaison
@@ -148,8 +148,8 @@ async def submit_feedback(content: str = Form(""),
     # 放在读截图之前——被限流拦下的请求不该先把图读一遍。两类共用一个额度
     rate_key = f"feedback:{user.id}"
     locks.note_rate(rate_key, RATE_WINDOW_SECONDS)
-    if locks.rate_count(rate_key) > config.FEEDBACK_PER_HOUR:
-        raise HTTPException(429, f"每小时最多提交 {config.FEEDBACK_PER_HOUR} 条反馈，"
+    if locks.rate_count(rate_key) > rules.FEEDBACK_PER_HOUR:
+        raise HTTPException(429, f"每小时最多提交 {rules.FEEDBACK_PER_HOUR} 条反馈，"
                                  f"请稍后再试")
 
     images = await uploads.read_files(files, label="截图", exts=IMAGE_TYPES,

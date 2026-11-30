@@ -401,7 +401,7 @@
             <GeoPicker v-model="geoForm" :radius="geoForm.radius_m" style="width:100%" />
           </el-form-item>
           <el-form-item label="签到范围">
-            <el-input-number v-model="geoForm.radius_m" :min="30" :max="3000"
+            <el-input-number v-model="geoForm.radius_m" :min="rules.geo_radius[1]" :max="rules.geo_radius[2]"
                              :step="50" />
             <span class="dim" style="margin-left:8px">米</span>
             <div class="dim">
@@ -424,7 +424,7 @@
                :before-close="guardReminder" @opened="guardReminder.snap">
       <p class="dim">
         只发给上面这一段里<b>未签到</b>的正式志愿者，可以只催某几个岗位。
-        这一段开始前 30 分钟系统已自动发送过一次。
+        这一段开始前 {{ rules.checkin_reminder_minutes }} 分钟系统已自动发送过一次。
       </p>
       <el-form label-width="72px">
         <el-form-item label="范围">
@@ -469,6 +469,7 @@ import { useCloseGuard } from '../composables/closeGuard'
 import DataCards from './DataCards.vue'
 import DateTimeField from './DateTimeField.vue'
 import GeoPicker from './GeoPicker.vue'
+import { loadRules, rules } from '../composables/platformRules'
 import RefreshBar from './RefreshBar.vue'
 
 
@@ -740,6 +741,7 @@ async function quick(action) {
 }
 
 onMounted(async () => {
+  loadRules()
   await loadTasks()
   boardShiftId.value = shiftOptions.value[0]?.id || ''
   boardPeriodId.value = pickDefaultPeriod(boardShift.value)
@@ -892,7 +894,7 @@ const geoTask = ref(null)
 const geoBusy = ref(false)
 // source：这个坐标是怎么来的（gps / search / map / campus，见 GeoPicker）。
 // 后端按它写审计，别让几种来源在记录里分不出来
-const geoForm = ref({ lat: 0, lng: 0, accuracy: 0, radius_m: 200, source: '' })
+const geoForm = ref({ lat: 0, lng: 0, accuracy: 0, radius_m: rules.geo_radius[0], source: '' })
 
 function openGeo(row) {
   geoTask.value = row
@@ -902,7 +904,7 @@ function openGeo(row) {
     lat: row.geo?.lat || 0,
     lng: row.geo?.lng || 0,
     accuracy: row.geo?.accuracy_m || 0,
-    radius_m: row.geo?.radius_m || 200,
+    radius_m: row.geo?.radius_m || rules.geo_radius[0],
     source: '',
   }
   geoDlg.value = true

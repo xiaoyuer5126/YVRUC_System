@@ -30,7 +30,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session as OrmSession
 
-from . import config
+from . import config, rules
 
 logger = logging.getLogger(__name__)
 
@@ -682,7 +682,7 @@ def user_lock(db: OrmSession, user_id: str, wait: float | None = None) -> None:
 
 # —— 急招名额锁 ——
 #
-# 急招有全站上限（config.URGENT_LIMIT）。「数现有急招 → 没满就置顶」是读-改-写，
+# 急招有全站上限（rules.URGENT_LIMIT）。「数现有急招 → 没满就置顶」是读-改-写，
 # 两位会长团成员同时给两个活动点置顶，会双双数到 4 个、双双写入，变成 6 个。
 # 名额是全站一份，所以锁也只有一把（命名空间 3），随事务放。
 # 置顶是低频的手动操作，不另占进程名额。

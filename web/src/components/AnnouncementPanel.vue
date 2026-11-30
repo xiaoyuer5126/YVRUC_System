@@ -1,6 +1,6 @@
+<!-- 「平台设置」页的「平台公告」页签 -->
 <template>
-  <div class="page page-wide">
-    <h2>平台公告</h2>
+  <div>
     <p class="dim page-note">
       启用后，在用户登录平台时弹出。修改公告不会立即提醒用户，只有下次登录时弹出。
     </p>

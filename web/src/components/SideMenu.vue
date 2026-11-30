@@ -16,8 +16,8 @@
       <el-menu-item v-if="canSee.roles()" index="/roles">
         <el-icon><Key /></el-icon>角色管理
       </el-menu-item>
-      <el-menu-item v-if="canSee.announcement()" index="/announcement">
-        <el-icon><Promotion /></el-icon>平台公告
+      <el-menu-item v-if="canSee.settings()" index="/settings">
+        <el-icon><Setting /></el-icon>平台设置
       </el-menu-item>
       <el-menu-item v-if="canSee.oplogs()" index="/oplogs">
         <el-icon><List /></el-icon>操作日志
@@ -43,7 +43,7 @@
 <script setup>
 import {
   Bell, Calendar, ChatDotRound, Clock, Compass, Document, Key, List, Odometer,
-  Promotion, Stamp, Tickets, UserFilled,
+  Setting, Stamp, Tickets, UserFilled,
 } from '@element-plus/icons-vue'
 import { auth, canSee, ROLE_LABELS } from '../store'
 import { t } from '../i18n'

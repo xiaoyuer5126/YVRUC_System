@@ -26,7 +26,7 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session as OrmSession
 
-from . import config
+from . import config, rules
 from .models import (Activity, CheckinRecord, Enrollment, HoursRecord, Shift,
                      User, ViolationRecord, iso, now, parse_local_dt)
 
@@ -62,7 +62,7 @@ def _events_many(db: OrmSession, user_ids: list[str]) -> dict[str, list[_Event]]
               .filter(ViolationRecord.user_id.in_(ids)).all()):
         violated.add((v.user_id, v.activity_id))
         out[v.user_id].append(_Event(
-            v.created_at, -config.VIOLATION_WEIGHTS.get(v.kind, 0),
+            v.created_at, -rules.VIOLATION_WEIGHTS.get(v.kind, 0),
             v.kind_label(), v.activity_title, v.id))
 
     # 管理者补签也会落一条 CheckinRecord（method=manual），一并算到岗
@@ -88,12 +88,12 @@ def _events_many(db: OrmSession, user_ids: list[str]) -> dict[str, list[_Event]]
             last_end[key] = max(end, last_end.get(key, end))
 
     for (uid, aid), at in late.items():
-        out[uid].append(_Event(at, -config.LOCKED_QUIT_WEIGHT, "锁定后退出",
+        out[uid].append(_Event(at, -rules.LOCKED_QUIT_WEIGHT, "锁定后退出",
                                titles[(uid, aid)], aid))
     t = now()
     for key, end in last_end.items():
         if end < t and key in checked and key not in violated and key not in late:
-            out[key[0]].append(_Event(end, config.SCORE_PER_ACTIVITY, "顺利参与",
+            out[key[0]].append(_Event(end, rules.SCORE_PER_ACTIVITY, "顺利参与",
                                       titles[key], key[1]))
     # 补记录活动：签到这一条对它不适用，名单里有他就算参与过（导入即参与）
     # 一个人一场补记录活动只加一次：同一份名单里可能有多条时长记录，
@@ -111,7 +111,7 @@ def _events_many(db: OrmSession, user_ids: list[str]) -> dict[str, list[_Event]]
         ends = [parse_local_dt(p["end_time"]) for p in held or []]
         end = max(ends) if ends else None
         if end is not None and end < t and (user_id, aid) not in violated:
-            out[user_id].append(_Event(end, config.SCORE_PER_ACTIVITY, "顺利参与",
+            out[user_id].append(_Event(end, rules.SCORE_PER_ACTIVITY, "顺利参与",
                                        title, aid))
     for evs in out.values():
         evs.sort(key=_Event.sort_key)
@@ -120,17 +120,17 @@ def _events_many(db: OrmSession, user_ids: list[str]) -> dict[str, list[_Event]]
 
 def _replay(events: list[_Event]) -> list[int]:
     """从满分起逐条加减，每一步都夹在 [SCORE_MIN, SCORE_BASE]；返回每步之后的分。"""
-    score, after = config.SCORE_BASE, []
+    score, after = rules.SCORE_BASE, []
     for ev in events:
-        score = max(config.SCORE_MIN, min(config.SCORE_BASE, score + ev.delta))
+        score = max(config.SCORE_MIN, min(rules.SCORE_BASE, score + ev.delta))
         after.append(score)
     return after
 
 
 def _brief_of_events(events: list[_Event]) -> dict:
     after = _replay(events)
-    score = after[-1] if after else config.SCORE_BASE
-    return {"score": score, "score_alert": score < config.SCORE_ALERT_BELOW}
+    score = after[-1] if after else rules.SCORE_BASE
+    return {"score": score, "score_alert": score < rules.SCORE_ALERT_BELOW}
 
 
 def score_of(db: OrmSession, user_id: str) -> int:
@@ -159,6 +159,6 @@ def detail(db: OrmSession, user: User) -> dict:
               "activity_title": ev.activity_title,
               "delta": ev.delta, "score": s}
              for ev, s in zip(events, _replay(events))]
-    return {**_brief_of_events(events), "base": config.SCORE_BASE,
-            "alert_below": config.SCORE_ALERT_BELOW,
-            "per_activity": config.SCORE_PER_ACTIVITY, "items": items}
+    return {**_brief_of_events(events), "base": rules.SCORE_BASE,
+            "alert_below": rules.SCORE_ALERT_BELOW,
+            "per_activity": rules.SCORE_PER_ACTIVITY, "items": items}

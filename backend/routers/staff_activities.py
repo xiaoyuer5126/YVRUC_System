@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session as OrmSession
 from .. import enroll_logic as logic
 from .. import watch
 from .. import (assign, config, copying, downloads, editing, filestore,
-                hours as hours_flow, scoring, uploads)
+                hours as hours_flow, rules, scoring, uploads)
 from ..stage import ensure_hours_editable, ensure_not_finished
 from ..audit import diff_changes, log as audit_log, value_text
 from ..database import db_session
@@ -703,7 +703,7 @@ def start_editing(activity_id: str, db: OrmSession = Depends(db_session),
               summary="进入编辑态，暂停报名")
     db.commit()
     return {"ok": True, "editing": True,
-            "auto_release_hours": config.EDIT_LOCK_HOURS}
+            "auto_release_hours": rules.EDIT_LOCK_HOURS}
 
 
 @router.post("/activities/{activity_id}/publish-changes")
@@ -1062,7 +1062,7 @@ def pin(activity_id: str, body: PinBody,
     调度，不是某个活动自己说了算。只对报名中的活动有意义，截止时自动取消
     （见 models._drop_pin_off_published）。
 
-    同时最多 config.URGENT_LIMIT 个；已经置顶的再点一次不算新占名额，
+    同时最多 rules.URGENT_LIMIT 个；已经置顶的再点一次不算新占名额，
     置顶时间也不动（广场上急招之间按置顶先后排）。
     """
     act = _act(db, activity_id)
@@ -1079,9 +1079,9 @@ def pin(activity_id: str, body: PinBody,
                                     .filter(Activity.status == "published",
                                             Activity.pinned_at.isnot(None))
                                     .order_by(Activity.pinned_at))]
-            if len(taken) >= config.URGENT_LIMIT:
+            if len(taken) >= rules.URGENT_LIMIT:
                 raise HTTPException(
-                    409, f"急招最多同时 {config.URGENT_LIMIT} 个，请先取消其中一个："
+                    409, f"急招最多同时 {rules.URGENT_LIMIT} 个，请先取消其中一个："
                          + "、".join(f"「{t}」" for t in taken))
             act.pinned_at = now()
     else:
@@ -1208,19 +1208,21 @@ class ShiftBody(BaseModel):
     # 场次级硬性条件：{"校区": [...], "学段": [...]}，空 = 不限
     requirement_tags: dict = {}
     # 开场前多少小时自动锁定名单，0 = 不自动锁定
-    lock_hours: int = Field(default=config.LOCK_HOURS_DEFAULT, ge=0,
-                            le=config.LOCK_HOURS_MAX)
+    # 不传按平台设置里的默认值（见 _clean_lock_hours）
+    lock_hours: int | None = None
     # 时间灵活/待定的场次：每张签到码各签一次到、一次退，可以签好几轮
     flexible_time: bool = False
 
 
 def _clean_lock_hours(v) -> int:
+    if v is None:
+        return rules.LOCK_HOURS_DEFAULT
     try:
         n = int(v)
     except (TypeError, ValueError):
         raise HTTPException(400, "自动锁定时间必须是整数小时") from None
-    if not 0 <= n <= config.LOCK_HOURS_MAX:
-        raise HTTPException(400, f"自动锁定时间要在 0～{config.LOCK_HOURS_MAX} 小时之间"
+    if not 0 <= n <= rules.LOCK_HOURS_MAX:
+        raise HTTPException(400, f"自动锁定时间要在 0～{rules.LOCK_HOURS_MAX} 小时之间"
                                  f"（0 = 不自动锁定）")
     return n
 
@@ -1448,7 +1450,8 @@ def create_shift(activity_id: str, body: ShiftBody, bg: BackgroundTasks,
     periods = _clean_periods(body.periods)
     g = Shift(id=uid("g"), activity_id=act.id, name=body.name.strip(),
                       note=body.note.strip(), sort=len(act.shifts),
-                      location=body.location.strip(), lock_hours=body.lock_hours,
+                      location=body.location.strip(),
+                      lock_hours=_clean_lock_hours(body.lock_hours),
                       flexible_time=bool(body.flexible_time) and body.kind == "service")
     if body.mode not in SHIFT_MODES:
         raise HTTPException(400, "场次模式必须是 pick 或 assign")
@@ -2414,8 +2417,8 @@ class PostBody(PositionFields):
     """一个岗位：岗位自己的字段，加上它那一场的时段与计时方式。"""
     periods: list[PeriodBody] = []
     # 开场前多少小时自动锁定名单，0 = 不自动锁定
-    lock_hours: int = Field(default=config.LOCK_HOURS_DEFAULT, ge=0,
-                            le=config.LOCK_HOURS_MAX)
+    # 不传按平台设置里的默认值（见 _clean_lock_hours）
+    lock_hours: int | None = None
     hours_mode: str = "checkin"
     # 时间灵活/待定的岗位：每张签到码各签一次到、一次退，可以签好几轮
     flexible_time: bool = False
@@ -3206,8 +3209,8 @@ def promote_manually(enrollment_id: str, db: OrmSession = Depends(db_session),
         db.commit()
     return {"ok": True, "status": enr.status,
             "confirm_deadline": iso(enr.confirm_deadline),
-            "confirm_hours": config.PROMOTE_CONFIRM_HOURS,
-            "confirm_quiet": [config.PROMOTE_QUIET_START, config.PROMOTE_QUIET_END]}
+            "confirm_hours": rules.PROMOTE_CONFIRM_HOURS,
+            "confirm_quiet": [rules.PROMOTE_QUIET_START, rules.PROMOTE_QUIET_END]}
 
 
 class LeaderBody(BaseModel):

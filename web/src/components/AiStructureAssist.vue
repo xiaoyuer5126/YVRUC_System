@@ -21,7 +21,7 @@
         <PeriodEditor v-model="p.periods" />
         <div class="ai-head">
           <span class="dim">开场前</span>
-          <el-input-number v-model="p.lock_hours" :min="0" :max="72" style="width:120px" />
+          <el-input-number v-model="p.lock_hours" :min="0" :max="rules.lock_hours_max" style="width:120px" />
           <span class="dim">小时锁定名单（0 = 不自动锁定）</span>
         </div>
         <el-input v-model="p.service_task" type="textarea" :autosize="{ minRows: 1, maxRows: 4 }"
@@ -63,8 +63,11 @@ import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api'
 import { aiForm } from '../ai'
+import { loadRules, rules } from '../composables/platformRules'
 import AiAssist from './AiAssist.vue'
 import PeriodEditor from './PeriodEditor.vue'
+
+loadRules()
 
 const props = defineProps({ activityId: { type: String, required: true } })
 const emit = defineEmits(['created'])
