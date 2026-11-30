@@ -141,7 +141,7 @@
          审批人要在同一页看完整安排，学生也要先知道自己在报什么 -->
     <ApplicationPanel v-if="screenedApplying && !isTeacher" :act="act" @changed="load"
                       style="margin-bottom:12px" />
-    <div v-if="screenedApplying && !isTeacher" class="section-title">{{ t('岗位安排') }}<span class="dim">{{ t('仅供了解；录取后由负责人安排到具体岗位') }}</span>
+    <div v-if="screenedApplying && !isTeacher" class="section-title">{{ t('岗位安排') }}<span class="dim">{{ t('以下岗位供报名参考，提交申请后负责人安排录取。') }}</span>
       <RefreshBar :load="load" :at="loadedAt" size="small" style="margin-left:auto" /></div>
 
     <!-- 我报的岗位：组长、培训内容、材料这些报上之后才看得到的，在这里摊开。

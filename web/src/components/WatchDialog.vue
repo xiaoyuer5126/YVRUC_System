@@ -27,21 +27,21 @@
         </template>
       </div>
       <div class="foot-line dim">
-        {{ t('已选 {0} 格', [slots.length]) }}<template v-if="slots.length"> ·
+        {{ t('已选 {0} 个时段', [slots.length]) }}<template v-if="slots.length"> ·
           <el-link type="primary" underline="never" @click="slots = []">{{ t('清空') }}</el-link>
         </template>
       </div>
 
       <div class="sec">{{ t('关注的组织单位') }}</div>
       <el-select v-model="organizers" multiple filterable clearable
-                 :placeholder="t('从已有活动的组织单位里选，可多选')" style="width:100%">
+                 :placeholder="t('从已有活动的组织单位中选择，可多选')" style="width:100%">
         <el-option v-for="o in options" :key="o" :value="o" :label="o" />
       </el-select>
 
       <div class="sec">{{ t('活动名关键词') }}</div>
       <el-input-tag v-model="keywords" :max="maxKeywords" clearable
                     :placeholder="t('输入后按回车添加，最多 {0} 个', [maxKeywords])" />
-      <div class="foot-line dim">{{ t('活动名包含任一关键词就提醒，不分大小写。每个最多 {0} 个字', [maxKeywordLen]) }}</div>
+      <div class="foot-line dim">{{ t('活动名称包含任一关键词即提醒，不区分大小写。每个关键词最多 {0} 个字', [maxKeywordLen]) }}</div>
 
       <el-alert v-if="!slots.length && !organizers.length && !keywords.length" type="info"
                 :closable="false" show-icon :title="t('都不选即为关闭提醒')" />

@@ -521,7 +521,7 @@ def decide(activity_id: str, body: DecideBody, bg: BackgroundTasks,
         title, body_text = (
             f"审批未通过｜{act.title}",
             f"「{act.title}」未通过校青协审批。\n意见：{comment}\n"
-            f"修改后可以重新提交。"
+            f"修改后可重新提交。"
             + ("\n原立项书已作废，重新提交时请上传新的立项书。"
                if dropped is not None else ""))
     audit_log(db, actor=user, action="approve" if body.approve else "reject",
@@ -650,7 +650,7 @@ def transfer(activity_id: str, body: TransferBody,
                 f"（{to_text}）。"
                 + ("\n现在按内部活动审批，已上传的立项书已删除。" if dropped else "")
                 + (f"\n{to_text}归口的活动须上传立项书：请到活动管理的「审核」页签上传，"
-                   f"传好后{to_text}才能审批。" if need_proposal else ""), act,
+                   f"材料上传完成后，{to_text}方可审批。" if need_proposal else ""), act,
                 route="manage", tab="review")
     db.commit()
     return {"ok": True,

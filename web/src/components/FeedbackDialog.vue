@@ -37,7 +37,7 @@
         <el-input v-model="content" type="textarea" :rows="6"
                   :maxlength="MAX_CHARS" show-word-limit
                   :placeholder="kind === 'platform'
-                    ? t('请描述遇到的问题：在哪个页面、做了什么、看到了什么。可附截图。')
+                    ? t('请描述遇到的问题：在哪个页面、做了什么、看到了什么，可附截图。')
                     : t('请填写您的意见或问题')" />
         <div class="shots-cap dim">{{ t('截图（可选，最多 {0} 张，单张不超过 {1} MB）', [MAX_IMAGES, MAX_MB]) }}</div>
         <el-upload v-model:file-list="files" list-type="picture-card"
@@ -184,7 +184,7 @@ function onPick(file) {
   const okType = ['image/png', 'image/jpeg', 'image/webp'].includes(file.raw?.type)
   const okSize = file.size <= MAX_MB * 1024 * 1024
   if (!okType || !okSize) {
-    ElMessage.warning(okType ? t('单张截图不能超过 {0} MB', [MAX_MB]) : t('截图只支持 png/jpg/webp 格式'))
+    ElMessage.warning(okType ? t('单张截图不得超过 {0} MB', [MAX_MB]) : t('截图仅支持 PNG、JPG、WebP 格式'))
     files.value = files.value.filter(f => f.uid !== file.uid)
   }
 }

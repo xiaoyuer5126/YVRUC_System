@@ -8,7 +8,7 @@
              :show-close="!forced"
              :before-close="guardProfile" @opened="guardProfile.snap">
     <el-alert v-if="forced" type="warning" :closable="false"
-              :title="t('以下信息学校不提供，请先补全后才能报名')" />
+              :title="t('请先补全以下报名信息')" />
     <el-form label-width="82px">
       <el-form-item :label="t('手机号')" required>
         <el-input v-model="form.phone" :placeholder="t('11 位手机号')" maxlength="11" />
@@ -16,7 +16,7 @@
       <el-form-item :label="t('微信号')" required>
         <el-input v-model="form.wechat" :placeholder="t('请输入微信号')" maxlength="64" />
         <!-- 只提示不校验：初始号也是能加上的，拦下来反而挡住一部分人 -->
-        <div class="dim">{{ t('请注意，wxid_ 开头的初始微信号无法被搜索添加') }}</div>
+        <div class="dim">{{ t('注意：以 wxid_ 开头的初始微信号无法通过搜索添加') }}</div>
       </el-form-item>
       <el-form-item :label="t('校区')" required>
         <!-- 学校接口里没有校区，只能本人选。它是招募范围的筛选项：不选的人

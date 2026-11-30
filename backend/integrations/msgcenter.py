@@ -56,9 +56,9 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "\n感谢您的参与！"),
     "application_accepted": (
         "志愿活动录取通知｜{activity}",
-        "恭喜！您已被「{activity}」录取，安排如下：\n{arrangement}"
+        "恭喜您被「{activity}」录取，安排如下：\n{arrangement}"
         "\n请到「我的报名」查看志愿者联络群二维码，"
-        "入群后请把群昵称改为「姓名+电话」。"),
+        "入群后请将群昵称改为「姓名+手机号」。"),
     # 措辞留余地：这一次没排上不代表什么，也不留任何记录
     "application_rejected": (
         "志愿活动报名结果｜{activity}",
@@ -76,7 +76,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     # 调岗：管理者把人从一个岗位挪到另一个岗位，时间地点都可能跟着变
     "position_moved": (
         "岗位调整通知｜{activity}",
-        "负责人把您在「{activity}」的岗位从「{old_position}」调整为：\n"
+        "负责人已将您在「{activity}」中的岗位由「{old_position}」调整为：\n"
         "岗位：{position}\n时间：{position_time}\n地点：{position_loc}\n"
         "请按新的时间地点到岗签到；如无法参加，请尽快联系负责人。"),
     "activity_changed": (
@@ -84,7 +84,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "「{activity}」信息变更：\n{change_summary}\n\n请留意最新安排。"),
     "activity_finished": (
         "活动已结束｜{activity}",
-        "「{activity}」已结束，感谢您的参与。时长将陆续录入。"),
+        "「{activity}」已结束，感谢您的参与！志愿时长将陆续录入。"),
     "leader_appointed": (
         "您已成为岗位组长｜{activity}",
         "您在「{activity}」已被负责人选为岗位「{position}」组长。\n"
@@ -103,7 +103,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "时间：{time}\n时长以负责人登记为准，录入后可在「我的志愿时长」查看。"),
     "reg_open_reminder": (
         "志愿活动报名提醒｜{activity}",
-        "您订阅的「{activity}」志愿活动即将开始报名，报名先后顺序是重要依据，"
+        "您订阅的「{activity}」即将开始报名。报名先后顺序是重要依据，"
         "可提前打开活动页面准备。\n"
         "活动时间：{time}\n地点：{loc}"),
     # 活动上新提醒（见 watch.py）：reason 说明为什么发给他，reg_line 是报名开始那一行
@@ -115,12 +115,12 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "志愿活动签到提醒｜{activity}",
         "您报名的「{activity}」· {shift} 即将开始。\n"
         "岗位：{position}\n地点：{loc}\n"
-        "请按要求到岗并签到，服务结束后记得签退。"),
+        "请按要求到岗签到，服务结束后及时签退。"),
     # 催签收：本身不要签收，否则催一次就多一条待办，5 个人的批次会变成 10 条
     "ack_reminder": (
         "志愿通知待签收提醒｜{title}",
         "您有一条通知未签收：\n「{title}」\n"
-        "请到消息中心点击「我已知悉」，方便统计签收情况。"),
+        "请到消息中心点击「我已知悉」，以便统计签收情况。"),
     "custom": (
         "{title}",
         "{content}"),

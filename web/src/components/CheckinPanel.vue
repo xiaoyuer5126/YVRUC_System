@@ -288,7 +288,7 @@
               </el-option>
             </el-option-group>
           </el-select>
-          <div class="dim">一张码管一项；统一分配的一批整批签，还没分到岗位的人也能扫。</div>
+          <div class="dim">一张码管一项；统一分配的一批整批签到，尚未分配岗位的志愿者也可扫码。</div>
         </el-form-item>
         <!-- 多时段的：这一天开始的那一段才是这张码管的 -->
         <el-form-item v-if="needDate" label="签到日期" required>
@@ -355,7 +355,7 @@
             <!-- 数字在动，就说明这块屏还活着：现场最怕的是分不清「码没换」和「页面卡了」 -->
             <el-tag size="small" :type="qrStale ? 'danger' : 'success'" effect="plain"
                     style="margin-top:8px">
-              {{ qrStale ? '取不到新码，正在重试…' : `${qrSeconds} 秒后换下一张` }}
+              {{ qrStale ? '无法获取新签到码，正在重试…' : `${qrSeconds} 秒后换下一张` }}
             </el-tag>
             <div v-if="qrStale" class="dim">屏幕上这张可能已经过期，先别让人扫</div>
             <div v-else class="dim">每 {{ qrRefresh }} 秒换一张，上一张还能再用一会儿；一块屏给所有人扫</div>
@@ -526,7 +526,7 @@ const targetGroups = computed(() => {
   }
   return [
     { label: '岗位', options: pick },
-    { label: '报名后统一分配（还没分到岗位的人也能签）', options: batch },
+    { label: '报名后统一分配（尚未分配岗位的志愿者也可签到）', options: batch },
     { label: '培训 / 彩排', options: train },
   ].filter(grp => grp.options.length)
 })
@@ -795,7 +795,7 @@ async function createTask() {
   if (!target) return ElMessage.warning('请选择签到对象')
   if (needDate.value && !form.value.date) return ElMessage.warning('请选择签到日期')
   // 一端留空的话另一端按默认算，同一张码两种口径，没人说得清
-  if (!f1 !== !f2) return ElMessage.warning('可签时段要么都留空，要么起止都填')
+  if (!f1 !== !f2) return ElMessage.warning('可签时段须全部留空，或完整填写起止时间')
   if (f1 && f2 && f2 <= f1) return ElMessage.warning('结束时间要晚于开始时间')
   const id = target.slice(2)
   const body = target.startsWith('p:') ? { position_ids: [id] } : { shift_ids: [id] }
@@ -912,7 +912,7 @@ function openGeo(row) {
 
 async function saveGeo() {
   if (!geoForm.value.lat && !geoForm.value.lng) {
-    return ElMessage.warning('请先点「使用我的当前位置」量一下坐标')
+    return ElMessage.warning('请先点击「使用我的当前位置」获取坐标')
   }
   geoBusy.value = true
   try {
@@ -987,7 +987,7 @@ async function toggle(row) {
   const early = row.active && e && new Date() < e
   const msg = !row.active ? '重新开启这张签到码？'
     : early
-      ? `服务时段还没结束（${hm(e)} 结束）。关闭后志愿者无法再用这张码签到、签退，`
+      ? `服务时段尚未结束（${hm(e)} 结束）。关闭后志愿者将无法再使用此码签到、签退，`
         + '尚未签退的人将按服务时段结束时间记时长，并标记待核。确定关闭吗？'
       : '关闭后无法继续扫码签到、签退；尚未签退的人按服务时段结束时间记时长并标记待核。确定吗？'
   const ok = await ElMessageBox.confirm(

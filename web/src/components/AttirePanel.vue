@@ -42,7 +42,7 @@
                row-key="student_id" :selectable="true" @selection-change="onSelect"
                :fields="[{ key: 'student_id', label: '学号' },
                          { key: 'position', label: '岗位' }]"
-               empty="还没有需要领取服装的志愿者">
+               empty="暂无需要领取服装的志愿者">
       <template #extra="{ row }">
         <el-tag size="small" :type="tagType(row)">{{ tagText(row) }}</el-tag>
       </template>
@@ -102,7 +102,7 @@
         <!-- 现场的事常在提醒里补一句：还到哪间屋、几点之前 -->
         <el-form-item label="备注">
           <el-input v-model="rm.note" maxlength="100" show-word-limit
-                    placeholder="选填，跟着这条提醒一起发出去" />
+                    placeholder="选填，将随本条提醒一并发送" />
         </el-form-item>
       </el-form>
       <el-checkbox v-model="rm.needAck">要求志愿者点「我已知悉」</el-checkbox>

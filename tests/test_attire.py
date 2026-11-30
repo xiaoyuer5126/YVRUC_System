@@ -92,7 +92,7 @@ def test_没领过不能归还(client, admin, attire_activity):
     _take, ret = _tokens(client, admin, act)
     h = login(client, a.student_id)
     r = client.post(f"/api/attire/scan/{ret}", headers=h, json={})
-    assert r.status_code == 409 and "没有您的领取记录" in r.json()["detail"]
+    assert r.status_code == 409 and "未查询到您的领取记录" in r.json()["detail"]
 
 
 def test_岗位服装自备的人扫不了(client, admin, attire_activity):

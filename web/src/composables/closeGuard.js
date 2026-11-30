@@ -21,7 +21,7 @@ export function useCloseGuard(data) {
   async function beforeClose(done) {
     if (snap === null || now() === snap) { snap = null; return done() }
     try {
-      await ElMessageBox.confirm('有改动还没保存，确定关闭吗？', '还没保存', {
+      await ElMessageBox.confirm('有改动尚未保存，确定关闭吗？', '尚未保存', {
         type: 'warning', confirmButtonText: '不保存，关闭', cancelButtonText: '继续编辑',
       })
       snap = null

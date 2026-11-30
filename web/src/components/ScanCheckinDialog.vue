@@ -15,7 +15,7 @@
       <video ref="videoEl" muted playsinline></video>
       <div v-if="hint" class="scan-hint" :class="{ bad: bad }">{{ hint }}</div>
     </div>
-    <p class="dim" style="text-align:center;margin:8px 0 0">{{ t('把现场二维码放进框里，扫到自动完成') }}</p>
+    <p class="dim" style="text-align:center;margin:8px 0 0">{{ t('将现场二维码置于取景框内，识别后自动完成') }}</p>
   </el-dialog>
 </template>
 
@@ -105,7 +105,7 @@ async function start() {
       const { BrowserQRCodeReader } = await import('@zxing/browser')
       reader = new BrowserQRCodeReader()
     } catch {
-      fail(t('扫码功能没加载出来，请检查网络后重新打开'))
+      fail(t('扫码功能加载失败，请检查网络后重新打开'))
       return
     }
   }
@@ -120,8 +120,8 @@ async function start() {
   } catch (e) {
     // 打不开的原因就那么几种：没授权、没有摄像头、或者不是 https
     fail(!window.isSecureContext
-      ? t('摄像头只能在 https 下使用，请用平台正式网址打开')
-      : t('打不开摄像头：{0}', [e?.message || e]))
+      ? t('摄像头仅支持 HTTPS，请使用平台正式网址打开')
+      : t('无法打开摄像头：{0}', [e?.message || e]))
   }
 }
 

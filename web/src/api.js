@@ -52,7 +52,7 @@ async function request(method, url, body, opts = {}) {
     if (!resp.ok) {
       // nginx 自己回的错误页（413 太大、502 后端没起来）不是 JSON，也要提示：
       // 不然表单点了提交毫无反应
-      const msg = resp.status === 413 ? t('上传的文件太大了，请压缩或少传几份再试')
+      const msg = resp.status === 413 ? t('上传的文件过大，请压缩或少传几份再试')
         : t('请求失败({0})', [resp.status])
       if (!opts.silent && !opts.skipErrorToast) ElMessage.error(msg)
       const err = new Error(msg)
@@ -264,8 +264,8 @@ export async function downloadExport(base, query = '') {
   await download(`${base}.xlsx${q}`)
   if (!count) return
   try {
-    await ElMessageBox.confirm(`本次导出含 ${count} 个附件，是否同时打包下载？`, '附件', {
-      confirmButtonText: '打包下载', cancelButtonText: '不用了', type: 'info',
+    await ElMessageBox.confirm(`本次导出包含 ${count} 个附件，是否同时打包下载？`, '附件', {
+      confirmButtonText: '打包下载', cancelButtonText: '仅导出答案表格', type: 'info',
     })
   } catch {
     return

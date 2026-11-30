@@ -125,7 +125,7 @@
 
     <el-dialog v-model="dlg.visible" :title="t('时长有异议')" width="480"
                :before-close="guardAppeal" @opened="guardAppeal.snap">
-      <p class="dim">{{ t('「{0}」当前记 {1} 小时。写清楚实际的到离时间，负责人核对后决定是否改。', [dlg.row?.activity_title, dlg.row?.hours]) }}</p>
+      <p class="dim">{{ t('「{0}」当前记为 {1} 小时。请填写实际到岗、离岗时间，负责人核对后决定是否修改。', [dlg.row?.activity_title, dlg.row?.hours]) }}</p>
       <el-form label-width="88px">
         <el-form-item :label="t('申报时长')" required>
           <el-input-number v-model="dlg.hours" :min="0.5" :max="24" :step="0.5" />
@@ -134,7 +134,7 @@
         <el-form-item :label="t('说明')" required>
           <el-input v-model="dlg.reason" type="textarea" :rows="3" maxlength="500"
                     show-word-limit
-                    :placeholder="t('例：忘记签退，实际 17:30 离场；或：14:00-15:00 被叫去搬物资，不在岗')" />
+                    :placeholder="t('例：忘记签退，实际 17:30 离岗；或：14:00-15:00 临时协助搬运物资，不在岗')" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -212,7 +212,7 @@ function openAppeal(row) {
 
 async function submitAppeal() {
   const d = dlg.value
-  if (d.reason.trim().length < 5) return ElMessage.warning(t('请把情况写清楚（至少 5 个字）'))
+  if (d.reason.trim().length < 5) return ElMessage.warning(t('请说明具体情况（不少于 5 个字）'))
   d.busy = true
   try {
     await api.post(`/api/me/hours/${d.row.id}/appeal`,

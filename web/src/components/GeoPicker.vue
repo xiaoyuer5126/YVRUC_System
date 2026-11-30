@@ -125,7 +125,7 @@ const locating = ref(false)
 /** 量当前位置。这个坐标只是「此刻站在哪」，签到判定用的仍是服务端。 */
 function locateMe() {
   if (!navigator.geolocation) {
-    return ElMessage.error('这个浏览器不能定位，请换手机浏览器再试')
+    return ElMessage.error('当前浏览器不支持定位，请更换浏览器后重试')
   }
   locating.value = true
   navigator.geolocation.getCurrentPosition(pos => {
@@ -136,9 +136,9 @@ function locateMe() {
     if (!window.isSecureContext) {
       return ElMessage.error('定位只能在 https 下使用，请用平台正式网址打开')
     }
-    ElMessage.error(e?.code === 1 ? '您没有允许定位，请在浏览器设置里允许后重试'
+    ElMessage.error(e?.code === 1 ? '您未授权定位，请在设置中允许后重试'
                    : e?.code === 3 ? '定位超时，请到空旷处重试'
-                   : '取不到定位，请到空旷处或窗边重试')
+                   : '无法获取定位，请到空旷处或窗边重试')
   }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 })
 }
 </script>

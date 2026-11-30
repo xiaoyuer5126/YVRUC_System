@@ -863,7 +863,7 @@ def cancel_enroll(enrollment_id: str,
             db.commit()
             invalidate_gates(g.id, _seat_gate_id(g, enr.position_id))
             return {"ok": True, "effect": "abandoned",
-                    "message": "已放弃候补转正，名额顺延下一位。"}
+                    "message": "已放弃候补转正，名额顺延至下一位。"}
 
         if enr.status == "waitlisted":
             enr.status = "cancelled"
