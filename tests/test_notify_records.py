@@ -160,7 +160,7 @@ def test_导出超上限回绝(client, db, take_student, monkeypatch):
     r = client.get(dl_url(client, login(client, ADMIN),
                           f"/api/staff/notifications.xlsx?{query}"))
     assert r.status_code == 400
-    assert "缩短时间段" in r.json()["detail"]
+    assert "缩短时间范围" in r.json()["detail"]
 
 
 def test_只有管理员能看(client, take_student):
