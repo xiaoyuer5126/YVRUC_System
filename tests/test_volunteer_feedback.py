@@ -272,20 +272,20 @@ def test_回复模板按类型填充(client, admin, take_student, liaison):
 def test_超时没回复只催一次并抄送分管会长(client, db, take_student, liaison, council_reset):
     fid = _submit(client, login(client, take_student()), anonymous=True).json()["id"]
     assert scheduled.remind_stale_feedback(db) >= 0
-    assert not _notes_for(db, LIAISON_HEAD, fid, "志愿者反馈已等待")   # 还没到 48 小时
+    assert not _notes_for(db, LIAISON_HEAD, fid, "志愿活动反馈已等待")   # 还没到 48 小时
 
     fb = db.get(Feedback, fid)
     fb.created_at = now() - timedelta(hours=config.APPROVAL_REMIND_HOURS + 1)
     db.commit()
     assert scheduled.remind_stale_feedback(db) >= 1
-    head = _notes_for(db, LIAISON_HEAD, fid, "志愿者反馈已等待")
+    head = _notes_for(db, LIAISON_HEAD, fid, "志愿活动反馈已等待")
     assert len(head) == 1
-    assert len(_notes_for(db, QINGXIE, fid, "志愿者反馈已等待")) == 1   # 没人分管，抄送会长
-    assert not _notes_for(db, ADMIN, fid, "志愿者反馈已等待")   # 会长团里不分管的不收
-    assert not _notes_for(db, LIAISON_CORE, fid, "志愿者反馈已等待")
+    assert len(_notes_for(db, QINGXIE, fid, "志愿活动反馈已等待")) == 1   # 没人分管，抄送会长
+    assert not _notes_for(db, ADMIN, fid, "志愿活动反馈已等待")   # 会长团里不分管的不收
+    assert not _notes_for(db, LIAISON_CORE, fid, "志愿活动反馈已等待")
 
     scheduled.remind_stale_feedback(db)
-    assert len(_notes_for(db, LIAISON_HEAD, fid, "志愿者反馈已等待")) == 1
+    assert len(_notes_for(db, LIAISON_HEAD, fid, "志愿活动反馈已等待")) == 1
 
 
 def test_有人值班时催值班人(client, db, take_student, liaison):
@@ -300,8 +300,8 @@ def test_有人值班时催值班人(client, db, take_student, liaison):
     # 值班人是接口在另一个会话里设的，这个会话里的部门对象还是旧的
     db.expire_all()
     assert scheduled.remind_stale_feedback(db) >= 1
-    assert len(_notes_for(db, LIAISON_CORE, fid, "志愿者反馈已等待")) == 1
-    assert not _notes_for(db, LIAISON_HEAD, fid, "志愿者反馈已等待")
+    assert len(_notes_for(db, LIAISON_CORE, fid, "志愿活动反馈已等待")) == 1
+    assert not _notes_for(db, LIAISON_HEAD, fid, "志愿活动反馈已等待")
 
 
 def test_已回复的不催(client, admin, db, take_student, liaison):
@@ -313,7 +313,7 @@ def test_已回复的不催(client, admin, db, take_student, liaison):
     fb.created_at = now() - timedelta(hours=config.APPROVAL_REMIND_HOURS + 1)
     db.commit()
     scheduled.remind_stale_feedback(db)
-    assert not _notes_for(db, LIAISON_HEAD, fid, "志愿者反馈已等待")
+    assert not _notes_for(db, LIAISON_HEAD, fid, "志愿活动反馈已等待")
 
 
 # ======================= 值班日报 =======================

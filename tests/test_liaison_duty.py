@@ -319,13 +319,13 @@ def test_日报_九点前不发_九点后发一次(client, admin, db, liaison, m
     text = max(rows, key=lambda n: n.created_at).content
     w, h = db.get(Activity, waiting).title, db.get(Activity, handled).title
     assert "今日值班：林骁" in text
-    new_part, rest = text.split("【今日处理】")
-    done_part, pending_part = rest.split("【尚未处理】")
+    new_part = text.split("【今日处理】")[0].split("【今日新增】")[1]
+    done_part, pending_part = text.split("【今日处理】")[1].split("【尚未处理】")
     # 日报只写类别计数，不逐条列：活动名和逐条的处理人都不再出现
     for part in (new_part, done_part, pending_part):
-        assert part.split()[0] == "活动审批" and part.strip().endswith("条")
+        assert part.strip().startswith("活动审批") and part.strip().endswith("条")
     assert w not in text and h not in text
-    assert "林骁" not in text.split("今日值班：")[1]
+    assert "林骁" not in text.split("\n", 1)[1]
 
     # 同一天再扫（包括进程重启后）不发第二遍
     monkeypatch.setattr(scheduled, "now", lambda: _at(23, 30))

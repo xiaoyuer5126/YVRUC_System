@@ -46,7 +46,7 @@ def test_提交成功并通知对外联络部(client, db, liaison, take_student)
     assert all(x.activity_id == "" for x in rows)
 
     # 待审批通知发给对外联络部部长（值班人优先，见 liaison.vb_contacts）
-    assert len(inbox(db, LIAISON_HEAD, f"时长补登｜{claim['title']}")) == 1
+    assert len(inbox(db, LIAISON_HEAD, f"志愿时长补登审批｜{claim['title']}")) == 1
     # 留痕
     assert db.query(AuditLog).filter(AuditLog.target_type == "hours_claim",
                                      AuditLog.target_id == claim["id"]).count() == 1
