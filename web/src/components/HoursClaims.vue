@@ -210,7 +210,7 @@ async function submit() {
     f.proofs.forEach(x => body.append('proofs', x.raw))
     f.photos.forEach(x => body.append('photos', x.raw))
     await api.post('/api/me/hours-claims', body)
-    ElMessage.success(t('已提交，{0}审批后会通知你', [vbDept.value]))
+    ElMessage.success(t('已提交，{0} 审批后将通知您', [vbDept.value]))
     f.visible = false
     load()
   } finally { f.busy = false }

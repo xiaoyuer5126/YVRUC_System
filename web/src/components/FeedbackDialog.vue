@@ -27,7 +27,7 @@
           <el-form-item :label="t('关联活动（选填）')">
             <el-select v-model="activityId" filterable remote clearable style="width:100%"
                        :remote-method="searchActivities" :loading="searching"
-                       :placeholder="t('先列出你报过名的活动，也可以输入标题搜索')"
+                       :placeholder="t('先列出您报名过的活动，也可输入标题搜索')"
                        @visible-change="v => v && !activityOptions.length && searchActivities('')">
               <el-option v-for="a in activityOptions" :key="a.id" :value="a.id" :label="a.title" />
             </el-select>
@@ -38,7 +38,7 @@
                   :maxlength="MAX_CHARS" show-word-limit
                   :placeholder="kind === 'platform'
                     ? t('请描述遇到的问题：在哪个页面、做了什么、看到了什么。可附截图。')
-                    : t('请写下你的意见或问题')" />
+                    : t('请填写您的意见或问题')" />
         <div class="shots-cap dim">{{ t('截图（可选，最多 {0} 张，单张不超过 {1} MB）', [MAX_IMAGES, MAX_MB]) }}</div>
         <el-upload v-model:file-list="files" list-type="picture-card"
                    :auto-upload="false" :limit="MAX_IMAGES" multiple
@@ -53,7 +53,7 @@
                     :placeholder="t('联系方式（选填），如手机号、微信号')" />
           <el-checkbox v-model="anonymous" class="anon">{{ t('匿名提交') }}</el-checkbox>
           <div class="dim anon-note">
-            {{ t('勾选后，处理反馈的同学看不到你的姓名、学号和学院；平台仍会记录提交人，以便把回复送到你这里。完全不想留下身份的，请填') }}
+            {{ t('勾选后，处理反馈的同学看不到您的个人信息；平台仍会记录提交人，以便将回复送达。如完全不想留痕，请填写') }}
             <a :href="VOLUNTEER_URL" target="_blank" rel="noopener noreferrer">{{ t('匿名表单') }}</a>{{ t('。') }}
           </div>
         </template>
@@ -219,7 +219,7 @@ async function submit() {
       ElMessage.error(typeof data.detail === 'string' ? t(data.detail) : t('提交失败({0})', [resp.status]))
       return
     }
-    ElMessage.success(t('已提交，感谢反馈！处理后会通过站内消息通知你'))
+    ElMessage.success(t('已提交，感谢反馈！处理结果将通过微信通知您'))
     reset()
     tab.value = 'mine'
     loadMine()

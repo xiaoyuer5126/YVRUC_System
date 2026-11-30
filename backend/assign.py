@@ -313,10 +313,10 @@ def apply_plan(db: OrmSession, shift: Shift, actor: User, plan: list[dict], *,
     for row in plan:
         enr = db.get(Enrollment, row.get("enrollment_id") or "")
         if enr is None or enr.shift_id != shift.id or enr.status != "enrolled":
-            raise ValueError(f"报名记录无效或不在该场次内：{row.get('enrollment_id')}")
+            raise ValueError(f"报名记录无效或不在该批次内：{row.get('enrollment_id')}")
         pid = (row.get("position_id") or "").strip()
         if pid and pid not in positions:
-            raise ValueError(f"岗位不属于该场次：{pid}")
+            raise ValueError(f"岗位不属于该批次：{pid}")
         if not pid and holder is not None:
             pid = holder.id
         rows.append((enr, positions.get(pid), bool(row.get("force"))))

@@ -1,4 +1,4 @@
-"""不公开招募（补记录）活动：线下办完、平台补记时长。
+"""时长补录（或自行管理）活动：线下办完、平台补记时长。
 
 创建（不要联络群、报名时间，要活动时间）→ 提交立项审批 → 通过即「已结束」
 → 导入「学号 + 时长」名单（找不到的只提醒、重复/非法/老师/已在名单跳过）
@@ -81,7 +81,7 @@ def test_创建不要联络群和报名时间_要活动时间(client, admin, db)
     assert act.contact_group_qr == "" and act.reg_start is None
     assert act.recruit_campuses == [] and act.held_periods
     d = client.get(f"/api/activities/{aid}", headers=admin).json()
-    assert d["record_only"] and d["recruit_label"] == "不公开招募（补记录）"
+    assert d["record_only"] and d["recruit_label"] == "时长补录（或自行管理）"
     assert d["time_text"] != "待定"
 
     # 不建场次、不设问卷、不发布

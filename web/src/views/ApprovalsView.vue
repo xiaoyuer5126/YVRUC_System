@@ -78,8 +78,8 @@
 
     <el-empty v-if="!rows.length && !loading"
               :description="duties.length && !duties.some(d => d.can_handover || d.can_assign)
-                ? '没有待你审批的活动（轮到你值班时，本部门的审批会出现在这里）'
-                : '没有待你审批的活动'" />
+                ? '没有待您审批的活动（轮到您值班时，本部门的审批会出现在这里）'
+                : '没有待您审批的活动'" />
 
     <el-card v-for="a in rows" :key="a.id" :id="'approval-' + a.id" shadow="never"
              class="item" :class="{ focused: a.id === focusId }">
@@ -106,9 +106,9 @@
         <el-descriptions-item label="活动时间">{{ a.time_text }}</el-descriptions-item>
         <el-descriptions-item label="地点">{{ a.location || '待定' }}</el-descriptions-item>
         <el-descriptions-item v-if="a.record_only" label="说明">
-          线下已办的补记录活动：不公开、不报名，通过后由发起方导入名单补记时长
+          线下已办的时长补录活动：不公开、不报名，通过后由发起方导入名单补录时长
         </el-descriptions-item>
-        <el-descriptions-item v-else label="场次数">{{ a.shifts_count }}</el-descriptions-item>
+        <el-descriptions-item v-else label="批次数">{{ a.shifts_count }}<span class="dim">（含岗位与批次）</span></el-descriptions-item>
       </el-descriptions>
       <!-- 提交人写的说明。审批人就是在这一屏点通过/驳回的，这句话必须在这里 -->
       <div class="submit-note">

@@ -54,7 +54,7 @@
           <div class="dim">
             <template v-if="row.record_only">{{ row.recruit_label }} · {{ row.time_text }}</template>
             <template v-else>
-              {{ row.recruit_label }} · 场次 {{ row.shifts_count }} ·
+              {{ row.recruit_label }} · 批次 {{ row.shifts_count }} ·
               已报名 {{ row.total_enrolled }}/{{ row.total_capacity }}
               <span v-if="row.waitlist_count">· 候补 {{ row.waitlist_count }}</span>
             </template>
@@ -97,7 +97,7 @@
             <div class="dim">{{ row.time_text }} · {{ row.location || '待定' }}</div>
           </template>
         </el-table-column>
-        <!-- 列宽按最长的那条类型标签定：「不公开招募（补记录）」在 small 标签里约 134px，
+        <!-- 列宽按最长的那条类型标签定：「时长补录（或自行管理）」在 small 标签里约 134px，
              加上单元格左右各 12px 的内边距，窄了标签就折行 -->
         <el-table-column label="类型" width="170">
           <template #default="{row}">
@@ -109,7 +109,7 @@
         <el-table-column label="报名" width="150">
           <template #default="{row}">
             <!-- 补记录活动不收报名，人数在「名单导入」里 -->
-            <span v-if="row.record_only" class="dim">不公开 · 补记录</span>
+            <span v-if="row.record_only" class="dim">不公开 · 时长补录</span>
             <template v-else>
               {{ row.total_enrolled }}/{{ row.total_capacity }}
               <span v-if="row.waitlist_count" class="dim">+候补{{ row.waitlist_count }}</span>
@@ -166,13 +166,13 @@
     <el-dialog v-model="copyDlg.visible" title="复制活动" width="500"
                :before-close="guardCopy" @opened="guardCopy.snap">
       <p class="dim">
-        复制「{{ copyDlg.source?.title }}」的<b>结构</b>：活动信息、场次、岗位、学习材料、报名问卷。
+        复制「{{ copyDlg.source?.title }}」的<b>结构</b>：活动信息、岗位、学习材料、报名问卷。
       </p>
       <el-form label-width="96px">
         <el-form-item label="延期天数" required>
           <el-input-number v-model="copyDlg.shiftDays" :min="-365" :max="365" />
           <span class="dim" style="margin-left:12px">
-            报名时间与场次时间整体后移
+            报名时间与岗位时间整体后移
           </span>
           <div v-if="copyPreview" class="dim" style="margin-top:8px">
             活动时间：{{ copyPreview.from }} → <b>{{ copyPreview.to }}</b>

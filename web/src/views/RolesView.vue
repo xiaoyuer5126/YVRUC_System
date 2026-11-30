@@ -4,11 +4,11 @@
     <h2>角色管理</h2>
     <el-alert type="warning" :closable="false">
       <template v-if="coreOnly">
-        你是<b>{{ myDeptName }}</b>骨干：此处列出本部门成员，点「归我管理」将成员归到自己名下，
-        其可见范围与你一致。其他身份与层级请联系部长。
+        您是<b>{{ myDeptName }}</b>骨干：此处列出本部门成员，点「归我管理」将成员归到自己名下，
+        其可见范围与您一致。其他身份与层级请联系部长。
       </template>
       <template v-else-if="headOnly">
-        你是<b>{{ myDeptName }}</b>部长：可设置或撤销本部门的骨干与成员。
+        您是<b>{{ myDeptName }}</b>部长：可设置或撤销本部门的骨干与成员。
         仅能调整青协身份，管理员、活动发起方、志愿者身份请联系会长团。
       </template>
       <template v-else>
@@ -40,7 +40,7 @@
                          { key: 'supervisor', label: '归属骨干', hideEmpty: true }]"
                empty="没有匹配的人">
       <template #extra="{ row }">
-        <el-tag v-if="row.is_me" size="small" type="warning" effect="plain">这是你</el-tag>
+        <el-tag v-if="row.is_me" size="small" type="warning" effect="plain">这是您</el-tag>
         <el-tag v-if="coreOnly && row.supervisor_id === auth.user.id" size="small"
                 type="success" effect="plain">归我管理</el-tag>
       </template>
@@ -56,7 +56,7 @@
       <el-table-column prop="name" label="姓名" width="100">
         <template #default="{ row }">
           {{ row.name }}
-          <el-tag v-if="row.is_me" size="small" type="warning" effect="plain">你</el-tag>
+          <el-tag v-if="row.is_me" size="small" type="warning" effect="plain">您</el-tag>
         </template>
       </el-table-column>
       <el-table-column prop="student_id" label="学号" width="120" />
@@ -142,7 +142,7 @@
             <el-checkbox-group v-model="dlg.remindDeptIds">
               <el-checkbox v-for="d in depts" :key="d.id" :value="d.id">{{ d.name }}</el-checkbox>
             </el-checkbox-group>
-            <div class="dim">勾选你分管的部门，这些部门的审批超时未处理时会抄送给你；不勾表示不分管。没有人分管的部门抄送给会长</div>
+            <div class="dim">勾选您分管的部门，这些部门的审批超时未处理时会抄送给您；不勾表示不分管。没有人分管的部门抄送给会长</div>
           </el-form-item>
           <el-form-item v-if="dlg.post !== 'council'" label="所属部门" required>
             <el-select v-model="dlg.deptId" placeholder="选择部门" style="width:100%"
@@ -302,7 +302,7 @@ async function claim(row) {
   await api.put(`/api/staff/roles/${row.id}`,
                 { roles: row.roles, qingxie_post: row.qingxie_post,
                   department_id: row.department_id, supervisor_id: auth.user.id })
-  ElMessage.success(`${row.name} 已归你管理`)
+  ElMessage.success(`${row.name} 已归您管理`)
   load()
 }
 const myDeptName = computed(() =>

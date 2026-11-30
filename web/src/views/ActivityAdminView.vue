@@ -28,7 +28,7 @@
           <b>{{ act.title }}</b>
           <el-tag size="small" :type="headStatus.type">{{ headStatus.label }}</el-tag>
           <el-tag v-if="act.urgent" size="small" type="danger" effect="dark">急招</el-tag>
-          <el-tag v-if="isRecord" size="small" type="info" effect="plain">不公开·补记录</el-tag>
+          <el-tag v-if="isRecord" size="small" type="info" effect="plain">不公开·时长补录</el-tag>
         </div>
         <div class="hd-meta dim">{{ act.time_text }} · {{ act.location || '待定' }}</div>
       </template>
@@ -85,10 +85,10 @@
               :title="`已提交${approval?.department || ''}审批，等待 ${approval?.on_duty
                 ? approval.on_duty + '（值班）' : (approval?.assignee || '')} 处理`"
               :description="isRecord
-                ? '补记录活动不公开发布：审批通过后在「名单导入」里导入学号与时长。'
+                ? '时长补录活动不公开发布：审批通过后在「名单导入」中导入学号与时长。'
                 : act.auto_publish
                   ? '审批期间可以继续调整安排，审批通过后活动立即公开发布，到点准时开始报名。'
-                  : '审批期间可以继续调整安排，审批通过后由你点「保存并发布」。'" />
+                  : '审批期间可继续调整安排，审批通过后请点击「保存并发布」。'" />
     <el-alert v-else-if="act.status === 'approved'" type="success" show-icon :closable="false" title="审批已通过，可以发布了"
               :description="approval?.comment ? ('审批意见：' + approval.comment) : ''" />
     <el-alert v-else-if="act.status === 'draft' && approval?.comment" type="error" show-icon
@@ -111,8 +111,8 @@
           <el-badge v-if="treeAlerts.length" value="!" type="danger" />
         </template>
         <el-alert v-if="act.recruit_mode === 'screened'" type="info" :closable="false">
-          报名后筛选：志愿者先勾意向岗位、再按岗位填报名问卷，报名截止后你在
-          「志愿者管理」里录取并定岗位。报「报名后统一分配」的人勾的是「待分配」，
+          报名后筛选：志愿者先勾意向岗位、再按岗位填报名问卷，报名截止后由您在
+          「志愿者管理」中录取并确定岗位。报「报名后统一分配」的人勾的是「待分配」，
           录取之后再排岗位。
         </el-alert>
         <el-alert v-else type="info" :closable="false">
@@ -328,10 +328,10 @@
           </el-table-column>
         </el-table>
         <el-empty v-else :image-size="60"
-                  description="还没有岗位，点下面的「新建岗位」添加（岗位自带服务时段）" />
+                  description="暂无岗位，请点击下方「新建」添加（岗位自带服务时段）" />
         <el-button style="width:100%;margin-top:12px" plain dashed
                    :disabled="structureLocked" @click="openPost(null)">
-          <el-icon><Plus /></el-icon>&nbsp;新建岗位
+          <el-icon><Plus /></el-icon>&nbsp;新建
         </el-button>
 
         <!-- 培训与彩排：挂在整个活动上，按岗位圈人（可以圈好几条岗位），空 = 全体 -->
@@ -651,7 +651,7 @@
         <CheckinPanel v-if="allShifts.length" :activity-id="act.id"
                       :all-shifts="allShifts" :over="isOver"
                       :hours-frozen="hoursFrozen" />
-        <el-empty v-else description="请先创建场次" />
+        <el-empty v-else description="请先创建岗位" />
       </el-tab-pane>
 
       <!-- ============ 志愿服装 ============ -->
@@ -778,7 +778,7 @@
                   :closable="false"
                   title="时长已提交校青协审核，审核期间本页只读">
           <div style="line-height:1.6">
-            通过即锁定时长，志愿北京活动名称推给{{ vbDept }}，外联确认后活动标记为「已完成」；驳回会退回给你，改完重新核准再提交一次。
+            通过即锁定时长，志愿北京活动名称推给{{ vbDept }}，外联确认后活动标记为「已完成」；驳回后将退回给您，需重新核准后再提交。
             审核进度与历史见 <el-link type="primary" @click="tab = 'review'">「审核」页签</el-link>。
             <template v-if="hoursState.request">
               <br />提交说明：{{ hoursState.request.reason }}
@@ -868,7 +868,7 @@
                 <el-tag size="small" type="warning" effect="plain">待签退</el-tag>
               </el-tooltip>
               <el-tooltip v-else-if="row.auto_checkout"
-                          content="签到码已过期或关闭时仍未签退，已按场次结束时间兜底">
+                          content="签到码已过期或关闭时仍未签退，已按服务结束时间自动计算">
                 <el-tag size="small" type="danger" effect="plain">待核·自动兜底</el-tag>
               </el-tooltip>
               <span v-else class="dim">正常签退</span>
@@ -919,7 +919,7 @@
             </el-button>
           </div>
           <div class="dim">
-            只列这场活动已确认报名的志愿者；没报名的人请在补记录活动里记。
+            只列这场活动已确认报名的志愿者；未报名的人员请在时长补录活动中补录。
           </div>
           <div class="dim">
             加进这个人这场活动的总时长里，在表格中展开他的明细可以看到那一段，
@@ -1170,7 +1170,7 @@
       <p v-if="hoursState.pending_appeals" class="dim">还有 {{ hoursState.pending_appeals }} 条申诉没处理。</p>
       <p class="dim">
         提交后时长冻结、不能再改，等校青协审核；通过即锁定时长，志愿北京活动名称推给{{ vbDept }}，
-        外联确认后活动标记为「已完成」；驳回则退回你修改。
+        外联确认后活动标记为「已完成」；驳回后将退回给您修改。
       </p>
       <el-form label-position="top">
         <!-- 二级团体活动的盖章材料就地上传，不用再去「审核」页签找 -->
@@ -1285,7 +1285,7 @@
       <el-form label-width="110px">
         <el-form-item label="截止时间" required>
           <DateTimeField v-model="reopenDlg.regEnd" :default-time="DAY_END"
-                         placeholder="晚于此刻，且不晚于最后一个场次开始" />
+                         placeholder="晚于当前时间，且不晚于最晚开始的岗位" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -1363,7 +1363,7 @@
             <el-radio value="assign">报名后统一分配</el-radio>
           </el-radio-group>
           <div v-if="isAssign" class="dim">
-            志愿者报名只选时间，报名截止后你在「志愿者管理」里分具体岗位，分完可以开放选岗。
+            志愿者报名只选时间，报名截止后由您在「志愿者管理」中分配具体岗位，分配完成后可开放选岗。
             分好的岗位建完后在表里这一行点「添加岗位」。
           </div>
         </el-form-item>
@@ -1481,7 +1481,7 @@
         </el-form-item>
         <el-form-item label="组长">
           <el-checkbox v-model="stationForm.needs_leader">本组需要一名组长</el-checkbox>
-          <div class="dim" style="width:100%">在「志愿者管理」页面指定，报名时志愿者可表态供你参考。</div>
+          <div class="dim" style="width:100%">在「志愿者管理」页面指定，报名时志愿者可表态供您参考。</div>
         </el-form-item>
         <el-form-item v-if="stationForm.needs_leader" label="组长任务" required>
           <el-input v-model="stationForm.leader_task" maxlength="256" show-word-limit
@@ -1778,7 +1778,7 @@
       </el-form>
       <div class="dim">
         导出名单里已录取的人，每人每个岗位一行；不选就是全部。选了岗位时，还没分到岗位的人不在其中。
-        问卷里有上传的文件时，会再问要不要打包下载，附件按「场次/岗位」分文件夹。
+        问卷里有上传的文件时，会再问要不要打包下载，附件按「岗位」分文件夹。
       </div>
       <template #footer>
         <el-button @click="answersDlg.visible = false">取消</el-button>
@@ -1863,7 +1863,7 @@ const headStatus = computed(() => {
 })
 const isPublic = computed(() =>
   ['published', 'closed', 'finished', 'vb_pending', 'completed'].includes(act.value?.status))
-// 不公开招募（补记录）：没有场次、报名、签到，只有名单导入与时长结账
+// 时长补录（或自行管理）：没有场次、报名、签到，只有名单导入与时长结账
 const isRecord = computed(() => act.value?.recruit_mode === 'record')
 const formDlg = ref(false)
 const formBuilder = ref(null)
@@ -2130,7 +2130,7 @@ const realPositions = g => g.positions.filter(p => !p.is_placeholder)
 // 统一分配在报名期没有岗位是设计如此，不报警；截止后还没建、还有人没分才是漏排。
 const treeAlerts = computed(() => {
   if (!posts.value.length && !assignShifts.value.length) {
-    return [{ id: 'empty', name: '还没有岗位', text: '学生无法报名，点「新建岗位」添加' }]
+    return [{ id: 'empty', name: '还没有岗位', text: '学生无法报名，请点击「新建」添加' }]
   }
   return shifts.value.flatMap(g => {
     const real = realPositions(g)

@@ -6,7 +6,7 @@
   <el-dialog v-model="visible" :title="t('活动上新提醒')" :width="narrow ? '94%' : '560px'"
              append-to-body :before-close="guard" @opened="guard.snap">
     <div v-loading="loading" class="watch">
-      <p class="lead">{{ t('新活动上线时，如果有岗位的时段落在空闲时段里，或由你关注的组织单位举办，或活动名称包含关键词，就给你发一条上新提醒。') }}</p>
+      <p class="lead">{{ t('新活动上线时，若岗位时段与您的空闲时段重叠，或由您关注的组织单位举办，或活动名称包含关键词，将向您发送提醒。') }}</p>
 
       <div class="sec">{{ t('每周空闲时段') }}</div>
       <div class="grid">
@@ -141,7 +141,7 @@ async function save() {
     const d = await api.put('/api/me/activity-watch',
       { slots: slots.value, organizers: organizers.value, keywords: keywords.value })
     ElMessage.success(d.slots.length || d.organizers.length || d.keywords.length
-      ? t('已保存，有符合的新活动上线时会提醒你') : t('已关闭上新提醒'))
+      ? t('已保存，有符合条件的新活动上线时将提醒您') : t('已关闭上新提醒'))
     emit('saved', d)
     visible.value = false
   } finally {

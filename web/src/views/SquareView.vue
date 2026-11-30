@@ -235,7 +235,7 @@ async function toggleSub(a) {
     } else {
       const r = await api.post(url)
       a.subscribed = true
-      ElMessage.success(t('已订阅，将在报名开始前 {0} 分钟提醒你', [r.lead_minutes]))
+      ElMessage.success(t('已订阅，将于报名开始前 {0} 分钟提醒您', [r.lead_minutes]))
     }
   } finally {
     a.subBusy = false

@@ -67,7 +67,7 @@ def _record_act(db: OrmSession, user: User, activity_id: str, *,
     if act is None:
         raise HTTPException(404, "活动不存在")
     if not act.is_record():
-        raise HTTPException(409, "只有「不公开招募（补记录）」活动才导入名单；"
+        raise HTTPException(409, "只有「时长补录（或自行管理）」活动才导入名单；"
                                  "其他活动的时长来自签到，补录请用时长管理的手动加减")
     return act
 

@@ -19,8 +19,8 @@
           {{ answerText(q) }}
         </el-descriptions-item>
       </el-descriptions>
-      <p v-if="mine.status === 'applied'" class="dim">{{ t('报名截止后由负责人筛选，结果会通过通知告诉你。') }}</p>
-      <p v-else-if="mine.status === 'rejected'" class="dim">{{ t('本次名额有限，暂未能安排你参加，期待下次活动再见。') }}</p>
+      <p v-if="mine.status === 'applied'" class="dim">{{ t('报名截止后由负责人筛选，结果将通过微信告知您。') }}</p>
+      <p v-else-if="mine.status === 'rejected'" class="dim">{{ t('本次名额有限，暂未能安排您参加，期待下次活动再见。') }}</p>
       <el-button v-if="mine.status === 'applied'" size="small" type="danger" plain
                  :disabled="act.editing" @click="withdraw">{{ t('撤回申请') }}</el-button>
     </template>
@@ -70,7 +70,7 @@
             <el-checkbox v-model="form.leader_willing">{{ t('愿意担任组长（如岗位需要）') }}</el-checkbox>
             <div class="dim" style="width:100%">{{ t('担任小组长的志愿者将根据实际工作额外记录志愿时数。') }}</div>
             <el-checkbox v-model="form.allow_reassign" style="margin-top:8px">{{ t('接受岗位调剂') }}</el-checkbox>
-            <div class="dim" style="width:100%">{{ t('仅在名额不足时可能被调到有空缺的岗位；负责人会看到你的意愿。') }}</div>
+            <div class="dim" style="width:100%">{{ t('仅在名额不足时可能调整至有空缺的岗位；负责人可查看您的意愿。') }}</div>
           </el-form-item>
         </el-form>
         <div class="btn-row">

@@ -21,7 +21,7 @@ import logging
 from sqlalchemy import event, update
 from sqlalchemy.orm import Session as OrmSession
 
-from .. import config, locks, oplog, sudy_sign
+from .. import config, locks, oplog, rules, sudy_sign
 from ..database import SessionLocal
 from ..models import Notification, User, uid
 
@@ -39,7 +39,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     "waitlist_queued": (
         "已加入候补｜{activity}",
         "「{activity}」· {shift} 名额已满，您已报名候补，当前队列第 {pos} 位。"
-        "\n有名额时将通知您确认，需于转正通知2小时内确认。"),
+        "\n有名额时将通知您，须在转正通知发出后 {confirm_hours} 小时内确认。"),
     # 措辞同未录取：只是没排上，不留任何记录
     "waitlist_closed": (
         "候补未能递补｜{activity}",
@@ -67,7 +67,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     "waitlist_promoted": (
         "候补转正待确认｜{activity}",
         "「{activity}」· {shift} 有名额释放，您已按候补顺序转正！\n"
-        "请在 {deadline} 前点击确认，超时未确认则名额将顺延下一位。"),
+        "请在 {deadline} 前确认；逾期未确认，名额将顺延至下一位。"),
     "assignment": (
         "岗位分配通知｜{activity}",
         "您在「{activity}」· {shift} 的岗位已确定：\n"
@@ -98,8 +98,8 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "时间：{time}\n地点：{loc}\n岗位：{position}\n{attached}"
         "如无法参加，请尽快联系负责人。"),
     "walkin_recorded": (
-        "已补记为志愿者｜{activity}",
-        "负责人已将您补记为「{activity}」· {shift} 的志愿者。\n"
+        "已补录为志愿者｜{activity}",
+        "负责人已将您补录为「{activity}」· {shift} 的志愿者。\n"
         "时间：{time}\n时长以负责人登记为准，录入后可在「我的志愿时长」查看。"),
     "reg_open_reminder": (
         "志愿活动报名提醒｜{activity}",
@@ -143,7 +143,7 @@ TEMPLATE_LABELS: dict[str, str] = {
     "activity_finished": "活动结束",
     "leader_appointed": "组长任命",
     "walkin_added": "补招",
-    "walkin_recorded": "补记志愿者",
+    "walkin_recorded": "补录志愿者",
     "reg_open_reminder": "报名提醒",
     "new_activity": "上新提醒",
     "checkin_reminder": "签到提醒",
@@ -238,6 +238,8 @@ def render(template_key: str, extra: str = "", **kw) -> tuple[str, str]:
     """按模板库渲染标题与正文；缺占位符时保留原样，不让通知发不出去。"""
     title_tpl, body_tpl = TEMPLATES.get(template_key, ("平台通知", "{extra}"))
     kw = {**kw, "extra": extra}
+    # 候补转正确认时长是可改的设置，通知里要跟着走，不能写死。
+    kw.setdefault("confirm_hours", rules.PROMOTE_CONFIRM_HOURS)
 
     missing: set[str] = set()
 

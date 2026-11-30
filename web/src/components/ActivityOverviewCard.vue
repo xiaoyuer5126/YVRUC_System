@@ -159,7 +159,7 @@ const kpis = computed(() => {
       sub: `去重 ${e.people} 人` + (e.applied ? ` · 待筛选 ${e.applied}` : '') },
     { label: '候补', value: e.waitlist },
     { label: '签到率', value: c.rate === null ? '—' : `${Math.round(c.rate * 1000) / 10}%`,
-      sub: c.due ? `${c.arrived}/${c.due}（已开始场次）` : '还没有场次开始' },
+      sub: c.due ? `${c.arrived}/${c.due}（已开始的岗位）` : '暂无已开始的岗位' },
     { label: '未签退', value: c.not_checked_out, tone: c.not_checked_out ? 'warn' : '' },
     hours,
     vio,

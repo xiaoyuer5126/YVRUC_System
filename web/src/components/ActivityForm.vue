@@ -87,7 +87,7 @@
         <DateTimeField v-model="regEnd" placeholder="报名截止时间"
                        :default-time="DAY_END" />
       </div>
-      <div class="dim">此处填写<b>报名时间</b>。活动时间不用填，设置好场次后，活动时间自动按场次汇总。</div>
+      <div class="dim">此处填写<b>报名时间</b>。活动时间无需填写，设置岗位后，活动时间将按岗位自动汇总。</div>
     </el-form-item>
     <el-form-item label="活动简介" required>
       <el-input v-model="f.intro" type="textarea" :rows="3"

@@ -96,7 +96,7 @@ def _act(db: OrmSession, activity_id: str) -> Activity:
 def _shift(db: OrmSession, gid: str) -> Shift:
     g = db.get(Shift, gid)
     if g is None:
-        raise HTTPException(404, "场次不存在")
+        raise HTTPException(404, "岗位不存在")
     return g
 
 
@@ -624,11 +624,11 @@ def _apply_recruit_mode(db: OrmSession, act: Activity, value: str) -> None:
         raise HTTPException(409, "活动已公开，不能再改活动类型")
     # 补记录与招募活动之间只在草稿里切换：审批人批的是哪一种，就是哪一种
     if config.RECORD_MODE in (value, act.recruit_mode) and act.status != "draft":
-        raise HTTPException(409, "「不公开招募（补记录）」只能在草稿阶段切换，"
-                                 "请等驳回回到草稿后再改")
+        raise HTTPException(409, "活动类型仅可在草稿阶段切换，"
+                                 "请待驳回后再修改")
     if value == config.RECORD_MODE:
         if act.shifts:
-            raise HTTPException(409, "补记录活动不设场次与岗位，请先删掉已建的场次")
+            raise HTTPException(409, "时长补录活动不设岗位，请先删除已建的岗位")
         if db.query(FormQuestion).filter(FormQuestion.activity_id == act.id).first():
             raise HTTPException(409, "补记录活动不设报名问卷，请先删掉已建的题目")
         # 不公开的活动用不上这些，留着只会在别处被当成真的

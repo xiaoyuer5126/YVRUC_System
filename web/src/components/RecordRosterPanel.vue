@@ -7,7 +7,7 @@
               :title="state.block_reason" />
     <el-alert v-else type="info" :closable="false">
       每行一个人：<b>学号 时长 [备注]</b>，空格、制表符或逗号分隔；时长以小时计，
-      支持 0.5 小时，超过 {{ state.warn_hours }} 小时的会标出来请你核对。可直接从 Excel
+      支持 0.5 小时，超过 {{ state.warn_hours }} 小时的会标出来请您核对。可直接从 Excel
       复制三列粘贴，也可上传 .xlsx / .csv（前三列依次为学号、时长、备注，表头行自动跳过）。
       先出预览，确认无误后点「确认导入」才写入。
       平台里找不到的学号只会列出来提醒，不会建档。可以多次导入：新的人追加，

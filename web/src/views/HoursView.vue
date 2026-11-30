@@ -217,7 +217,7 @@ async function submitAppeal() {
   try {
     await api.post(`/api/me/hours/${d.row.id}/appeal`,
                    { claimed_hours: d.hours, reason: d.reason })
-    ElMessage.success(t('已提交，负责人处理后会通知你'))
+    ElMessage.success(t('已提交，负责人处理后将通知您'))
     d.visible = false
     load()
   } finally { d.busy = false }

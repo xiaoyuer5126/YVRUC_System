@@ -74,8 +74,8 @@
 
         <!-- 补记录活动只有管理者和审批线上的人看得到这一页：没有岗位可报 -->
         <el-alert v-if="act.record_only" type="info" show-icon :closable="false"
-                  :title="t('不公开招募（补记录）')"
-                  :description="t('线下已组织过的活动，不在广场展示、不接受报名，没有岗位；审批通过后由管理者导入名单补记时长。')" />
+                  :title="t('时长补录（或自行管理）')"
+                  :description="t('线下已组织过的活动，不在广场展示、不接受报名，没有岗位；审批通过后由管理者导入名单补录时长。')" />
 
         <!-- 审批人看的是同一个页面，只是活动还没公开；不另做一套只读页 -->
         <el-alert v-if="act.review_preview" type="info" show-icon :closable="false"
@@ -105,7 +105,7 @@
                块高了在提示条里滚，不再把右栏撑长 -->
           <div v-if="act.my_time_conflicts?.length" class="conflict-wrap">
             <el-alert type="error" :closable="false">
-              <p style="margin:0 0 4px"><b>{{ t('您有时间冲突的活动：') }}</b></p>
+              <p style="margin:0 0 4px"><b>{{ t('您有时间冲突的志愿活动：') }}</b></p>
               <p v-for="c in act.my_time_conflicts" :key="c.enrollment_id"
                  style="margin:4px 0;font-size:13px">
                 {{ conflictLine(c, act.id) }}
@@ -195,7 +195,7 @@
         <!-- 调剂意愿：状态用标签显示，切换走右边的开关 -->
         <div class="m-reassign">
           <span class="dim">{{ t('岗位调剂：') }}</span>
-          <el-tooltip :content="t('仅在名额不足时可能进行调剂，负责人可看到你的意愿')"
+          <el-tooltip :content="t('仅在名额不足时可能调整至有空缺的岗位，负责人可查看您的意愿')"
                       placement="top">
             <el-tag size="small" effect="plain"
                     :type="g.my_enrollment.allow_reassign ? 'success' : 'info'">
@@ -423,7 +423,7 @@
 
         <el-alert v-if="enrollExtra.length && !willWaitlist" type="info" show-icon
                   :closable="false"
-                  :title="t('请确认这些时间你可到场，如时间冲突需向负责人请假。')" />
+                  :title="t('请确认可按时到场；如时间冲突，请向负责人请假。')" />
 
         <!-- 活动设了报名问卷：报名时一并答，答案跟着报名记录走。
              本活动别的报名答过的题不再问，只问这个岗位新增的 -->
@@ -435,8 +435,8 @@
 
         <div class="reassign-box">
           <el-checkbox v-model="enrollDlg.allowReassign">{{ t('接受岗位调剂') }}</el-checkbox>
-          <div v-if="willWaitlist" class="dim" style="margin-top:4px">{{ t('候补可能被调到有空缺的岗位；负责人会看到你的意愿') }}</div>
-          <div v-else class="dim" style="margin-top:4px">{{ t('仅在名额不足时可能进行调剂，负责人可看到你的意愿。') }}</div>
+          <div v-if="willWaitlist" class="dim" style="margin-top:4px">{{ t('候补人员可能被调整至有空缺的岗位；负责人可查看您的意愿') }}</div>
+          <div v-else class="dim" style="margin-top:4px">{{ t('仅在名额不足时可能调整至有空缺的岗位；负责人可查看您的意愿。') }}</div>
           <el-checkbox v-model="enrollDlg.leaderWilling" style="margin-top:8px">{{ t('愿意担任组长（如本岗位需要）') }}</el-checkbox>
           <div class="dim" style="margin-top:4px">{{ t('担任小组长的志愿者将根据实际工作额外记录志愿时数。') }}</div>
         </div>
@@ -971,7 +971,7 @@ async function toggleSubscribe() {
     } else {
       const r = await api.post(url)
       a.subscribed = true
-      ElMessage.success(t('已订阅，将在报名开始前 {0} 分钟提醒你', [r.lead_minutes]))
+      ElMessage.success(t('已订阅，将于报名开始前 {0} 分钟提醒您', [r.lead_minutes]))
     }
   } finally {
     subBusy.value = false

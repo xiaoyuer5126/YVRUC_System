@@ -138,7 +138,7 @@ def create_task(shift_id: str, body: TaskBody,
     （「截止后统一分配」场次里待在占位岗位上的那些人）。"""
     g = db.get(Shift, shift_id)
     if g is None:
-        raise HTTPException(404, "场次不存在")
+        raise HTTPException(404, "岗位不存在")
     ensure_activity_manager(db, user, g.activity_id)
     act = db.get(Activity, g.activity_id)
     ensure_not_finished(act)
@@ -710,7 +710,7 @@ def send_reminder(shift_id: str, body: ReminderBody | None = None,
     """
     g = db.get(Shift, shift_id)
     if g is None:
-        raise HTTPException(404, "场次不存在")
+        raise HTTPException(404, "岗位不存在")
     ensure_activity_manager(db, user, g.activity_id)
     ensure_not_finished(_act(db, g.activity_id))
 
@@ -726,7 +726,7 @@ def send_reminder(shift_id: str, body: ReminderBody | None = None,
         known = {p.id: p for p in g.positions}
         bad = [i for i in body.position_ids if i not in known]
         if bad:
-            raise HTTPException(400, "所选岗位不属于该场次")
+            raise HTTPException(400, "所选岗位不属于该批次")
         ids = list(body.position_ids)
         scope = "岗位" + "、".join(f"「{known[i].name}」" for i in ids)
 
@@ -878,7 +878,7 @@ def shift_board(shift_id: str, period_id: str = "",
     """
     g = db.get(Shift, shift_id)
     if g is None:
-        raise HTTPException(404, "场次不存在")
+        raise HTTPException(404, "岗位不存在")
     ensure_activity_manager(db, user, g.activity_id)
     act = db.get(Activity, g.activity_id)
     period = g.period_of(period_id) if period_id else None

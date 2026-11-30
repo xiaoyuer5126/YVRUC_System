@@ -678,7 +678,7 @@ def test_场次结束后补招_通知写补记而不叫人来(client, admin, db,
     assert _walkin(client, admin, g, sid, position_id=east.id,
                    force=True).status_code == 200
     [n] = _walkin_notice(client, sid, act)
-    assert n["title"] == f"已补记为志愿者｜{act.title}"
+    assert n["title"] == f"已补录为志愿者｜{act.title}"
     assert "时长以负责人登记为准" in n["content"]
     assert "如无法参加" not in n["content"] and n["page"] == "/my"
 

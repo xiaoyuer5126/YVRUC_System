@@ -81,7 +81,7 @@ RULES: list[Rule] = [
     Rule("VIOLATION_LEAVE", "提示分", "违规扣分：无故请假", "分", 0, 100),
     Rule("VIOLATION_PASSIVE", "提示分", "违规扣分：消极志愿", "分", 0, 100),
     Rule("VIOLATION_OTHER", "提示分", "违规扣分：其他", "分", 0, 100),
-    Rule("RECORD_WARN_HOURS", "其他", "补记录时长超过多少提示核对", "小时", 1, 500),
+    Rule("RECORD_WARN_HOURS", "其他", "时长补录超过多少提示核对", "小时", 1, 500),
     Rule("CLAIM_HOURS_MAX", "其他", "校外时长补登单条上限", "小时", 1, 200),
     Rule("CLAIM_PER_HOUR", "其他", "校外时长补登每人每小时", "条", 1, 60),
     Rule("FEEDBACK_PER_HOUR", "其他", "意见反馈每人每小时", "条", 1, 60),

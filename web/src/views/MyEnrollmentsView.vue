@@ -125,7 +125,7 @@
               {{ t(row.allow_reassign ? '接受调剂' : '不接受调剂') }}
             </el-tag>
             <el-tooltip placement="top"
-                        :content="t('仅在名额不足时可能进行调剂，负责人可看到你的意愿')">
+                        :content="t('仅在名额不足时可能调整至有空缺的岗位，负责人可查看您的意愿')">
               <el-button size="small" link type="primary"
                          @click="toggleReassign(row)">{{ t('修改') }}</el-button>
             </el-tooltip>

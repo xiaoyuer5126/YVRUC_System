@@ -36,7 +36,7 @@ export default {
   '我的报名': 'My sign-ups',
   '完善个人信息': 'Complete your profile',
   '退出登录': 'Sign out',
-  '你当前是部门成员（学习权限）：可以走完每一个流程，但提交时不会真正保存':
+  '您当前是部门成员（学习权限）：可以走完每一个流程，但提交时不会真正保存':
     'You are a department member in learning mode: you can go through every step, but nothing is saved when you submit.',
   '教职工': 'Staff',
   '志愿者': 'Volunteer',
@@ -96,7 +96,7 @@ export default {
   '全部类型': 'All types',
   '即选即得': 'First come, first served',
   '报名后筛选': 'By application',
-  '不公开招募（补记录）': 'Not recruiting (record only)',
+  '时长补录（或自行管理）': 'Hour backfill (or self-managed)',
   '全部组织单位': 'All organizing units',
   '按时段筛选': 'Filter by time',
   '看所选时段的活动': 'Show activities in these slots',
@@ -141,7 +141,7 @@ export default {
   '老师不参与志愿报名': 'Staff cannot sign up as volunteers.',
   '变更记录': 'Change log',
   '查看全部': 'View all',
-  '您有时间冲突的活动：': 'You have time conflicts with:',
+  '您有时间冲突的志愿活动：': 'You have time conflicts with:',
   '本活动 ': 'This activity: ',
   '「{0}」': '“{0}” ',
   '（候补中）': ' (waitlisted)',
@@ -158,7 +158,7 @@ export default {
   '取消订阅': 'Cancel reminder',
   '已订阅 · 点此取消': 'Reminder set · tap to cancel',
   '已取消订阅': 'Reminder cancelled',
-  '已订阅，将在报名开始前 {0} 分钟提醒你': 'Reminder set. We will notify you {0} minutes before sign-up opens.',
+  '已订阅，将于报名开始前 {0} 分钟提醒您': 'Reminder set. We will notify you {0} minutes before sign-up opens.',
   '已订阅开始提醒，点击取消': 'Reminder set. Click to cancel.',
   '+ 订阅': '+ Remind me',
   '报名开始前 {0} 分钟提醒我': 'Notify me {0} minutes before sign-up opens',
@@ -239,13 +239,13 @@ export default {
   '不接受调剂': 'Not open to reassignment',
   '修改': 'Change',
   '接受岗位调剂': 'Open to reassignment',
-  '仅在名额不足时可能进行调剂，负责人可看到你的意愿':
+  '仅在名额不足时可能调整至有空缺的岗位，负责人可查看您的意愿':
     'You may be reassigned only if a position is short of people. The organizer can see your preference.',
-  '仅在名额不足时可能进行调剂，负责人可看到你的意愿。':
+  '仅在名额不足时可能调整至有空缺的岗位；负责人可查看您的意愿。':
     'You may be reassigned only if a position is short of people. The organizer can see your preference.',
-  '仅在名额不足时可能被调到有空缺的岗位；负责人会看到你的意愿。':
+  '仅在名额不足时可能调整至有空缺的岗位；负责人可查看您的意愿。':
     'If spots run short, you may be moved to a position with openings. The organizer can see your preference.',
-  '候补可能被调到有空缺的岗位；负责人会看到你的意愿':
+  '候补人员可能被调整至有空缺的岗位；负责人可查看您的意愿':
     'Waitlisted volunteers may be moved to a position with openings. The organizer can see your preference.',
   '名单已锁定': 'Roster locked',
   '已报名（岗位待分配）': 'Signed up (position pending)',
@@ -330,7 +330,7 @@ export default {
   '结果': 'Result',
   '名额已满，将进入候补队列': 'Full. You will join the waitlist.',
   '名额充足，即选即得': 'Spots available. Confirmed on sign-up.',
-  '请确认这些时间你可到场，如时间冲突需向负责人请假。':
+  '请确认可按时到场；如时间冲突，请向负责人请假。':
     'Make sure you can attend at these times. If you can’t, report an absence to the organizer.',
   '愿意担任组长': 'Willing to be team leader',
   '愿意担任组长（如岗位需要）': 'Willing to be team leader (if needed)',
@@ -393,7 +393,7 @@ export default {
   '提交申请': 'Submit application',
   '我的申请': 'My application',
   '报名问卷': 'Sign-up form',
-  '报名截止后由负责人筛选，结果会通过通知告诉你。':
+  '报名截止后由负责人筛选，结果将通过微信告知您。':
     'The organizer selects volunteers after sign-up closes. You will be notified of the result.',
   '填写报名问卷': 'Fill in the form',
   '不符合条件': 'Not eligible',
@@ -405,10 +405,10 @@ export default {
   '确认退选': 'Withdraw',
   '名单已锁定，此时退出会被记录一次。确定退出吗？':
     'The roster is locked. Withdrawing now will go on your record. Withdraw anyway?',
-  '本次名额有限，暂未能安排你参加，期待下次活动再见。':
+  '本次名额有限，暂未能安排您参加，期待下次活动再见。':
     'Spots were limited this time and we couldn’t include you. Hope to see you next time!',
-  '已提交，负责人处理后会通知你': 'Submitted. You will be notified once the organizer has reviewed it.',
-  '已提交，感谢反馈！处理后会通过站内消息通知你':
+  '已提交，负责人处理后将通知您': 'Submitted. You will be notified once the organizer has reviewed it.',
+  '已提交，感谢反馈！处理结果将通过微信通知您':
     'Thanks for your feedback! We will send you a message once it has been handled.',
   '请描述遇到的问题：在哪个页面、做了什么、看到了什么。可附截图。':
     'Describe the problem: which page, what you did and what you saw. Screenshots are welcome.',
@@ -431,12 +431,12 @@ export default {
   '提出对于青协工作的改进建议或想法': 'A suggestion for the association',
   '推荐校内外志愿服务资源、活动创意等': 'Recommend volunteering resources or activity ideas',
   '关联活动（选填）': 'Related activity (optional)',
-  '先列出你报过名的活动，也可以输入标题搜索': 'Your activities are listed first; type to search by title',
-  '请写下你的意见或问题': 'Write down your feedback or question',
+  '先列出您报名过的活动，也可输入标题搜索': 'Your activities are listed first; type to search by title',
+  '请填写您的意见或问题': 'Write down your feedback or question',
   '联系方式（选填），如手机号、微信号': 'Contact (optional), e.g. phone or WeChat ID',
   '匿名提交': 'Submit anonymously',
   '其他': 'Other',
-  '勾选后，处理反馈的同学看不到你的姓名、学号和学院；平台仍会记录提交人，以便把回复送到你这里。完全不想留下身份的，请填':
+  '勾选后，处理反馈的同学看不到您的个人信息；平台仍会记录提交人，以便将回复送达。如完全不想留痕，请填写':
     'If checked, the staff handling it will not see your name, student ID or college. The platform still records who submitted it so the reply can reach you. To leave no identity at all, use the ',
   '匿名表单': 'anonymous form',
   '。': '.',
@@ -475,7 +475,7 @@ export default {
   '重新上传': 'Replace file',
   '单个不超过 {0}MB，本活动最多传 {1} 个、合计 {2}MB；可传 {3}': 'Max {0} MB per file, up to {1} files and {2} MB in total for this activity. Allowed: {3}',
   '「{0}」为必填': '“{0}” is required',
-  '已沿用你之前填写的 {0} 题答案': 'Reused your earlier answers to {0} question(s)',
+  '已沿用您此前填写的 {0} 题答案': 'Reused your earlier answers to {0} question(s)',
   '把现场二维码放进框里，扫到自动完成': 'Hold the on-site QR code inside the frame. It scans automatically.',
   '扫码签到': 'Scan to check in',
   '扫码签退': 'Scan to check out',
@@ -604,7 +604,7 @@ export default {
   '请填活动名称': 'Enter the activity name.',
   '请选活动日期': 'Choose the date.',
   '服务描述请写 20 字以上': 'The description must be at least 20 characters.',
-  '已提交，{0}审批后会通知你': 'Submitted. You will be notified once {0} has reviewed it.',
+  '已提交，{0} 审批后将通知您': 'Submitted. You will be notified once {0} has reviewed it.',
   '撤回「{0}」这条登记？材料和照片会一起删掉，之后可以重新登记。':
     'Withdraw “{0}”? The proof and photos will be deleted. You can log it again later.',
   '撤回补登': 'Withdraw entry',
@@ -734,7 +734,7 @@ export default {
     'Complete your profile (phone, WeChat, campus, ID number) before signing up.',
   '请选择具体岗位': 'Choose a position.',
   '岗位无效': 'Invalid position',
-  '本活动为补记录活动，不接受报名': 'This activity is record-only and does not accept sign-ups.',
+  '本活动为时长补录活动，不接受报名': 'This activity is record-only and does not accept sign-ups.',
   '本活动需填写报名问卷申请，由负责人筛选后录取':
     'This activity is by application: fill in the sign-up form and the organizer will select volunteers.',
   '活动已开始，无法退选；如有特殊情况请联系负责人。':
@@ -840,7 +840,7 @@ export default {
   '活动结束': 'Activity ended',
   '签到提醒': 'Check-in reminder',
   '已补招': 'Added by organizer',
-  '已补记': 'Recorded afterwards',
+  '已补录': 'Recorded afterwards',
   '时长核准': 'Hours approved',
   '时长锁定': 'Hours locked',
   '待签收提醒': 'Acknowledgement reminder',
@@ -912,7 +912,7 @@ export default {
   '活动名包含任一关键词就提醒，不分大小写。每个最多 {0} 个字': 'Alerts when the activity name contains any keyword, case-insensitive. Up to {0} characters each.',
   '关键词每个最多 {0} 个字': 'Each keyword can have up to {0} characters',
   '都不选即为关闭提醒': 'Leave everything empty to turn alerts off.',
-  '已保存，有符合的新活动上线时会提醒你': 'Saved. We will notify you when a matching activity goes live.',
+  '已保存，有符合条件的新活动上线时将提醒您': 'Saved. We will notify you when a matching activity goes live.',
   '已关闭上新提醒': 'New activity alerts turned off',
 
   // —— 岗位与时段（志愿者端不再出现「场次」）——
@@ -933,7 +933,7 @@ export default {
   '时段': 'Time slot',
   '服务时段': 'Time slots',
   '点击岗位名称可查看详细安排': 'Click a position name for details.',
-  '线下已组织过的活动，不在广场展示、不接受报名，没有岗位；审批通过后由管理者导入名单补记时长。': 'An activity already held offline. It is not listed in the square, takes no sign-ups and has no positions. After approval, the organizer imports the list to record hours.',
+  '线下已组织过的活动，不在广场展示、不接受报名，没有岗位；审批通过后由管理者导入名单补录时长。': 'An activity already held offline. It is not listed in the square, takes no sign-ups and has no positions. After approval, the organizer imports the list to record hours.',
   '（具体时段见下方岗位安排）': ' (see the positions below for exact times)',
   '可以勾多个岗位；负责人可录取其中一个或几个。': 'You can choose several positions. The organizer may select you for one or more of them.',
   '报名开放后填写，并勾选意向岗位': 'Fill this in once sign-up opens, and choose your preferred positions.',
@@ -950,7 +950,7 @@ export default {
   '参与活动数': 'Activities',
   '有岗位共 {0} 个时段，需全部参加': 'A position here has {0} time slots; attend all of them',
   '只看报名中的活动；有岗位的时段落在所选时段里就列出来': 'Open activities only. An activity is listed if any of its positions has a time slot in the selected slots.',
-  '新活动上线时，如果有岗位的时段落在空闲时段里，或由你关注的组织单位举办，或活动名称包含关键词，就给你发一条上新提醒。': 'When a new activity goes live, you get a notification if one of its positions falls in your free time, it is run by an organizing unit you follow, or its name contains your keyword.',
+  '新活动上线时，若岗位时段与您的空闲时段重叠，或由您关注的组织单位举办，或活动名称包含关键词，将向您发送提醒。': 'When a new activity goes live, you get a notification if one of its positions falls in your free time, it is run by an organizing unit you follow, or its name contains your keyword.',
   '与以下报名时间冲突：': 'This conflicts with the following sign-ups:',
   '这个时段您已有报名记录，请勿重复报名': 'You have already signed up for this time slot.',
   '岗位不属于该活动': 'The position does not belong to this activity',

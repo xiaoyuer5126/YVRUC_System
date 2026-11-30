@@ -84,9 +84,9 @@
       <!-- 现场往往是「东门那几个人还没还」或者「通州校区那批」，
            整场群发等于给已经还了的人白推一条。可以不选、可以选几个 -->
       <el-form label-width="72px">
-        <el-form-item label="场次">
+        <el-form-item label="岗位">
           <el-select v-model="rm.shiftIds" multiple collapse-tags
-                     collapse-tags-tooltip clearable placeholder="全部场次"
+                     collapse-tags-tooltip clearable placeholder="全部岗位"
                      style="width:100%">
             <el-option v-for="g in allShifts" :key="g.id" :value="g.id"
                        :label="`${g.name}（${g.time_text}）`" />
