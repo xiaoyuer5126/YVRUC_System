@@ -370,7 +370,7 @@ def set_roles(user_id: str, body: RoleBody,
     if bad:
         raise HTTPException(400, f"未知身份：{'、'.join(bad)}")
     if not roles:
-        raise HTTPException(400, "至少要保留一个身份")
+        raise HTTPException(400, "至少须保留一个身份")
     if body.qingxie_post not in POSTS:
         raise HTTPException(400, "青协层级不合法")
     dept_id = body.department_id.strip() or None

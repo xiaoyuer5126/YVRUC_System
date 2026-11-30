@@ -169,7 +169,7 @@ def test_导入名单_成功与跳过清单(client, admin, db, approved, take_st
     assert "不是数字" in reasons[(7, c)]
     assert "0.5" in reasons[(8, c2)]
     assert "大于 0" in reasons[(9, c3)]
-    assert "老师" in reasons[(10, TEACHER)]
+    assert "教师" in reasons[(10, TEACHER)]
     assert len(d["skipped"]) == 5
     # 找不到的学号不建档
     from backend.models import User

@@ -341,7 +341,7 @@ def test_批量调整的边界(client, admin, db, take_student):
     d = r.json()
     assert [x["student_id"] for x in d["updated"]] == [fresh]
     assert d["skipped"][0]["student_id"] == outsider.student_id
-    assert "别的部门" in d["skipped"][0]["reason"]
+    assert "其他部门" in d["skipped"][0]["reason"]
     db.expire_all()
     assert "qingxie" in student_row(db, outsider.student_id).roles, "跳过的人不动"
 

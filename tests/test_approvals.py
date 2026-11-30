@@ -154,7 +154,7 @@ def test_驳回必须写理由并退回草稿(client, admin, db, draft):
 
     r = client.post(f"/api/staff/activities/{draft}/decide", headers=head,
                     json={"approve": False, "comment": ""})
-    assert r.status_code == 400 and "必须写明理由" in r.json()["detail"]
+    assert r.status_code == 400 and "须填写理由" in r.json()["detail"]
 
     r = client.post(f"/api/staff/activities/{draft}/decide", headers=head,
                     json={"approve": False, "comment": "岗位要求写得太笼统"})

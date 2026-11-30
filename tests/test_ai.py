@@ -284,7 +284,7 @@ def test_原文长短与限频(client, admin, model, monkeypatch):
                        data={"text": "太短"}).status_code == 400
     r = client.post("/api/staff/ai/activity-draft", headers=admin,
                     data={"text": "长" * (config.AI_INPUT_MAX + 1)})
-    assert r.status_code == 400 and "太长" in r.json()["detail"]
+    assert r.status_code == 400 and "过长" in r.json()["detail"]
     monkeypatch.setattr(locks, "rate_count", lambda key: config.AI_HOURLY_LIMIT + 1)
     r = client.post("/api/staff/ai/activity-draft", headers=admin, data={"text": TEXT})
     assert r.status_code == 429
