@@ -354,7 +354,7 @@ def push_vb_confirm(db: OrmSession, act: Activity, actor: User | None,
     else:
         lead = "。"
     for u in vb_contacts(db):
-        notify(db, u, f"志愿北京待确认｜{act.title}",
+        notify(db, u, f"志愿北京立项待确认｜{act.title}",
                f"「{act.title}」（{act.organizer_text()}）的志愿时长已锁定" + lead
                + f"\n志愿北京活动名称：{names_text(row.names)}\n"
                + (f"推送原因：{reason}\n" if reason else "")

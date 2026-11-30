@@ -94,7 +94,7 @@ def test_提交后由部长通过即发布(client, admin, db):
                     json={"approve": True, "comment": "同意"})
     assert r.status_code == 200 and r.json()["status"] == "published"
     # 审批结果发给活动管理者，点开进活动管理页的「审核」页签
-    notes = _my_notes(client, admin, draft, "审批通过")
+    notes = _my_notes(client, admin, draft, "志愿活动审批通过")
     assert len(notes) == 1 and notes[0]["page"] == f"/manage/{draft}?tab=review"
     # 报名开始时间没到也照样发布，广场上显示倒计时
     d = client.get(f"/api/activities/{draft}", headers=admin).json()
@@ -279,11 +279,11 @@ def test_审批超时只催人不放行(client, admin, db, draft):
     assert scheduled.remind_stale_approvals(db) >= 1
     assert client.get(f"/api/staff/activities/{draft}/approval",
                       headers=admin).json()["status"] == "pending"   # 绝不自动通过
-    assert len(_my_notes(client, head, draft, "审批已等待")) == 1
+    assert len(_my_notes(client, head, draft, "志愿活动审批已等待")) == 1
 
     # 催过一次就不再催
     scheduled.remind_stale_approvals(db)
-    assert len(_my_notes(client, head, draft, "审批已等待")) == 1
+    assert len(_my_notes(client, head, draft, "志愿活动审批已等待")) == 1
 
 
 # ======================= 审批人看得到活动 =======================
@@ -376,7 +376,7 @@ def test_转交审批就是改归口(client, admin, db, draft, take_student):
         assert not db.query(Attachment).filter(Attachment.owner_type == "proposal",
                                                Attachment.owner_id == draft).count()
         from conftest import ADMIN, inbox
-        note = inbox(db, ADMIN, f"审批已转交｜{act.title}")[0]
+        note = inbox(db, ADMIN, f"志愿活动审批被转交｜{act.title}")[0]
         assert "立项书已删除" in note.content
     finally:
         # 复原：撤掉这位临时部长，别让环保项目部从此「有部长」影响别的用例

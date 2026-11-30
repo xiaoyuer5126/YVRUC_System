@@ -570,7 +570,7 @@ def test_管理者分工只筛通知不限操作(client, admin, db, open_group, 
     def dropouts(headers):
         items = client.get("/api/me/notifications", headers=headers).json()["items"]
         return [n for n in items
-                if n["title"] == f"[锁定后减员] {act.title}"]
+                if n["title"] == f"志愿者退出提醒｜{act.title}"]
 
     def late_dropout():
         h = login(client, take_student())
@@ -719,7 +719,7 @@ def test_补招要通知本人(client, admin, db, assigned_group, take_student):
     u = db.query(User).filter(User.student_id == sid).one()
     n = (db.query(Notification)
          .filter(Notification.user_id == u.id,
-                 Notification.title.like("您已被补招%")).first())
+                 Notification.title.like("志愿活动报名成功%")).first())
     assert n is not None and n.data.get("activity_id") == act.id
     assert g.name in n.content
 

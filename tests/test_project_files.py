@@ -107,7 +107,7 @@ def test_驳回即作废立项书(client, admin, db, liaison):
     assert _files(client, admin, aid)["proposal"] is None
     assert file_released(db, stored)
     title = db.get(Activity, aid).title
-    assert "上传新的立项书" in inbox(db, ADMIN, f"审批未通过｜{title}")[0].content
+    assert "上传新的立项书" in inbox(db, ADMIN, f"志愿活动审批未通过｜{title}")[0].content
     # 重新提交得再传一份
     assert _submit(client, admin, aid, liaison.id).status_code == 400
     upload_proposal(client, admin, aid)
@@ -137,9 +137,9 @@ def test_转进对外联络部缺立项书就通知管理者补传(client, admin
     r = client.post(f"/api/staff/activities/{aid}/transfer-approval", headers=admin,
                     json={"department_id": liaison.id, "reason": "二级团体的活动"})
     assert r.status_code == 200, r.text
-    note = inbox(db, ADMIN, f"审批已转交｜{act.title}")[0]
+    note = inbox(db, ADMIN, f"志愿活动审批被转交｜{act.title}")[0]
     assert "须上传立项书" in note.content and note.data["tab"] == "review"
-    assert "还没有上传立项书" in inbox(db, LIAISON_HEAD, f"转来一条待审批｜{act.title}")[0].content
+    assert "还没有上传立项书" in inbox(db, LIAISON_HEAD, f"志愿活动待审批（转）｜{act.title}")[0].content
     # 审批中可以补传，补完外联就能批
     files = _files(client, admin, aid)
     assert files["external"] and files["can_upload_proposal"]
@@ -259,7 +259,7 @@ def test_手动报批时长要盖章立项书和结项书(client, admin, db, lia
 
 def test_自动报批缺盖章材料_每轮提醒一次(client, admin, db, liaison):
     act = _external_due(db, liaison)
-    title = f"志愿活动请上传材料｜{act.title}"
+    title = f"请上传活动材料｜{act.title}"
 
     def requests():
         db.expire_all()
@@ -293,7 +293,7 @@ def test_自动报批缺盖章材料_每轮提醒一次(client, admin, db, liais
     scheduled.submit_lock_when_due(db)
     assert requests() == 1
     assert len(inbox(db, ADMIN, title)) == 2
-    assert inbox(db, LIAISON_HEAD, f"时长锁定审批｜{act.title}")
+    assert inbox(db, LIAISON_HEAD, f"志愿活动结项审批｜{act.title}")
 
 
 def test_非二级团体活动自动报批不受影响(client, admin, db, liaison):
@@ -305,7 +305,7 @@ def test_非二级团体活动自动报批不受影响(client, admin, db, liaiso
     db.expire_all()
     assert db.query(HoursRequest).filter(HoursRequest.activity_id == act.id).count() == 1
     assert not (db.query(Notification)
-                .filter(Notification.title.startswith(f"志愿活动请上传材料｜{act.title}"))
+                .filter(Notification.title.startswith(f"请上传活动材料｜{act.title}"))
                 .count())
 
 

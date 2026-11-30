@@ -355,11 +355,11 @@ def decide_vb_confirm(confirm_id: str, body: VbDecideBody,
                        + (f"：{reply}" if reply else "")))
     notify_managers(
         db, act.id,
-        f"志愿北京{'已确认' if body.approve else '被退回'}｜{act.title}",
+        f"志愿北京立项{'已确认' if body.approve else '被退回'}｜{act.title}",
         (f"{liaison.vb_dept_name(db)}已在志愿北京核对 {names}"
          + ("，「" + act.title + "」已完成。" if act.status == "completed" else "。")
          if body.approve else
-         f"{liaison.vb_dept_name(db)}退回了 {names}。\n请到活动管理的「审核」页签修改志愿北京"
+         f"{liaison.vb_dept_name(db)}退回了 {names}。\n请到活动管理 →「审核」页签修改志愿北京"
          f"活动名称后重新提交（时长保持锁定，不用重新审核）。")
         + (f"\n{'意见' if body.approve else '理由'}：{reply}" if reply else ""),
         duty="hours", tab="review")

@@ -230,7 +230,7 @@ def _changed(db, user_id, act):
     db.expire_all()
     return (db.query(Notification)
             .filter(Notification.user_id == user_id,
-                    Notification.title == f"活动变更提醒｜{act.title}")
+                    Notification.title == f"志愿活动信息变更｜{act.title}")
             .all())
 
 

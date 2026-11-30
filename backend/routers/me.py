@@ -572,7 +572,7 @@ def appeal_hours(record_id: str, body: AppealBody,
                        claimed_hours=round(body.claimed_hours, 2),
                        reason=reason))
     r.confirmed_at = None       # 提了异议就不算确认过，改完再问一次
-    notify_managers(db, r.activity_id, f"[时长申诉] {act.title}",
+    notify_managers(db, r.activity_id, f"志愿时长申诉待处理｜{act.title}",
                     f"{user.name}（{user.student_id}）对时长提出异议：\n"
                     f"{r.settled_hours():g}h → 申报 {body.claimed_hours:g}h\n"
                     f"理由：{reason}\n"

@@ -407,7 +407,7 @@ def test_本人审批时长申请会标出本人(client, admin, db, served):
     admin_user = db.query(User).filter(User.student_id == ADMIN).one()
     note = (db.query(Notification)
             .filter(Notification.user_id == admin_user.id,
-                    Notification.title == f"时长锁定已通过｜{act.title}").one())
+                    Notification.title == f"志愿活动结项已通过｜{act.title}").one())
     assert "【本人审批】" in note.content
 
 

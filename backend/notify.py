@@ -306,7 +306,7 @@ def notify_locked_dropout(db: OrmSession, enr, user: User, *,
     gap = max(0, capacity - enrolled)
     notify_managers(
         db, act.id,
-        f"[锁定后减员] {act.title}",
+        f"志愿者退出提醒｜{act.title}",
         f"{user.name}（{user.student_id}）"
         f"{_LOCKED_DROPOUT[what].format(where=where)}，因名单已锁定，"
         f"停止候补自动转正，如需补人，请在志愿者管理页面手动转正。\n"

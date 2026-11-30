@@ -163,10 +163,10 @@ def submit_lock_when_due(db: OrmSession) -> int:
             if act.stamped_reminded_at is None or act.stamped_reminded_at < since:
                 act.stamped_reminded_at = t
                 notify_managers(
-                    db, act.id, f"志愿活动请上传材料｜{act.title}",
+                    db, act.id, f"请上传活动材料｜{act.title}",
                     f"「{act.title}」的时长确认已结束，本该自动提交时长审核，"
                     f"但这是二级团体活动，还没有上传{'、'.join(missing)}。\n"
-                    f"请到活动管理「审核」页签上传。上传后系统将在一分钟内自动"
+                    f"请到活动管理 →「审核」页签上传。上传后系统将在一分钟内自动"
                     f"提交，也可直接点击「提交时长审核」。",
                     duty="hours", tab="review")
                 reminded += 1
@@ -178,7 +178,7 @@ def submit_lock_when_due(db: OrmSession) -> int:
                     db, act.id, f"请填写志愿北京活动名称｜{act.title}",
                     f"「{act.title}」的时长确认已结束，本该自动提交时长审核，"
                     f"但还没有填写志愿北京上的活动名称。\n"
-                    f"请到活动管理「审核」页签填写（可填多个），保存后系统将在一分钟内"
+                    f"请到活动管理 →「审核」页签填写（可填多个），保存后系统将在一分钟内"
                     f"自动提交；也可在「时长管理」直接点击「提交时长审核」。",
                     duty="hours", tab="review")
                 reminded += 1
@@ -234,7 +234,7 @@ def notify_managers_to_assign(db: OrmSession, act: Activity) -> None:
     notify_managers(db, act.id, f"报名已截止，请排岗｜{act.title}",
                     f"「{act.title}」报名已截止，仍有岗位未完成排班：\n"
                     f"{lines}\n"
-                    f"请进入活动管理「岗位设置」补全岗位，"
+                    f"请到活动管理 →「岗位设置」补全岗位，"
                     f"再到「志愿者管理」分配岗位。", duty="roster", tab="tree")
     logger.info("活动「%s」已截止，提醒管理者排岗：%s", act.title, "；".join(gaps))
 
@@ -288,7 +288,7 @@ def remind_stale_approvals(db: OrmSession) -> int:
                 continue
             _msgcenter.send_user(db, t, "custom",
                              data={"activity_id": act.id, "route": "approvals"},
-                             title=f"审批已等待 {waited} 小时｜{act.title}",
+                             title=f"志愿活动审批已等待 {waited} 小时｜{act.title}",
                              content=text)
         act.approval_reminded_at = now()
         logger.info("活动「%s」审批超时未处理，已提醒", act.title)
@@ -328,9 +328,9 @@ def remind_stale_feedback(db: OrmSession) -> int:
                 continue
             msgcenter.send_user(
                 db, t, "custom", data=data,
-                title=f"志愿者反馈已等待 {waited} 小时｜{fb.kind_label()}",
-                content=(f"一条志愿者反馈【{fb.kind_label()}】已提交 {waited} 小时未回复："
-                         f"「{brief}」\n请到「意见反馈 → 志愿者反馈」回复。"))
+                title=f"志愿活动反馈已等待 {waited} 小时｜{fb.kind_label()}",
+                content=(f"一条志愿活动反馈【{fb.kind_label()}】已提交 {waited} 小时未回复："
+                         f"「{brief}」\n请到「意见反馈 → 志愿活动反馈」回复。"))
         fb.reminded_at = now()
     db.commit()
     logger.info("志愿反馈超时未回复，已提醒 %d 条", len(rows))
@@ -425,13 +425,14 @@ def remind_stale_hours_requests(db: OrmSession) -> int:
             p for p in dept_council(db, act.approval_dept_id)
             if p.id not in copied]
         waited = int((t - req.created_at).total_seconds() // 3600)
-        text = (f"「{act.title}」的时长{req.kind_label()}申请已提交 {waited} 小时未处理。\n"
+        # 通知里说的是审批事项，不是申请的「锁定/解锁」：那两个字单看不知道在批什么
+        what = "志愿活动结项" if req.kind == "lock" else "志愿时长解锁"
+        text = (f"「{act.title}」的{what}申请已提交 {waited} 小时未处理。\n"
                 f"说明：{req.reason}\n请到「活动审批」通过或驳回。")
         for u in targets:
             msgcenter.send_user(db, u, "custom",
                                 data={"activity_id": act.id, "route": "approvals"},
-                                title=f"时长{req.kind_label()}审批已等待 {waited} 小时"
-                                      f"｜{act.title}",
+                                title=f"{what}审批已等待 {waited} 小时｜{act.title}",
                                 content=text)
         db.commit()
         sent += 1
@@ -476,7 +477,7 @@ def remind_stale_vb_confirms(db: OrmSession) -> int:
         for u in liaison.vb_contacts(db):
             msgcenter.send_user(
                 db, u, "custom", data={"activity_id": act.id, "route": "approvals"},
-                title=f"志愿北京待确认已等待 {waited} 小时｜{act.title}",
+                title=f"志愿北京立项待确认已等待 {waited} 小时｜{act.title}",
                 content=(f"「{act.title}」的志愿北京活动名称{liaison.names_text(r.names)}"
                          f"已推送 {waited} 小时未确认。\n"
                          f"请到志愿北京核对后，在「活动审批」确认或退回。"))
@@ -524,11 +525,11 @@ def remind_vb_resubmit(db: OrmSession) -> int:
             continue
         days = (t - last.handled_at).days
         notify_managers(
-            db, act.id, f"请重新提交志愿北京活动名称｜{act.title}",
+            db, act.id, f"志愿北京立项待重提｜{act.title}",
             f"「{act.title}」的志愿北京活动名称已被"
             f"{liaison.vb_dept_name(db)}退回 {days} 天，还没有重新提交。\n"
             f"退回理由：{last.reply}\n"
-            f"请到活动管理的「审核」页签修改名称后重新提交，活动才会标记为已完成。",
+            f"请到活动管理 →「审核」页签修改名称后重新提交，活动才会标记为已完成。",
             duty="hours", tab="review")
         db.commit()
         sent += 1
@@ -575,8 +576,7 @@ def send_duty_digests(db: OrmSession) -> int:
         duty = liaison.on_duty(db, dept)
 
         def block(title: str, lines: list[str]) -> str:
-            return f"【{title}】{len(lines)} 条\n" + (
-                "\n".join(f"· {x}" for x in lines) if lines else "· 无")
+            return f"【{title}】{_digest_counts(lines)}"
 
         for head in heads:
             msgcenter.send_user(
@@ -622,12 +622,14 @@ def send_duty_handover_reminders(db: OrmSession) -> int:
         _new, _done, waiting = _duty_digest_lines(db, dept, day_start)
         if waiting:
             pending_part = (
-                f"当前仍有 {len(waiting)} 条待办事项未处理：\n"
-                + "\n".join(f"· {x}" for x in waiting)
-                + "\n请尽快处理未完成任务，处理完毕后到「活动审批」页面办理值班交接。"
+                "一周值班即将结束。\n\n"
+                f"当前仍有 {len(waiting)} 条待办事项未处理：{_digest_counts(waiting)}。\n"
+                "请尽快处理未完成任务，处理完毕后到「活动审批」页面办理值班交接。"
             )
         else:
-            pending_part = "待办事项已全部处理完毕，请到「活动审批」页面办理值班交接。"
+            pending_part = (
+                "一周值班即将结束。\n\n"
+                "恭喜您，待办事项已全部处理完毕，请到「活动审批」页面办理值班交接。")
         msgcenter.send_user(
             db, duty, "custom", data={"route": "approvals"},
             title=f"值班交接提醒｜{dept.name}",
@@ -653,6 +655,30 @@ def _duty_reminder_due(db: OrmSession, dept: Department, duty: User, t
         return t.weekday() == 6
     return (t.weekday() == last.created_at.weekday()
             and t.date() > last.created_at.date())
+
+
+# 日报与交接提醒只写类别计数，不逐条列。前缀是 _duty_digest_lines 里每条
+# 人话的开头（见那里的 what = ...），类别名用审批人认得的事：进了「活动审批」
+# 页签办的事，只在这里叫得不一样（锁定/解锁写成人话里的结项/解锁申请）。
+_DIGEST_CATEGORIES = (
+    ("活动审批「", "活动审批"),
+    ("时长锁定「", "结项审批"),
+    ("时长解锁「", "解锁申请"),
+    ("时长补登「", "时长补登"),
+    ("志愿北京确认「", "志愿北京立项确认"),
+    ("志愿者反馈【", "志愿活动反馈"),
+)
+
+
+def _digest_counts(lines: list[str]) -> str:
+    """一串日报条目按类别计数：「活动审批 3 条、时长补登 2 条」。
+
+    0 条的类别不写；一条都没有写「无」——日报那一组和交接提醒都用它。
+    """
+    parts = [f"{label} {sum(1 for x in lines if x.startswith(prefix))} 条"
+             for prefix, label in _DIGEST_CATEGORIES
+             if any(x.startswith(prefix) for x in lines)]
+    return "、".join(parts) if parts else "无"
 
 
 def _duty_digest_lines(db: OrmSession, dept: Department, since
@@ -792,10 +818,11 @@ def release_stale_edit_locks(db: OrmSession) -> int:
             # 正文叫他重新点的也是它
             msgcenter.send_user(db, who, "custom",
                             title=f"报名已自动恢复｜{act.title}",
-                            content=f"您对「{act.title}」的编辑态超过 "
-                                    f"{rules.EDIT_LOCK_HOURS} 小时未保存，"
-                                    f"系统已自动解冻并恢复报名。\n"
-                                    f"如仍需调整，请重新点击「调整岗位」。",
+                            content=f"您对「{act.title}」的编辑态已超过 "
+                                    f"{rules.EDIT_LOCK_HOURS} 小时，"
+                                    f"系统已结束编辑态并恢复报名。\n"
+                                    f"期间的修改已生效；如仍需调整，"
+                                    f"请重新点击「调整岗位」。",
                             data={"activity_id": act.id, "route": "manage",
                                   "tab": "tree"})
         logger.info("活动「%s」编辑态超时，已自动解冻", act.title)
@@ -979,7 +1006,7 @@ def send_roster_digests(db: OrmSession) -> int:
         if not blocks:
             continue          # 这个活动一点变动都没有，不打扰
         act = db.get(Activity, activity_id)
-        notify_managers(db, act.id, f"[人员变动] {act.title}",
+        notify_managers(db, act.id, f"志愿活动人员变动日报｜{act.title}",
                         "\n\n".join(blocks), duty="roster", tab="roster")
         sent += 1
     if shifts:

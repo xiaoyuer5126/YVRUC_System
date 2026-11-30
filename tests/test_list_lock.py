@@ -189,7 +189,7 @@ def test_锁定后退出被记录_候补不顶上_通知管理者(client, admin,
     assert db.get(Enrollment, enr_id).cancel_type == "locked"
     assert _status(db, wl_id) == "waitlisted"
     assert "名单已锁定" in _roster(client, admin, g)["auto_promote_stop"]
-    assert len(inbox(db, "2025001", f"[锁定后减员] {act.title}")) == 1
+    assert len(inbox(db, "2025001", f"志愿者退出提醒｜{act.title}")) == 1
 
 
 def test_没锁定时退出不记录_候补照常顶上(client, admin, db, open_group, take_student):
@@ -202,7 +202,7 @@ def test_没锁定时退出不记录_候补照常顶上(client, admin, db, open_
     db.expire_all()
     assert db.get(Enrollment, enr_id).cancel_type == "normal"
     assert _status(db, wl_id) == "pending_confirm"
-    assert inbox(db, "2025001", f"[锁定后减员] {act.title}") == []
+    assert inbox(db, "2025001", f"志愿者退出提醒｜{act.title}") == []
 
 
 def test_锁定后放弃候补转正也通知管理者(client, admin, db, open_group, take_student):
@@ -215,12 +215,12 @@ def test_锁定后放弃候补转正也通知管理者(client, admin, db, open_g
     assert _cancel(client, taker, enr_id).json()["effect"] == "released"
     db.expire_all()
     assert _status(db, wl_id) == "pending_confirm"
-    assert inbox(db, "2025001", f"[锁定后减员] {act.title}") == []
+    assert inbox(db, "2025001", f"志愿者退出提醒｜{act.title}") == []
 
     _lock(client, admin, "shifts", g.id)
     r = _cancel(client, queued, wl_id)
     assert r.status_code == 200 and r.json()["effect"] == "abandoned", r.text
-    msgs = inbox(db, "2025001", f"[锁定后减员] {act.title}")
+    msgs = inbox(db, "2025001", f"志愿者退出提醒｜{act.title}")
     assert len(msgs) == 1, msgs
     assert "放弃了" in msgs[0].content and "停止候补自动转正" in msgs[0].content
 
@@ -244,14 +244,14 @@ def test_锁定后转正超时也通知管理者_日报也计(client, admin, db,
     assert enroll_logic.expire_stale_promotions(db) == 1
     db.expire_all()
     assert db.get(Enrollment, wl_id).cancel_type == "expired"
-    msgs = inbox(db, "2025001", f"[锁定后减员] {act.title}")
+    msgs = inbox(db, "2025001", f"志愿者退出提醒｜{act.title}")
     assert len(msgs) == 1 and "确认超时" in msgs[0].content, msgs
 
     # 日报也数这一条
     monkeypatch.setattr(config, "ROSTER_DIGEST_HOUR", 0)
     scheduled.send_roster_digests(db)
     notes = (db.query(Notification)
-             .filter(Notification.title == f"[人员变动] {act.title}").all())
+             .filter(Notification.title == f"志愿活动人员变动日报｜{act.title}").all())
     assert notes and "候补转正超时未确认：1 人。" in notes[-1].content, notes
 
 
@@ -501,7 +501,7 @@ def test_发布时补位排不上锁_汇总照发并提示(client, admin, db, op
     u = db.query(User).filter(User.student_id == first).one()
     assert db.query(Notification).filter(
         Notification.user_id == u.id,
-        Notification.title == f"活动变更提醒｜{act.title}").count() == 1
+        Notification.title == f"志愿活动信息变更｜{act.title}").count() == 1
     # 再点一次：已经不在编辑态，不会再发一份
     assert client.post(f"/api/staff/activities/{act.id}/publish-changes",
                        headers=admin).status_code == 409
@@ -656,6 +656,6 @@ def test_一键锁定缺组长的几个组合成一条提醒(client, admin, db, 
     _enroll(client, act, g, take_student())
     _enroll(client, act, g2, take_student())
     _all(client, admin, act, "lock-all", {"locked": True})
-    msgs = inbox(db, "2025001", f"组长空缺｜{act.title}")
+    msgs = inbox(db, "2025001", f"志愿活动组长空缺｜{act.title}")
     assert len(msgs) == 1
     assert "测试岗位" in msgs[0].content and "第二个岗位" in msgs[0].content

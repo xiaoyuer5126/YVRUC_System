@@ -146,8 +146,8 @@ def test_转交给部门也通知值班人(client, admin, db, liaison):
     r = client.post(f"/api/staff/activities/{aid}/transfer-approval", headers=admin,
                     json={"department_id": liaison.id, "reason": "二级团体的活动"})
     assert r.status_code == 200 and r.json()["assignee"] == "林骁"
-    assert is_approval_todo(inbox(db, LIAISON_CORE, f"转来一条待审批｜{act.title}"))
-    assert not inbox(db, LIAISON_HEAD, f"转来一条待审批｜{act.title}")
+    assert is_approval_todo(inbox(db, LIAISON_CORE, f"志愿活动待审批（转）｜{act.title}"))
+    assert not inbox(db, LIAISON_HEAD, f"志愿活动待审批（转）｜{act.title}")
 
 
 def test_值班人能看能拍_部长照样能拍(client, admin, db, liaison):
@@ -241,8 +241,8 @@ def test_时长审批通知值班人_值班人能拍(client, admin, db, liaison)
     r = client.post(f"/api/staff/activities/{act.id}/hours/lock-request",
                     headers=admin, json={})
     assert r.status_code == 200, r.text
-    assert is_approval_todo(inbox(db, LIAISON_CORE, f"时长锁定审批｜{act.title}"))
-    assert not inbox(db, LIAISON_HEAD, f"时长锁定审批｜{act.title}")
+    assert is_approval_todo(inbox(db, LIAISON_CORE, f"志愿活动结项审批｜{act.title}"))
+    assert not inbox(db, LIAISON_HEAD, f"志愿活动结项审批｜{act.title}")
 
     # 部长照样看得到
     assert act.id in [x["activity_id"] for x in
@@ -260,8 +260,8 @@ def test_时长审批通知值班人_值班人能拍(client, admin, db, liaison)
     r = client.post(f"/api/staff/activities/{act.id}/hours/unlock-request",
                     headers=admin, json={"reason": "漏记了两个人的时长"})
     assert r.status_code == 200
-    assert is_approval_todo(inbox(db, LIAISON_CORE, f"时长解锁申请｜{act.title}"))
-    assert not inbox(db, LIAISON_HEAD, f"时长解锁申请｜{act.title}")
+    assert is_approval_todo(inbox(db, LIAISON_CORE, f"志愿时长解锁申请｜{act.title}"))
+    assert not inbox(db, LIAISON_HEAD, f"志愿时长解锁申请｜{act.title}")
     r = client.post(f"/api/staff/hours-requests/{r.json()['id']}/decide",
                     headers=head, json={"approve": False, "reply": "先别动"})
     assert r.status_code == 200
@@ -319,11 +319,13 @@ def test_日报_九点前不发_九点后发一次(client, admin, db, liaison, m
     text = max(rows, key=lambda n: n.created_at).content
     w, h = db.get(Activity, waiting).title, db.get(Activity, handled).title
     assert "今日值班：林骁" in text
-    new_part, rest = text.split("【今日处理】")
-    done_part, pending_part = rest.split("【尚未处理】")
-    assert w in new_part and h in new_part
-    assert h in done_part and "林骁" in done_part
-    assert w in pending_part and h not in pending_part
+    new_part = text.split("【今日处理】")[0].split("【今日新增】")[1]
+    done_part, pending_part = text.split("【今日处理】")[1].split("【尚未处理】")
+    # 日报只写类别计数，不逐条列：活动名和逐条的处理人都不再出现
+    for part in (new_part, done_part, pending_part):
+        assert part.strip().startswith("活动审批") and part.strip().endswith("条")
+    assert w not in text and h not in text
+    assert "林骁" not in text.split("\n", 1)[1]
 
     # 同一天再扫（包括进程重启后）不发第二遍
     monkeypatch.setattr(scheduled, "now", lambda: _at(23, 30))
@@ -356,6 +358,18 @@ def test_日报_什么都没有就不发(client, db, monkeypatch, take_student):
         db.commit()
         db.delete(db.get(Department, dept.id))
         db.commit()
+
+
+def test_日报只写类别计数():
+    """日报与交接提醒的计数：各类别用审批人认得的名字，0 条的不写。"""
+    assert scheduled._digest_counts([]) == "无"
+    assert scheduled._digest_counts([
+        "活动审批「甲」", "活动审批「乙」", "时长锁定「丙」",
+        "时长解锁「丁」", "时长补登「戊」", "志愿北京确认「己」",
+        "志愿者反馈【问题】",
+    ]) == ("活动审批 2 条、结项审批 1 条、解锁申请 1 条、时长补登 1 条、"
+           "志愿北京立项确认 1 条、志愿活动反馈 1 条")
+    assert scheduled._digest_counts(["时长锁定「丙」"]) == "结项审批 1 条"
 
 
 # ======================= 部门能力开关 =======================

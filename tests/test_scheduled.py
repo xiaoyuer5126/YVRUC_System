@@ -257,7 +257,8 @@ def test_值班交接提醒每周一次_按接班的星期几(db, monkeypatch, e
                .filter(Notification.user_id == extra_core.id,
                        Notification.title == f"值班交接提醒｜{dept.name}")
                .first())
-        assert ntf is not None and "值班交接" in ntf.content
+        assert ntf is not None and "一周值班即将结束" in ntf.content
+        assert "条待办事项未处理" in ntf.content or "恭喜您" in ntf.content
         # 再下一周的周三 21:05 还会提醒
         monkeypatch.setattr(scheduled, "now", lambda: datetime(2026, 10, 28, 21, 5))
         assert scheduled.send_duty_handover_reminders(db) >= 1
@@ -288,4 +289,4 @@ def test_活动结束只通知正式报上名的人(db, make_activity, take_stud
     got = (db.query(Notification)
            .filter(Notification.user_id.in_([took.id, *others]),
                    Notification.title.contains(act.title)).all())
-    assert [(n.user_id, n.title) for n in got] == [(took.id, f"活动已结束｜{act.title}")]
+    assert [(n.user_id, n.title) for n in got] == [(took.id, f"志愿活动已结束｜{act.title}")]

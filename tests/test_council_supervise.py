@@ -56,7 +56,7 @@ def _stale_approval(client, admin, db) -> Activity:
 def _reminded(db, act) -> set[str]:
     db.expire_all()
     ids = {n.user_id for n in db.query(Notification)
-           .filter(Notification.title.startswith("审批已等待"),
+           .filter(Notification.title.startswith("志愿活动审批已等待"),
                    Notification.title.endswith(act.title)).all()}
     return {u.student_id for u in db.query(User).filter(User.id.in_(ids)).all()}
 

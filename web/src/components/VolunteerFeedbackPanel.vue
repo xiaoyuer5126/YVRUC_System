@@ -1,4 +1,4 @@
-<!-- 志愿者反馈的处理端：「意见反馈」页的志愿者反馈页签。管理员、会长团与对外联络部骨干、
+<!-- 志愿活动反馈的处理端：「意见反馈」页的志愿活动反馈页签。管理员、会长团与对外联络部骨干、
      部长都在这里处理。匿名的反馈后端不返回提交人，这里只显示「匿名志愿者」。
      回复框预填后端给的模板（reply_draft），处理人把【解决方法】换成具体内容。 -->
 <template>
@@ -21,7 +21,7 @@
     </div>
 
     <div v-loading="loading" class="list">
-      <el-empty v-if="!items.length && !loading" description="暂无志愿者反馈" />
+      <el-empty v-if="!items.length && !loading" description="暂无志愿活动反馈" />
       <div v-for="f in items" :key="f.id" class="item">
         <div class="item-head">
           <el-tag size="small" :type="f.status === 'handled' ? 'success' : 'warning'">
@@ -54,7 +54,7 @@
     </div>
     <Pager :page="page" :page-size="SIZE" :total="total" @change="goPage" />
 
-    <el-dialog v-model="replying" title="回复志愿者反馈" :width="narrow ? '94%' : '560px'"
+    <el-dialog v-model="replying" title="回复志愿活动反馈" :width="narrow ? '94%' : '560px'"
                append-to-body :before-close="guardReply" @opened="guardReply.snap">
       <div class="dim">【{{ current?.kind_label }}】{{ current?.content }}</div>
       <el-input v-model="reply" type="textarea" :rows="9" maxlength="2000" show-word-limit

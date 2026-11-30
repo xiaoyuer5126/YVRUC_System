@@ -219,7 +219,7 @@ def test_改组长任务时组长在兄弟岗位上也收得到(client, admin, d
                          json={"leader_task": "带队进场、清点人数"})
         assert r.status_code == 200, r.text
     notes = client.get("/api/me/notifications", headers=h).json()["items"]
-    n = next(x for x in notes if x["title"] == f"活动变更提醒｜{act.title}")
+    n = next(x for x in notes if x["title"] == f"志愿活动信息变更｜{act.title}")
     assert "组长任务" in n["content"] and "带队进场、清点人数" in n["content"]
 
 
@@ -271,7 +271,7 @@ def test_组长退选后不自动补位而是提醒管理者(client, admin, db,
     admin_user = db.query(User).filter(User.student_id == ADMIN).one()
     n = (db.query(Notification)
          .filter(Notification.user_id == admin_user.id,
-                 Notification.title == f"组长空缺｜{act.title}").count())
+                 Notification.title == f"志愿活动组长空缺｜{act.title}").count())
     assert n == 1, "管理者要收到（且只收到一条）重新指定的提醒"
 
 

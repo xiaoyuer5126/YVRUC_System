@@ -14,7 +14,7 @@ from conftest import ADMIN, POSITION_TEXT, editing, inbox, login, mk_shift
 
 
 def _alerts(db, act):
-    return inbox(db, ADMIN, f"组长空缺｜{act.title}")
+    return inbox(db, ADMIN, f"志愿活动组长空缺｜{act.title}")
 
 
 def _enroll(client, act, g, sid, pid=None):

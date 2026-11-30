@@ -591,7 +591,7 @@ def test_补招勾选的培训彩排一并报上(client, admin, db, act_with_pos
                                       AuditLog.summary.like("%连带报上彩排%")).count() == 1)
     u = student_row(db, sid)
     note = (db.query(Notification).filter(Notification.user_id == u.id,
-                                          Notification.title.like("您已被补招%")).one())
+                                          Notification.title.like("志愿活动报名成功%")).one())
     assert "排练厅" in note.content
 
 
@@ -662,7 +662,7 @@ def test_补招通知写明岗位与培训_点开进我的报名(client, admin, 
     assert _walkin(client, admin, g, sid, position_id=east.id,
                    attached_ids=[rehearsal]).status_code == 200
     [n] = _walkin_notice(client, sid, act)
-    assert n["title"] == f"您已被补招｜{act.title}"
+    assert n["title"] == f"志愿活动报名成功｜{act.title}"
     assert "岗位：东门引导" in n["content"] and "彩排" in n["content"]
     assert "如无法参加" in n["content"] and n["page"] == "/my"
 

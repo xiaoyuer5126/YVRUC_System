@@ -2535,8 +2535,8 @@ def hours_lock_request(activity_id: str, body: LockHoursBody | None = None,
 def _notify_lock_approvers(db: OrmSession, act: Activity, who: str,
                            reason: str) -> None:
     for approver in _hours_notify_targets(db, act):
-        notify(db, approver, f"时长锁定审批｜{act.title}",
-               f"{who}提交了「{act.title}」的志愿时长，等待校青协审核。\n"
+        notify(db, approver, f"志愿活动结项审批｜{act.title}",
+               f"{who}提交了「{act.title}」的志愿时长，等待校青协结项审核。\n"
                f"说明：{reason}\n志愿北京活动名称：{liaison.names_text(act.vb_names)}\n"
                f"通过后时长锁定，名称推给{liaison.vb_dept_name(db)}确认；"
                f"驳回则退回管理者修改。\n请到「活动审批」处理。",
@@ -2572,7 +2572,7 @@ def request_unlock(activity_id: str, body: UnlockRequestBody,
               target_id=act.id, target_label=act.title, activity_id=act.id,
               summary=f"申请解锁时长：{reason}")
     for approver in _hours_notify_targets(db, act):
-        notify(db, approver, f"时长解锁申请｜{act.title}",
+        notify(db, approver, f"志愿时长解锁申请｜{act.title}",
                f"{user.name} 申请解锁「{act.title}」已锁定的志愿时长。\n"
                f"理由：{reason}\n请到「活动审批」处理。",
                data={"activity_id": act.id, "route": "approvals"})
@@ -2635,9 +2635,9 @@ def decide_hours_request(request_id: str, body: HoursDecideBody,
                                 else f"驳回时长{req.kind_label()}申请：{reply}"))
     requester = db.get(User, req.requested_by)
     if requester is not None:
+        what = "志愿活动结项" if req.kind == "lock" else "志愿时长解锁"
         notify(db, requester,
-               f"时长{req.kind_label()}{'已通过' if body.approve else '未通过'}"
-               f"｜{act.title}",
+               f"{what}{'已通过' if body.approve else '未通过'}｜{act.title}",
                _decide_text(db, act, req, body.approve, marked_reply),
                data={"activity_id": act.id, "route": "manage", "tab": "hours"})
     db.commit()
@@ -2646,8 +2646,9 @@ def decide_hours_request(request_id: str, body: HoursDecideBody,
 
 def _decide_text(db: OrmSession, act: Activity, req, approve: bool,
                  reply: str) -> str:
+    what = "志愿活动结项" if req.kind == "lock" else "志愿时长解锁"
     if not approve:
-        return (f"时长{req.kind_label()}申请未通过。意见：{reply}\n"
+        return (f"{what}申请未通过。意见：{reply}\n"
                 + ("请修改后重新核准，再提交一次审批。" if req.kind == "lock"
                    else "如仍需修改，请补充说明后重新申请。"))
     tail = f"\n审批意见：{reply}" if reply else ""
