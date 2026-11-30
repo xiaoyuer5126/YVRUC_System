@@ -721,7 +721,8 @@ def enroll(activity_id: str, shift_id: str, body: EnrollBody,
                                        + extra)
             else:
                 msgcenter.send_user(db, user, "waitlist_queued", activity=act.title,
-                                shift=g.volunteer_label(), pos=wl_pos)
+                                shift=g.volunteer_label(), pos=wl_pos,
+                                confirm_hours=rules.PROMOTE_CONFIRM_HOURS)
             # 在 commit **之前**结算：commit 之后、结算之前那一瞬，这个号既在
             # 数据库里占着名额、又挂在在途里，别的请求对齐闸门时会把它减两遍，
             # 把有位子的人挡在外面。先结算的话最坏是 commit 失败时少还一个号

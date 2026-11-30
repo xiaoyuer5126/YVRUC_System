@@ -105,7 +105,7 @@ def test_已有场次的草稿不能改成补记录(client, admin):
     aid = make_draft(client, admin, proposal=False)
     r = client.patch(f"/api/staff/activities/{aid}", headers=admin,
                      json={"recruit_mode": "record"})
-    assert r.status_code == 409 and "场次" in r.json()["detail"]
+    assert r.status_code == 409 and "不设岗位" in r.json()["detail"]
 
 
 def test_审批前不能导入_通过即已结束(client, admin, db, take_student):
