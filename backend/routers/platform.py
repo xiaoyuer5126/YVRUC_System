@@ -398,6 +398,7 @@ def _settings_out(db: OrmSession) -> dict:
         items.append({
             "key": rule.key, "group": rule.group, "label": rule.label,
             "unit": rule.unit, "min": rule.lo, "max": rule.hi, "help": rule.help,
+            "kind": rule.kind,
             "value": row.value if row else rule.default(),
             "default": rule.default(),
             "updated_at": iso(row.updated_at) if row else None,
@@ -423,7 +424,9 @@ def put_settings(body: SettingsBody, request: Request,
             raise HTTPException(400, f"无此设置项：{key}")
         if not rule.lo <= value <= rule.hi:
             raise HTTPException(
-                400, f"「{rule.label}」要在 {rule.lo}～{rule.hi} {rule.unit}之间")
+                400, f"「{rule.label}」只能填 0（关闭）或 1（开启）"
+                if rule.kind == "switch"
+                else f"「{rule.label}」要在 {rule.lo}～{rule.hi} {rule.unit}之间")
     rows = {r.key: r for r in db.query(PlatformSetting).with_for_update()}
     current = {r.key: (rows[r.key].value if r.key in rows else r.default())
                for r in rules.RULES}
@@ -438,7 +441,7 @@ def put_settings(body: SettingsBody, request: Request,
         rule = rules.BY_KEY[key]
         if value == current[key]:
             continue
-        changes.append(f"{rule.label} {current[key]}→{value}")
+        changes.append(f"{rule.label} {rule.show(current[key])}→{rule.show(value)}")
         row = rows.get(key)
         # 改回默认值就删掉这一行：以后 config.py 的默认值调整了，这一项跟着变
         if value == rule.default():

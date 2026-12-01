@@ -478,6 +478,7 @@ FEEDBACK_CONTACT_MAX = 64
 # 服务描述字数、证明材料与照片的份数与单份大小。
 # 时长上限比补记录名单（RECORD_WARN_HOURS 只提示不拦）严：那边是管理者整理
 # 的整批名单，这边是本人一条条填的，填错一个 0 就是几十小时。
+CLAIM_ENABLED = 1          # 是否受理新的补登，平台设置里改（rules.CLAIM_ENABLED）
 CLAIM_HOURS_MAX = 24
 CLAIM_PER_HOUR = 3
 CLAIM_DESC_MIN = 20
