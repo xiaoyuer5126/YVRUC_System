@@ -157,7 +157,7 @@ def test_上报的事件带页面和源码位置且不带个人信息(client, ma
     import sentry_sdk
 
     r = client.post("/api/client-errors", json=_report(),
-                    headers={"User-Agent": "Mozilla/5.0 测试"})
+                    headers={"User-Agent": "Mozilla/5.0 (e2e)"})
     assert r.json() == {"enabled": True, "accepted": True}
     sentry_sdk.flush()
     assert len(sdk) == 1
@@ -174,7 +174,7 @@ def test_上报的事件带页面和源码位置且不带个人信息(client, ma
     assert exc["stacktrace"]["frames"][-1]["filename"] == "src/views/ActivityDetailView.vue"
     # 是浏览器里的错，不是「POST /api/client-errors」这个上报接口的错
     assert "/api/client-errors" not in text
-    assert event["request"]["headers"] == {"User-Agent": "Mozilla/5.0 测试"}
+    assert event["request"]["headers"] == {"User-Agent": "Mozilla/5.0 (e2e)"}
     assert event["breadcrumbs"]["values"][0]["message"] == "选中"
 
 

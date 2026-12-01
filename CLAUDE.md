@@ -34,7 +34,7 @@
 ## 验证
 
 在 cheese 上开发的 agent 不搭本地环境，提交推送后看 GitHub CI 的结果：全量 pytest、
-`vuecheck` / `spacecheck`、页面自检都在里面。
+`vuecheck` / `spacecheck`、页面自检和点击测试都在里面。
 
 人开发者在自己的机器上、环境齐备时，改完至少跑这几样，结果如实写进提交说明：
 
@@ -46,6 +46,10 @@ cd web && npx vite build
 
 测试容器（compose 的 tests 服务）与 `tests/conftest.py` 都强制清空了学校对接参数，
 conftest 还堵住了 urllib 出网，全量 pytest 不会触达学校接口。
+
+**新做的功能要顺手补点击测试**（`e2e/`，Playwright）：按用户会怎么点，把这个功能的
+主要操作走一遍，断言结果对、没有 JS 报错。写法和本机怎么跑见 `e2e/README.md`；CI 的
+「页面自检」里自动跑，失败同样不合并。只改后端接口、页面上没有新操作的，补后端测试即可。
 
 页面检查（`scripts/viewcheck.mjs`，手机 390×844、桌面 1440×900 两个视口）在 CI 的
 「页面自检」里跑：PR 改到 web/、backend/、scripts/ 时自动执行，出 ✗ 不合并。红了先看

@@ -1,0 +1,12 @@
+{
+  "name": "yvruc-e2e",
+  "private": true,
+  "description": "主要流程的点击测试（Playwright），在 CI 的「页面自检」里跑，见 e2e/README.md",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}

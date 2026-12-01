@@ -57,11 +57,11 @@ jobs:
             fi
           fi
           echo "run=true" >> "$GITHUB_OUTPUT"
-          # 页面自检只在改到页面、接口、脚本或编排时跑；直接推送和手动触发一律跑
+          # 页面自检（含点击测试）只在改到页面、接口、脚本、点击测试或编排时跑；直接推送和手动触发一律跑
           pages=true
           if [ "$EVENT" = pull_request ]; then
             gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' > files.txt
-            grep -qE '^(web|backend|scripts)/|^docker-compose(\.[a-z-]+)?\.yml$|^\.github/workflows/ci\.yml$' files.txt \
+            grep -qE '^(web|backend|scripts|e2e)/|^docker-compose(\.[a-z-]+)?\.yml$|^\.github/workflows/ci\.yml$' files.txt \
               || pages=false
           fi
           echo "pages=$pages" >> "$GITHUB_OUTPUT"
@@ -155,8 +155,9 @@ jobs:
         run: sh scripts/nginxcheck.sh
 
   # 起全栈、导入演示数据，用 runner 自带的 Chrome 在手机和桌面两个视口各跑一遍
-  # viewcheck。任一页出 ✗ 这个 job 就红；出 ✗ 的页面截图、两遍的输出和后端日志
-  # 打包成附件 viewcheck，在这次运行的 Summary 页下载，或 `gh run download`。
+  # viewcheck，再跑点击测试（e2e/）。任一页出 ✗、任一条流程失败这个 job 就红；
+  # 出 ✗ 的页面截图、两遍的输出、点击测试的报告与失败截图和后端日志打包成附件
+  # viewcheck，在这次运行的 Summary 页下载，或 `gh run download`。
   pages:
     name: 页面自检
     needs: scope
@@ -187,6 +188,7 @@ jobs:
           echo "$h" | grep -qi '^content-security-policy:' || { echo "缺 CSP 头"; exit 1; }
           if echo "$h" | grep -i '^content-security-policy:' | grep -qi cloudflare; then echo "CSP 里还有 Cloudflare 放行"; exit 1; fi
       - name: 导入演示数据
+        id: seed
         run: docker compose --profile seed run --rm seed
       - uses: actions/setup-node@v7
         with:
@@ -202,6 +204,15 @@ jobs:
           node scripts/viewcheck.mjs /tmp/viewcheck 390 844 | tee /tmp/viewcheck/390.txt || rc=1
           node scripts/viewcheck.mjs /tmp/viewcheck 1440 900 | tee /tmp/viewcheck/1440.txt || rc=1
           exit $rc
+      # 主要流程的点击测试（e2e/，写法见 e2e/README.md）：真浏览器在演示数据上报名、
+      # 审批、签到……每一步查结果和 JS 报错。viewcheck 红了也照跑，两样结果都看得到
+      - name: 点击测试（主要流程）
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
+        working-directory: e2e
+        env:
+          CHROME: /usr/bin/google-chrome
+          CI: "1"
+        run: npm ci --no-audit --no-fund && npx playwright test
       - name: 收后端日志
         if: failure()
         run: |
@@ -216,4 +227,6 @@ jobs:
             /tmp/viewcheck/1440.txt
             /tmp/viewcheck/compose.log
             /tmp/viewcheck/shots/
+            e2e/report/
+            e2e/results/
           retention-days: 7
