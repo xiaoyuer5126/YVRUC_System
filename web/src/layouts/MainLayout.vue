@@ -74,7 +74,8 @@
              否则他点了保存没生效，会以为系统坏了 -->
         <el-alert v-if="isTrainee()" type="warning" :closable="false" show-icon
                   class="trainee-bar" :title="t('您当前是部门成员（学习权限）：可以走完每一个流程，但提交时不会真正保存')" />
-        <router-view />
+        <!-- 转接走的旧账号：别的接口都不让调，页面不渲染，只留下面那个提示 -->
+        <router-view v-if="!mergedTo" />
       </el-main>
     </el-container>
 
@@ -97,6 +98,17 @@
     <ProfileDialog ref="profileDialog" />
     <!-- 意见反馈：任何身份都能提，入口在右上角菜单与窄屏抽屉 -->
     <FeedbackDialog ref="feedbackDialog" />
+    <!-- 学号变更后转接走的旧账号：只能退出，改用新学号登录 -->
+    <el-dialog :model-value="!!mergedTo" :title="t('该学号已转接')" :width="narrow ? '94%' : '420px'"
+               :show-close="false" :close-on-click-modal="false" :close-on-press-escape="false"
+               append-to-body>
+      <p style="margin:0;line-height:1.6">
+        {{ t('学号 {0} 的记录已转接到新学号 {1}，请退出后用新学号登录。', [auth.user?.student_id, mergedTo]) }}
+      </p>
+      <template #footer>
+        <el-button type="primary" @click="onCommand('logout')">{{ t('退出登录') }}</el-button>
+      </template>
+    </el-dialog>
     <!-- 用户协议与隐私政策：没同意过当前版本就弹，同意之前别的弹窗都先不弹 -->
     <LegalConsentDialog :open="needsConsent" @decline="onCommand('logout')" />
     <!-- 平台公告：登录后第一次进平台时弹一次 -->
@@ -153,8 +165,11 @@ const identityLabel = computed(() => {
 // 抽屉里点的若是当前页，el-menu 不触发 select，这里兜住
 watch(() => route.path, () => { drawer.value = false })
 
+// 学号变更转接走的旧账号：后端只认「我是谁」和退出，其余一律拒
+const mergedTo = computed(() => auth.user?.merged_to || '')
+
 async function poll() {
-  if (!auth.user) return
+  if (!auth.user || mergedTo.value) return
   try {
     // 只问数字：完整那个接口会把一页通知的正文一并拉回来，
     // 而这儿只用得上一个 unread。30 秒一次 × 每个开着的页面，省下来不少
@@ -211,10 +226,11 @@ async function showAnnouncement() {
 // 协议同意框在最前：没同意之前公告、资料表单都不弹，免得几个弹窗叠在一起、
 // 关不掉的同意框还被压在下面。同意之后（或者刷新用户信息发现别的设备上已经
 // 同意过）再接着弹
-const needsConsent = computed(() => !!auth.user && auth.user.legal_version !== LEGAL_VERSION)
+const needsConsent = computed(() => !!auth.user && !mergedTo.value
+                                    && auth.user.legal_version !== LEGAL_VERSION)
 let afterConsentDone = false
 function afterConsent() {
-  if (afterConsentDone || needsConsent.value) return
+  if (afterConsentDone || needsConsent.value || mergedTo.value) return
   afterConsentDone = true
   showAnnouncement()
   // 学生资料未完善 → 强制弹出（不可关闭），补全前不可报名

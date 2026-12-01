@@ -1,4 +1,4 @@
-<!-- 平台设置：只有管理员能进。业务规则的可调参数按组分页签，最后一个页签是平台公告。
+<!-- 平台设置：只有管理员能进。业务规则的可调参数按组分页签，最后是平台公告和账号转接。
      参数的名称、单位、可填范围都由后端给（/api/staff/settings），这里不抄第二份。 -->
 <template>
   <div class="page page-wide">
@@ -6,8 +6,10 @@
     <el-tabs v-model="tab">
       <el-tab-pane v-for="g in groups" :key="g" :label="g" :name="g" />
       <el-tab-pane label="平台公告" name="announcement" />
+      <el-tab-pane label="账号转接" name="transfer" />
     </el-tabs>
     <AnnouncementPanel v-if="tab === 'announcement'" />
+    <TransferAdminPanel v-else-if="tab === 'transfer'" />
     <el-card v-else shadow="never" v-loading="loading">
       <p class="dim page-note">
         保存后立即生效，全平台稍后按新值执行；修改记入操作日志。
@@ -56,6 +58,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api, fmtDT } from '../api'
 import AnnouncementPanel from '../components/AnnouncementPanel.vue'
+import TransferAdminPanel from '../components/TransferAdminPanel.vue'
 
 const route = useRoute()
 const loading = ref(false)
