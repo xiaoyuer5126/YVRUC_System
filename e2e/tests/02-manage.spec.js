@@ -62,7 +62,8 @@ test.describe.serial('新建活动到审批通过', () => {
     await expect(dlg).toBeVisible()
     await dlg.getByRole('button', { name: '确认通过' }).click()
     await toast(page, '已通过')
-    await expect(page.getByText(title)).toHaveCount(0)
+    // 审过的卡片从待审列表里撤掉（提示条里也带着活动名，所以只看卡片）
+    await expect(page.locator('.el-card').filter({ hasText: title })).toHaveCount(0)
     const d = await api(admin, 'GET', `/api/staff/activities?q=${encodeURIComponent(title)}&size=5`, undefined, 'admin')
     expect(d.items.find(a => a.id === actId)?.status).toBe('published')
   })
