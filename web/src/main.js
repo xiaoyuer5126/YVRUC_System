@@ -4,11 +4,14 @@ import 'element-plus/dist/index.css'
 import App from './App.vue'
 import * as icons from './icons'
 import { elLocale } from './i18n'
+import { installErrorReport } from './errorReport'
 import { router } from './router'
 import { watchVersion } from './version'
 import './styles.css'
 
 const app = createApp(App)
+// 最先装上：后面注册组件、挂载时抛的错也要报得出来
+installErrorReport(app)
 // 图标在 icons.js 里逐个列出，那里写了为什么不整包注册
 for (const [name, comp] of Object.entries(icons)) {
   app.component(name, comp)

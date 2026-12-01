@@ -238,7 +238,8 @@ def error_key(event: dict) -> str:
 
 
 def _note_frequency(event: dict) -> None:
-    if not _enabled or not config.SENTRY_ALERT_THRESHOLD:
+    if not _enabled or not (config.SENTRY_ALERT_THRESHOLD
+                            or config.SENTRY_FRONTEND_ALERT_THRESHOLD):
         return
     # 性能追踪的事件（每个请求一条）从同一个钩子过，但它不是错误，不参与计数
     if event.get("type") == "transaction":
@@ -248,15 +249,29 @@ def _note_frequency(event: dict) -> None:
     locks.note_error(error_key(event), config.SENTRY_ALERT_WINDOW_MINUTES * 60)
 
 
+# 前端事件的 transaction 以它开头（见 client_errors.build_event）
+FRONTEND_PREFIX = "前端 "
+
+
+def _threshold(key: str) -> int:
+    where = key.partition("|")[2]
+    if where.startswith(FRONTEND_PREFIX):
+        return config.SENTRY_FRONTEND_ALERT_THRESHOLD
+    return config.SENTRY_ALERT_THRESHOLD
+
+
 def alert_frequent(db: OrmSession) -> int:
-    """同一个错误在一个窗口里超过阈值，给管理员推一条站内通知，返回推了几种错误。
+    """同一个错误在一个窗口里到了阈值，给管理员推一条站内通知，返回推了几种错误。
 
     窗口是固定的时间桶，只看当前这一桶（见 locks 里「错误频次」那一节）。
+    后端错误按 SENTRY_ALERT_THRESHOLD 算（偶发几条是常态，刷屏才提醒）；页面上的
+    错误按 SENTRY_FRONTEND_ALERT_THRESHOLD 算，默认出现一次就提醒：按钮点了报错
+    这种问题，用户多半不会来说，等它攒够次数可能要好几天。
 
     同一个错误一天只推一次：这条通知要是跟着错误一起刷屏，管理员会先把通知关掉，
     再也不看——那就连第一条也白发了。
     """
-    if not config.SENTRY_ALERT_THRESHOLD:
+    if not config.SENTRY_ALERT_THRESHOLD and not config.SENTRY_FRONTEND_ALERT_THRESHOLD:
         return 0
     from . import locks
     from .models import User
@@ -264,7 +279,7 @@ def alert_frequent(db: OrmSession) -> int:
 
     window = config.SENTRY_ALERT_WINDOW_MINUTES * 60
     hot = sorted((n, key) for key, n in locks.error_counts(window).items()
-                 if n >= config.SENTRY_ALERT_THRESHOLD)
+                 if _threshold(key) and n >= _threshold(key))
     sent = 0
     for count, key in hot:
         if not locks.claim_once(f"errmon:{key}:{date.today().isoformat()}",
@@ -273,14 +288,22 @@ def alert_frequent(db: OrmSession) -> int:
         kind, _, where = key.partition("|")
         admins = (db.query(User)
                   .filter(User.roles.contains(["admin"])).all())
-        content = (f"最近 {config.SENTRY_ALERT_WINDOW_MINUTES} 分钟内"
-                   f"「{kind}」出现 {count} 次"
-                   + (f"，出错的接口是 {where}。" if where else "。")
-                   + "堆栈在错误监控里看（地址见部署文档）。"
-                     "同一个错误今天不再提醒。")
+        if where.startswith(FRONTEND_PREFIX):
+            title = "页面报错"
+            content = (f"最近 {config.SENTRY_ALERT_WINDOW_MINUTES} 分钟内，页面"
+                       f" {where[len(FRONTEND_PREFIX):]} 上出现「{kind}」{count} 次。"
+                       "用户在这一页的操作可能没有成功。堆栈在错误监控里看"
+                       "（地址见部署文档）。同一个错误今天不再提醒。")
+        else:
+            title = "后端报错频繁"
+            content = (f"最近 {config.SENTRY_ALERT_WINDOW_MINUTES} 分钟内"
+                       f"「{kind}」出现 {count} 次"
+                       + (f"，出错的接口是 {where}。" if where else "。")
+                       + "堆栈在错误监控里看（地址见部署文档）。"
+                         "同一个错误今天不再提醒。")
         for u in admins:
             if u.has_role("admin", real=True):
-                notify(db, u, "后端报错频繁", content)
+                notify(db, u, title, content)
         db.commit()
         logger.warning("错误频次告警：%s 在 %d 分钟内 %d 次", key,
                        config.SENTRY_ALERT_WINDOW_MINUTES, count)

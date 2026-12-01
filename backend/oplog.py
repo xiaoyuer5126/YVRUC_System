@@ -37,8 +37,9 @@ logger = logging.getLogger(__name__)
 
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
-# 记了也没用的写请求：下载票据只是换一张一分钟的票，真正的下载另记一条
-SKIP_HANDLERS = {"download_ticket"}
+# 记了也没用的写请求：下载票据只是换一张一分钟的票，真正的下载另记一条；
+# 前端报错的转报不改任何数据，事件在错误监控里
+SKIP_HANDLERS = {"download_ticket", "report_client_error"}
 
 # 操作类型：页面上按它筛
 KIND_LABELS = {"login": "登录", "download": "导出/下载", "create": "提交",

@@ -9,7 +9,12 @@ COPY web/package.json web/package-lock.json ./
 RUN npm ci --registry=$NPM_REGISTRY --no-audit --no-fund
 
 COPY web/ ./
-RUN npm run build
+# 构建出的 .map 挪出 dist：站点目录里不能有它（公开 sourcemap 等于公开整份前端
+# 源码），只拷给后端还原报错堆栈用，见 web/sourcemaps.sh
+RUN npm run build \
+ && mkdir -p /src/sourcemaps \
+ && find dist -name '*.map' -exec mv {} /src/sourcemaps/ \; \
+ && ! find dist -name '*.map' | grep -q .
 
 
 # 主线版 nginx：安全修复随版本发布，扫描器按 Server 头里的版本号匹配 CVE，
@@ -27,6 +32,8 @@ COPY web/nginx-shared.conf /etc/nginx/snippets/yvruc-shared.conf
 # /etc/nginx/conf.d/default.conf（YVRUC_TRUSTED_PROXY_CIDR 见 compose）
 COPY web/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /src/web/dist /usr/share/nginx/html
+COPY --from=build /src/sourcemaps /srv/sourcemaps
+COPY --chmod=755 web/sourcemaps.sh /docker-entrypoint.d/40-yvruc-sourcemaps.sh
 
 # 内测与本机调试监听 80，生产监听 443。两个都声明，用哪个形态都不用改镜像。
 EXPOSE 80 443
