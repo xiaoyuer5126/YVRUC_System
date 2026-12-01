@@ -93,7 +93,12 @@
     note('DOMContentLoaded');
     if (debug) showDebug();
   });
-  w.addEventListener('load', function () { st.loadAt = now(); note('load'); });
+  w.addEventListener('load', function () {
+    st.loadAt = now();
+    note('load');
+    // 入口脚本的 load 在它执行完（也就是挂载之后）才触发，诊断层这时再刷新一次
+    setTimeout(refreshDebug, 0);
+  });
   w.addEventListener('pageshow', function (e) { if (e.persisted) note('从往返缓存恢复'); });
   d.addEventListener('visibilitychange', function () { note(d.hidden ? '切到后台' : '回到前台'); });
 
