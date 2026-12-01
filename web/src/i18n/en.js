@@ -974,7 +974,7 @@ export default {
   '学号 {0} 的记录已转接至新学号 {1}，请退出改用新学号登录。': 'Records under student ID {0} have been transferred to your new student ID {1}. Please sign out and sign in with the new ID.',
   '在本平台有旧账号的，可点此转接': 'Have an old account on this platform? Transfer it here.',
   '转接旧账号': 'Transfer old account',
-  '本校升学后学号变更的，可将旧学号下的报名、签到、时长等记录转入当前账号。转接后旧学号停用。': 'New student ID after further study? Move sign-ups, check-ins and hours from your old ID to this account. The old ID can no longer sign in afterwards.',
+  '本校升学后学号变更的，可将旧学号下的报名、签到、时长等记录转入当前账号。转接后旧学号停用。': 'New student ID after further study? Move sign-ups, check-ins and hours from your old ID to this account. The old ID will be deactivated afterwards.',
   '旧学号': 'Old student ID',
   '旧账号微信号': 'WeChat ID on old account',
   '在平台上填写的微信号': 'The WeChat ID you entered back then',
