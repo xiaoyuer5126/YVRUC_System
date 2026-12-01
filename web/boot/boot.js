@@ -79,7 +79,8 @@
     if (e.error && e.error.stack) line += '\n' + e.error.stack;
     pushErr('error ' + line);
   }, true);
-  w.addEventListener('load', function (e) {
+  // 元素的 load 事件不经过 window（DOM 规范的特例），只能挂在 document 上捕获
+  d.addEventListener('load', function (e) {
     var t = e.target;
     if (t && t.tagName && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) {
       loaded[where(t.src || t.href)] = '成功';
@@ -97,7 +98,9 @@
     st.loadAt = now();
     note('load');
     // 入口脚本的 load 在它执行完（也就是挂载之后）才触发，诊断层这时再刷新一次
+    // 按路由懒加载的页面脚本在这之后才下完，过一会儿再刷新一次
     setTimeout(refreshDebug, 0);
+    setTimeout(refreshDebug, 1500);
   });
   w.addEventListener('pageshow', function (e) { if (e.persisted) note('从往返缓存恢复'); });
   d.addEventListener('visibilitychange', function () { note(d.hidden ? '切到后台' : '回到前台'); });
@@ -126,7 +129,7 @@
     var res = p.getEntriesByType('resource');
     for (i = 0; i < res.length && out.length < 30; i++) {
       en = res[i];
-      if (en.initiatorType !== 'script' && en.initiatorType !== 'link' && en.initiatorType !== 'other') continue;
+      if (/^(img|image|xmlhttprequest|fetch|beacon)$/.test(en.initiatorType)) continue;
       out.push('  ' + where(en.name) + ' ' + Math.round(en.duration) + 'ms ' +
         (en.transferSize === 0 ? '本地缓存' : en.transferSize + 'B') +
         (en.responseStatus ? ' ' + en.responseStatus : ''));
