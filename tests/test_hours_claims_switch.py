@@ -71,6 +71,9 @@ def test_关闭前提交的照常审批_撤销_导出(client, db, admin, liaison
     sid = take_student()
     me = login(client, sid)
     head = login(client, LIAISON_HEAD)
+    # 要先交四条：放宽每小时条数上限
+    assert client.put("/api/staff/settings", headers=admin,
+                      json={"values": {"CLAIM_PER_HOUR": 10}}).status_code == 200
     ok = _submit(client, me, title="关闭前登记的第一场", hours="4").json()["id"]
     bad = _submit(client, me, title="关闭前登记的第二场", day="2026-03-06").json()["id"]
     gone = _submit(client, me, title="关闭前登记的第三场", day="2026-03-07").json()["id"]
