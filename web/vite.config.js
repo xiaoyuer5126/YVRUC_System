@@ -21,7 +21,8 @@ function bootScript() {
     transformIndexHtml: {
       order: 'post',
       handler(html) {
-        const code = read('./boot/boot.js')
+        // 换行统一成 LF：Windows 上 core.autocrlf 检出的是 CRLF，hash 会跟着变
+        const code = read('./boot/boot.js').replace(/\r\n/g, '\n')
         if (/<\/script/i.test(code)) throw new Error('web/boot/boot.js 里不能出现 </script')
         const hash = `'sha256-${createHash('sha256').update(code, 'utf8').digest('base64')}'`
         if (!read('./nginx-shared.conf').includes(hash)) {
