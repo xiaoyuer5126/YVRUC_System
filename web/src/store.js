@@ -8,10 +8,11 @@ const IDENTITY_KEY = 'yvruc_active_identity'
 // 平台公告只在登录时弹一次：登录成功打上这个标记，主框架弹过就清掉。
 // 放 sessionStorage：登录完刷新页面还没看到也照样弹，开新标签页不会再弹
 const ANNOUNCE_KEY = 'yvruc_announce_pending'
-const storedUser = JSON.parse(localStorage.getItem('yvruc_user') || 'null')
+const USER_KEY = 'yvruc_user'
+const storedUser = readStoredUser()
 // 登录令牌只在 HttpOnly cookie 里，页面脚本碰不到；本地存储里不该有令牌，
 // 见到就删，别让它留在磁盘上被脚本读走
-localStorage.removeItem('yvruc_token')
+try { localStorage.removeItem('yvruc_token') } catch { /* 存储不可用 */ }
 
 // 是否已登录看本地有没有用户信息。cookie 过期了这里还会以为登着，
 // 第一个请求回 401 时由 api.js 的 sessionExpired 清掉、送回登录页
@@ -23,7 +24,7 @@ export const auth = reactive({
 
 // 本标签页切到过、且仍持有的视角就沿用；否则（新开页面、换号登录、身份被调整）
 // 按身份取默认
-const storedIdentity = sessionStorage.getItem(IDENTITY_KEY) || ''
+const storedIdentity = (() => { try { return sessionStorage.getItem(IDENTITY_KEY) || '' } catch { return '' } })()
 auth.activeIdentity = storedUser && (storedUser.roles || []).includes(storedIdentity)
   ? storedIdentity
   : (storedUser ? pickDefaultIdentity(storedUser) : '')
@@ -31,10 +32,32 @@ auth.activeIdentity = storedUser && (storedUser.roles || []).includes(storedIden
 // 顶栏铃铛的未读数：主框架轮询写它，消息页标已读后立刻改，不用等下一轮轮询
 export const unreadState = reactive({ count: 0 })
 
-export function setAuth(user) {
+// 本地存的用户信息在模块加载时就解析，坏了会让主程序起不来、整页白屏，而且
+// 刷新也好不了（存储还在）。所以解析不了、或不是带 id 的对象，就当没登录并删掉。
+// 有的内置浏览器禁用了存储，一碰就抛 SecurityError，也当没登录。
+function readStoredUser() {
+  try {
+    const u = JSON.parse(localStorage.getItem(USER_KEY) || 'null')
+    if (u && typeof u === 'object' && u.id != null) return u
+    localStorage.removeItem(USER_KEY)
+  } catch {
+    try { localStorage.removeItem(USER_KEY) } catch { /* 存储不可用 */ }
+  }
+  return null
+}
+
+/** 接口回来的用户信息写进 auth 和本地存储。不是对象（接口被拦截、回了网页）就不动：
+ *  JSON.stringify(undefined) 存进去是字符串 "undefined"，下次打开会解析失败。 */
+export function saveUser(user) {
+  if (!user || typeof user !== 'object') return false
   auth.user = user
+  localStorage.setItem(USER_KEY, JSON.stringify(user))
+  return true
+}
+
+export function setAuth(user) {
+  if (!saveUser(user)) throw new Error('登录接口没有返回用户信息')
   auth.activeIdentity = pickDefaultIdentity(user)
-  localStorage.setItem('yvruc_user', JSON.stringify(user))
   sessionStorage.setItem(IDENTITY_KEY, auth.activeIdentity)
   sessionStorage.setItem(ANNOUNCE_KEY, '1')
 }
@@ -64,7 +87,7 @@ function pickDefaultIdentity(user) {
 export function clearAuth() {
   auth.user = null
   auth.activeIdentity = ''
-  localStorage.removeItem('yvruc_user')
+  localStorage.removeItem(USER_KEY)
   sessionStorage.removeItem(IDENTITY_KEY)
   sessionStorage.removeItem(ANNOUNCE_KEY)
 }

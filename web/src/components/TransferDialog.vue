@@ -48,7 +48,7 @@
 import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api'
-import { auth } from '../store'
+import { saveUser } from '../store'
 import { t } from '../i18n'
 import { useNarrow } from '../composables/useNarrow'
 
@@ -92,8 +92,7 @@ async function confirm() {
   confirming.value = true
   try {
     const d = await api.post('/api/me/transfer/confirm', { code: code.value.trim() })
-    auth.user = d.user
-    localStorage.setItem('yvruc_user', JSON.stringify(d.user))
+    saveUser(d.user)
     visible.value = false
     ElMessage.success(t('转接完成，旧账号的记录已转入当前账号'))
     emit('done', d.user)

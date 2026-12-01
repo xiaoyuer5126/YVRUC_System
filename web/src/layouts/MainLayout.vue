@@ -122,7 +122,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { isNavigationFailure, NavigationFailureType, useRoute, useRouter } from 'vue-router'
 import { ArrowDown, Bell, ChatDotRound, Check, Fold } from '@element-plus/icons-vue'
 import { api } from '../api'
-import { auth, clearAuth, isTrainee, ROLE_LABELS, takeAnnouncementTurn, unreadState } from '../store'
+import { auth, clearAuth, isTrainee, ROLE_LABELS, saveUser, takeAnnouncementTurn, unreadState } from '../store'
 import { switchIdentity } from '../router'
 import { useNarrow } from '../composables/useNarrow'
 import { isEn, t } from '../i18n'
@@ -205,8 +205,7 @@ watch(() => route.query.feedback, openFeedbackFromQuery)
 async function refreshUser() {
   try {
     const d = await api.get('/api/auth/me', { silent: true })
-    auth.user = d.user
-    localStorage.setItem('yvruc_user', JSON.stringify(d.user))
+    saveUser(d.user)
   } catch { /* 静默：401 由 api 层处理 */ }
 }
 

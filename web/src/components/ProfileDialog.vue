@@ -67,7 +67,7 @@ import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useCloseGuard } from '../composables/closeGuard'
 import { api } from '../api'
-import { auth } from '../store'
+import { auth, saveUser } from '../store'
 import TransferDialog from './TransferDialog.vue'
 import VbRegisterTip from './VbRegisterTip.vue'
 import { t } from '../i18n'
@@ -135,8 +135,7 @@ async function save() {
     const d = await api.put('/api/me/profile', {
       phone, wechat, campus, id_card: noId ? '' : idCard, no_mainland_id: noId,
     })
-    auth.user = d.user
-    localStorage.setItem('yvruc_user', JSON.stringify(d.user))
+    saveUser(d.user)
     const wasForced = forced.value
     visible.value = false
     ElMessage.success(t(wasForced ? '个人资料已完善，现在可以报名志愿活动了'

@@ -4,3 +4,7 @@
 # 带 \r 到 Linux 服务器或容器里，会报 "$'\r': command not found"，而在 Windows 的
 # Git Bash 里跑又看不出问题——等部署时才炸。钉成 LF 后，检出与提交两头都是 LF。
 *.sh text eol=lf
+
+# 首页兜底脚本按内容的 sha256 写进 CSP（web/nginx-shared.conf），换行变了 hash 就对不上，
+# 构建会失败。web 构建时也会先把它统一成 LF，这里再从检出这一头钉住。
+web/boot/boot.js text eol=lf

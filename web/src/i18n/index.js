@@ -15,7 +15,8 @@ import enUs from 'element-plus/es/locale/lang/en'
 const KEY = 'yvruc_locale'
 export const LOCALES = ['zh', 'en']
 
-const stored = localStorage.getItem(KEY)
+// 模块加载时就读：存储被禁用时一碰就抛错，主程序会起不来，所以包一层
+const stored = (() => { try { return localStorage.getItem(KEY) } catch { return null } })()
 export const locale = ref(LOCALES.includes(stored) ? stored : 'zh')
 
 /** Element Plus 自己的语言包：日期选择器、分页、表格空态这些组件内的文字 */

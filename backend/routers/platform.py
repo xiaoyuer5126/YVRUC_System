@@ -472,8 +472,9 @@ class ClickCrumb(BaseModel):
 
 
 class ClientError(BaseModel):
-    """web/src/errorReport.js 发来的一条。长度都设了上限：这是谁都能调的接口。"""
-    kind: Literal["error", "rejection", "vue"]
+    """web/src/errorReport.js 发来的一条，或首页兜底脚本（web/boot/boot.js）报的
+    启动失败（kind=boot，诊断文本在 diag）。长度都设了上限：这是谁都能调的接口。"""
+    kind: Literal["error", "rejection", "vue", "boot"]
     type: str = Field("", max_length=100)
     message: str = Field("", max_length=2000)
     stack: str = Field("", max_length=16000)
@@ -482,6 +483,7 @@ class ClientError(BaseModel):
     info: str = Field("", max_length=100)
     component: str = Field("", max_length=100)
     clicks: list[ClickCrumb] = Field(default_factory=list, max_length=10)
+    diag: str = Field("", max_length=client_errors.MAX_DIAG)
 
 
 @router.post("/api/client-errors")

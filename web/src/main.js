@@ -23,4 +23,6 @@ for (const [name, comp] of Object.entries(icons)) {
 app.use(ElementPlus, computed(() => ({ locale: elLocale.value })))
 app.use(router)
 app.mount('#app')
+// 告诉首页里的兜底脚本主程序起来了，它就不再计时（web/boot/boot.js）
+window.__yvrucBoot?.mounted()
 watchVersion()
