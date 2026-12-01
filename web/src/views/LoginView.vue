@@ -41,6 +41,12 @@
           </el-button>
         </div>
       </template>
+
+      <div class="foot">
+        <router-link to="/terms">{{ t('用户协议') }}</router-link>
+        <span class="sep">·</span>
+        <router-link to="/privacy">{{ t('隐私政策') }}</router-link>
+      </div>
     </el-card>
   </div>
 </template>
@@ -127,5 +133,8 @@ async function doLogin() {
   width: 54px; height: 54px; margin: 0 auto; border-radius: 14px; display: block;
 }
 .quick { display: flex; flex-wrap: wrap; gap: 8px; }
-.foot { text-align: center; line-height: 1.6; margin-top: 16px; }
+.foot { text-align: center; line-height: 1.6; margin-top: 16px; font-size: 13px; }
+.foot a { color: var(--el-text-color-secondary); text-decoration: none; }
+.foot a:hover { color: var(--el-color-primary); }
+.sep { color: var(--el-text-color-placeholder); margin: 0 8px; }
 </style>

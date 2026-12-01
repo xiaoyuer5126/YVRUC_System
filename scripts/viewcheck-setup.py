@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from http.cookies import SimpleCookie
 import urllib.parse
@@ -18,6 +19,11 @@ ADMIN_ID = "2025001"
 
 
 SESSION_COOKIE = "yvruc_session"
+# 当前的协议版本，和前端用的是同一个文件里那一串
+LEGAL_VERSION = re.search(
+    r"LEGAL_VERSION = '([^']+)'",
+    (Path(__file__).resolve().parent.parent / "web/src/legal/index.js").read_text(encoding="utf-8"),
+).group(1)
 
 
 def call(method: str, path: str, body=None, token: str = ""):
@@ -39,7 +45,10 @@ def login(student_id: str) -> dict:
         jar = SimpleCookie()
         for h in resp.headers.get_all("Set-Cookie") or []:
             jar.load(h)
-        return {"token": jar[SESSION_COOKIE].value, "user": json.load(resp)["user"]}
+        token = jar[SESSION_COOKIE].value
+    # 顺带同意协议：不同意的话每一页都被同意框盖住，自检看到的就不是页面本身
+    user = call("POST", "/api/me/legal-consent", {"version": LEGAL_VERSION}, token=token)["user"]
+    return {"token": token, "user": user}
 
 
 def main(out_dir: str) -> None:

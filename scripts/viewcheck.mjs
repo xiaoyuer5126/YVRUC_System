@@ -70,6 +70,9 @@ const PAGES = [
   ['student', '/messages', '消息通知', 10],
   ['student', `/checkin/${CHK_TOKEN}`, '签到落地', 20],
   ['student', `/attire/${ATT_TOKEN}`, '服装落地', 20],
+  // 用户协议、隐私政策：整页长文，手机上不能被长网址、提示框撑破
+  ['student', '/terms', '用户协议', 1200],
+  ['student', '/privacy', '隐私政策', 2000],
   // 英文界面：按钮和表头比中文长，撑破和挤成两行只有切过去才看得见。
   // 只测志愿者端——管理端不翻，切了也是中文
   ['student', '/square', '活动广场·EN', 80, null, null, 'en'],

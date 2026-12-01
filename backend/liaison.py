@@ -183,7 +183,9 @@ def session_user(db: OrmSession, user: User) -> dict:
             "vb_dept_name": dept.name if dept is not None else "校青协",
             # 会长团与对外联络部的骨干、部长：前端据此在侧栏露出「意见反馈」（只有志愿者反馈页签）
             "vb_feedback": user.is_council(real=True)
-                           or (dept is not None and eligible(user, dept))}
+                           or (dept is not None and eligible(user, dept)),
+            # 同意过的协议版本：前端拿它和当前协议版本比，对不上就弹同意框
+            "legal_version": user.legal_version}
 
 
 # ======================= 二级团体活动与立项书 =======================

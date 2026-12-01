@@ -158,6 +158,10 @@ class User(Base):
     is_president: Mapped[bool] = mapped_column(Boolean, default=False)
     # 会长团成员分管的部门：这些部门的超时催办抄送给他（空列表 = 不分管）
     remind_dept_ids: Mapped[list] = mapped_column(JSON, default=list)
+    # 本人同意的用户协议与隐私政策版本和同意时刻。版本号由前端随协议正文一起
+    # 定（web/src/legal/version.js），和这里存的对不上就弹窗请他重新同意
+    legal_version: Mapped[str] = mapped_column(String(32), default="")
+    legal_agreed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 

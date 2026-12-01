@@ -1,4 +1,5 @@
 // 点击测试共用的几样：以某人身份打开页面、直接调接口准备数据、每一步都查有没有 JS 报错。
+import { readFileSync } from 'node:fs'
 import { test as base, expect, request as pwRequest } from '@playwright/test'
 
 export const BASE = process.env.BASE_URL || 'http://127.0.0.1:8080'
@@ -6,8 +7,14 @@ export const PASSWORD = process.env.DEMO_PASSWORD || 'devpass'
 export const ADMIN_ID = '2025001'
 const COOKIE = 'yvruc_session'
 
-/** 演示登录，返回 { token, user }。令牌只在 Set-Cookie 里。 */
-export async function login(studentId) {
+// 当前的协议版本，和前端用的是同一个文件里那一串
+export const LEGAL_VERSION = readFileSync(new URL('../web/src/legal/index.js', import.meta.url), 'utf8')
+  .match(/LEGAL_VERSION = '([^']+)'/)[1]
+
+/** 演示登录，返回 { token, user }。令牌只在 Set-Cookie 里。
+ *  默认顺带同意当前版本的用户协议与隐私政策：不同意的话一进平台就被同意框挡住，
+ *  别的用例什么都点不了。要测同意框本身时传 { consent: false }。 */
+export async function login(studentId, { consent = true } = {}) {
   const ctx = await pwRequest.newContext({ baseURL: BASE })
   const r = await ctx.post('/api/auth/demo-login', {
     headers: { 'X-YVRUC': '1' }, data: { student_id: studentId, password: PASSWORD } })
@@ -17,7 +24,9 @@ export async function login(studentId) {
   const { user } = await r.json()
   await ctx.dispose()
   if (!token) throw new Error(`演示登录 ${studentId} 没拿到会话 cookie`)
-  return { token, user }
+  if (!consent) return { token, user }
+  const agreed = await api({ token }, 'POST', '/api/me/legal-consent', { version: LEGAL_VERSION })
+  return { token, user: agreed.user }
 }
 
 /** 以 who 的身份直接调接口（准备数据、查结果用，不经过页面）。identity 是身份视角。 */
@@ -44,8 +53,8 @@ const BENIGN = [/Failed to load resource: the server responded with a status of 
 export const test = base.extend({
   asUser: async ({ browser }, use) => {
     const opened = []
-    await use(async (studentId, identity = 'student') => {
-      const { token, user } = await login(studentId)
+    await use(async (studentId, identity = 'student', { consent = true } = {}) => {
+      const { token, user } = await login(studentId, { consent })
       const context = await browser.newContext()
       await context.addCookies([{ name: COOKIE, value: token, url: `${BASE}/api/`, httpOnly: true, sameSite: 'Lax' }])
       await context.addInitScript(([u, id]) => {
