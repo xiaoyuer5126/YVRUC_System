@@ -7,11 +7,14 @@
     不另写审计日志：改公告的请求本身进操作日志。
   · 平台设置 → 仅管理员。业务规则的可调参数（见 rules.py），改了哪几项、
     从多少改成多少写进操作日志的说明，并留一条审计。
+  · 前端报错 → 谁都能报（登录页也会出错），按 IP 限频，转报到错误监控
+    （见 client_errors.py）。
 """
 from __future__ import annotations
 
 from datetime import datetime, timedelta
 from io import BytesIO
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from openpyxl import Workbook
@@ -19,7 +22,7 @@ from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session as OrmSession, aliased
 
-from .. import config, downloads, oplog, rules
+from .. import client_errors, config, downloads, locks, monitoring, oplog, rules
 from ..audit import log as audit_log
 from ..database import db_session
 from ..deps import current_user, require_admin, require_admin_download
@@ -455,3 +458,44 @@ def put_settings(body: SettingsBody, request: Request,
     if changes:
         rules.changed()
     return _settings_out(db)
+
+
+# ======================= 前端报错 =======================
+
+class ClickCrumb(BaseModel):
+    text: str = Field("", max_length=40)
+    route: str = Field("", max_length=200)
+    ts: float | None = None
+
+
+class ClientError(BaseModel):
+    """web/src/errorReport.js 发来的一条。长度都设了上限：这是谁都能调的接口。"""
+    kind: Literal["error", "rejection", "vue"]
+    type: str = Field("", max_length=100)
+    message: str = Field("", max_length=2000)
+    stack: str = Field("", max_length=16000)
+    route: str = Field("", max_length=200)
+    build: str = Field("", max_length=40)
+    info: str = Field("", max_length=100)
+    component: str = Field("", max_length=100)
+    clicks: list[ClickCrumb] = Field(default_factory=list, max_length=10)
+
+
+@router.post("/api/client-errors")
+def report_client_error(body: ClientError, request: Request):
+    """收一条前端报错，转报到错误监控。
+
+    回 enabled=false 时前端在这个页面里不再上报：没配 DSN 的部署（本机、CI）
+    不会有一个个白跑的请求。不要求登录，登录页、签到落地页也会出错。
+    """
+    if not monitoring.enabled():
+        return {"enabled": False}
+    ip = request.client.host if request.client else "unknown"
+    key = f"client-error:{ip}"
+    locks.note_rate(key, 600)
+    if locks.rate_count(key) > config.CLIENT_ERROR_PER_10MIN:
+        return {"enabled": True, "accepted": False}
+    report = body.model_dump()
+    report["ua"] = request.headers.get("user-agent", "")
+    client_errors.capture(report)
+    return {"enabled": True, "accepted": True}
