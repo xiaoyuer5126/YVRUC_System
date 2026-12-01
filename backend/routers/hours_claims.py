@@ -11,6 +11,10 @@ HoursRecord——那条路是「一场活动一起结账」，核准、确认/�
 审批人自己的补登要由别人批，通知轮到他时往上找一层（见 decide_claim、
 liaison.claim_contacts）。证明材料与活动照片挂 Attachment（owner_type=claim_proof /
 claim_photo，activity_id 留空），跟反馈截图一样不属于任何活动。
+
+受理开关（平台设置里的 rules.CLAIM_ENABLED）只管「收不收新的」：关闭时本人提交
+被拒，别的照旧——已提交的照常审批、催办、撤销、导出，本人照常看自己的记录、撤回
+待审批的那条。关掉开关不该让已经交上来的材料悬在半空没人批。
 """
 from __future__ import annotations
 
@@ -40,6 +44,7 @@ PROOF = "claim_proof"
 PHOTO = "claim_photo"
 PROOF_EXTS = {**uploads.IMAGE_TYPES, "pdf": "application/pdf"}
 RATE_WINDOW_SECONDS = 3600
+PAUSED = "校外时长补登已暂停受理，暂时不能登记"
 OPEN_STATUSES = ("pending", "approved")   # 这两态算「已经报过」，同一条不能再提
 
 
@@ -201,6 +206,8 @@ async def submit_claim(title: str = Form(""), service_date: str = Form(""),
     要资料完整才能提：这张台账最终是导出给志愿北京录时长的，缺身份证号、
     学院就没法录，先让人补齐再来。
     """
+    if not rules.CLAIM_ENABLED:
+        raise HTTPException(403, PAUSED)
     if not user.profile_complete():
         raise HTTPException(400, "请先补全档案（手机号、微信号、校区、身份证号）"
                                  "再登记校外时长")
@@ -266,7 +273,9 @@ def my_claims(db: OrmSession = Depends(db_session),
          func.coalesce(HoursClaim.approved_hours, HoursClaim.hours)),
         else_=0.0)), 0.0)).filter(HoursClaim.user_id == user.id).scalar()
     return {"items": [_out(r, files[r.id], viewer=user) for r in rows],
-            "counted_total": round(float(counted), 2)}
+            "counted_total": round(float(counted), 2),
+            # 关闭受理时前端收起登记入口，只列已有的记录
+            "enabled": bool(rules.CLAIM_ENABLED)}
 
 
 @router.post("/me/hours-claims/{claim_id}/withdraw")
@@ -397,7 +406,8 @@ def decide_claim(claim_id: str, body: DecideBody,
                        f"您登记的「{claim.title}」"
                        f"（{claim.service_date.isoformat()}）未通过审批。\n"
                        f"理由：{reply}\n"
-                       f"补充材料后可以重新登记。")
+                       + ("补充材料后可以重新登记。" if rules.CLAIM_ENABLED
+                          else "校外时长补登目前暂停受理，暂时不能重新登记。"))
     audit_log(db, actor=user, action="hours_claim", target_type="hours_claim",
               target_id=claim.id, target_label=claim.title, summary=summary)
     db.commit()

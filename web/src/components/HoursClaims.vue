@@ -1,16 +1,20 @@
 <!-- 校外时长补登：在校外自行报名参加的活动，本人登记、志愿北京对接部门审批，通过即
      计入志愿时长。这条账不属于任何平台活动（没有场次、报名、签到），所以单独
-     一节，和上面按活动结的时长明细分开。 -->
+     一节，和上面按活动结的时长明细分开。
+     平台设置里关闭受理时：没登记过的人整节不显示；登记过的只列已有记录，不给登记入口。 -->
 <template>
-  <el-card shadow="never" style="margin-top:16px">
+  <el-card v-if="enabled || items.length" shadow="never" style="margin-top:16px">
     <template #header>
       <b>{{ t('校外时长补登') }}</b>
-      <span class="dim" style="margin-left:8px">
+      <span v-if="enabled" class="dim" style="margin-left:8px">
         {{ t('在校外自行报名参加的志愿活动，登记后由{0}审批，通过即计入时长', [vbDept]) }}
+      </span>
+      <span v-else class="dim" style="margin-left:8px">
+        {{ t('校外时长补登已暂停受理，已提交的登记照常审批') }}
       </span>
     </template>
 
-    <div class="toolbar">
+    <div v-if="enabled" class="toolbar">
       <el-button type="primary" @click="openForm">{{ t('登记校外活动') }}</el-button>
       <span class="dim">
         {{ t('需填写活动名称、活动日期、时长、服务描述，并上传证明材料和本人活动照片') }}
@@ -150,6 +154,8 @@ const MAX_FILES = 3
 const MAX_MB = 5
 
 const items = ref([])
+// 没拿到结果之前当关闭处理：关闭受理时不该先闪出登记按钮
+const enabled = ref(false)
 const form = ref(empty())
 
 function empty() {
@@ -163,6 +169,7 @@ const guardForm = useCloseGuard(() => ({ ...form.value, visible: 0, busy: 0, pro
 const load = async () => {
   const d = await api.get('/api/me/hours-claims')
   items.value = d.items
+  enabled.value = d.enabled
   emit('total', d.counted_total)
 }
 onMounted(load)
@@ -209,7 +216,13 @@ async function submit() {
     body.append('note', f.note.trim())
     f.proofs.forEach(x => body.append('proofs', x.raw))
     f.photos.forEach(x => body.append('photos', x.raw))
-    await api.post('/api/me/hours-claims', body)
+    try {
+      await api.post('/api/me/hours-claims', body)
+    } catch (e) {
+      // 填表期间管理员关了受理：重新拉一次，收起登记入口
+      if (e?.status === 403) { f.visible = false; load() }
+      throw e
+    }
     ElMessage.success(t('已提交，{0} 审批后将通知您', [vbDept.value]))
     f.visible = false
     load()

@@ -19,7 +19,14 @@
             <span>{{ it.label }}</span>
             <el-tag v-if="form[it.key] !== it.default" size="small" type="warning" effect="plain" class="tag">已改</el-tag>
           </template>
-          <div class="set-row">
+          <div v-if="it.kind === 'switch'" class="set-row">
+            <el-switch v-model="form[it.key]" :active-value="1" :inactive-value="0"
+                       active-text="开启" inactive-text="关闭" />
+            <span class="dim">默认{{ it.default ? '开启' : '关闭' }}</span>
+            <el-button v-if="form[it.key] !== it.default" link type="primary" size="small"
+                       @click="form[it.key] = it.default">恢复默认</el-button>
+          </div>
+          <div v-else class="set-row">
             <el-input-number v-model="form[it.key]" :min="it.min" :max="it.max" :step="1"
                              step-strictly controls-position="right" />
             <span>{{ it.unit }}</span>

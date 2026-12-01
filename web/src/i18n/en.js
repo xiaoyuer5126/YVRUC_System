@@ -572,6 +572,8 @@ export default {
   '需填写活动名称、活动日期、时长、服务描述，并上传证明材料和本人活动照片':
     'You will need the activity name, date, hours and a description, plus proof and a photo of yourself there.',
   '还没有登记过校外时长': 'No outside hours logged yet',
+  '校外时长补登已暂停受理，已提交的登记照常审批': 'Outside hours logging is paused. Submitted entries will still be reviewed.',
+  '校外时长补登已暂停受理，暂时不能登记': 'Outside hours logging is paused for now.',
   '活动名称': 'Activity name',
   '活动日期': 'Date',
   '计入 {0} 小时': 'Counted: {0} h',

@@ -36,6 +36,14 @@ class Rule:
     lo: int
     hi: int
     help: str = ""
+    # number：填整数；switch：开关，1 开 0 关（lo/hi 固定 0、1）
+    kind: str = "number"
+
+    def show(self, value: int) -> str:
+        """写进操作日志的样子：开关写「开启 / 关闭」，数值照写。"""
+        if self.kind == "switch":
+            return "开启" if value else "关闭"
+        return str(value)
 
     def default(self) -> int:
         if self.key in _VIOLATION_KEYS:
@@ -82,6 +90,9 @@ RULES: list[Rule] = [
     Rule("VIOLATION_PASSIVE", "提示分", "违规扣分：消极志愿", "分", 0, 100),
     Rule("VIOLATION_OTHER", "提示分", "违规扣分：其他", "分", 0, 100),
     Rule("RECORD_WARN_HOURS", "其他", "时长补录超过多少提示核对", "小时", 1, 500),
+    Rule("CLAIM_ENABLED", "其他", "受理校外时长补登", "", 0, 1,
+         "关闭后志愿者看不到补登入口，也不能新提交或重新登记；已提交的补登照常审批、"
+         "撤销和导出，已通过的照常计入时长", kind="switch"),
     Rule("CLAIM_HOURS_MAX", "其他", "校外时长补登单条上限", "小时", 1, 200),
     Rule("CLAIM_PER_HOUR", "其他", "校外时长补登每人每小时", "条", 1, 60),
     Rule("FEEDBACK_PER_HOUR", "其他", "意见反馈每人每小时", "条", 1, 60),
