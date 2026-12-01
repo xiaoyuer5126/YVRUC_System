@@ -11,7 +11,7 @@
               :title="t('请先补全以下报名信息')" />
     <!-- 升学换了学号的人第一次登录新学号就落在这里：先转接，资料用旧账号的补上 -->
     <div v-if="auth.user?.user_type === 'student'" class="transfer">
-      <span class="dim">{{ t('以前用其他学号在本平台登记过？') }}</span>
+      <span class="dim">{{ t('在本平台有旧账号的，可点此转接') }}</span>
       <el-button link type="primary" size="small" @click="transferDialog.open()">
         {{ t('转接旧账号') }}
       </el-button>

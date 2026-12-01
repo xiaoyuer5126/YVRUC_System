@@ -61,7 +61,7 @@ def _authorize(db: OrmSession, token: str, request: Request) -> User:
     # 转接走的旧账号：登录照常完成，进来只给看「我是谁」（前端据此弹「请用新学号
     # 登录」）和退出，别的接口一律拒。只靠前端弹窗挡着的话，直接调接口照样能操作
     if user.merged_into_id and request.url.path not in MERGED_ALLOWED:
-        raise HTTPException(403, "该学号已转接到新学号，请退出后用新学号登录")
+        raise HTTPException(403, "该学号已完成转接，请退出登录，改用新学号登录")
     # 滑动续期，见 config.SESSION_TTL。随后的 _release 会把它提交掉；
     # cookie 的到期时间由 SessionCookieMiddleware 在响应上一并刷新
     if row.expires_at <= t + config.SESSION_TTL - config.SESSION_RENEW_AFTER:

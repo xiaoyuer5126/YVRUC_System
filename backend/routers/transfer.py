@@ -58,7 +58,7 @@ def transfer_check(body: CheckBody, request: Request,
     ip = request.client.host if request.client else "unknown"
     if _over(f"merge-check:{user.id}", am.CHECKS_PER_DAY) \
             or _over(f"merge-check-ip:{ip}", am.CHECKS_PER_IP_PER_DAY):
-        raise HTTPException(429, "今天核对次数已用完，请明天再试，或联系管理员转接")
+        raise HTTPException(429, "今日核对次数已达上限，请明天再试，或联系管理员转接")
 
     old = db.query(User).filter(
         User.student_id == body.old_student_id.strip()).first()
@@ -72,17 +72,17 @@ def transfer_check(body: CheckBody, request: Request,
             raise HTTPException(400, MISMATCH)
     # 资料已经对上了，再说手机号的事不算泄露
     if not (old.phone or "").strip():
-        raise HTTPException(409, "旧账号没有登记手机号，收不到验证码，请联系管理员转接")
+        raise HTTPException(409, "旧账号未登记手机号，无法接收验证码，请联系管理员转接")
 
     if _over(f"merge-send:{user.id}", am.SENDS_PER_DAY):
-        raise HTTPException(429, "今天发送验证码的次数已用完，请明天再试，或联系管理员转接")
+        raise HTTPException(429, "今日验证码发送次数已达上限，请明天再试，或联系管理员转接")
     try:
         code = am.store_code(user.id, old.id)
         sent = am.send_code(old.phone, old.student_id, code)
     except am.SmsUnavailable as exc:
-        raise HTTPException(409, "短信通道未接通，请联系管理员转接") from exc
+        raise HTTPException(409, "短信发送暂不可用，请联系管理员转接") from exc
     if not sent:
-        raise HTTPException(502, "验证码没有发出去，请稍后重试，或联系管理员转接")
+        raise HTTPException(502, "验证码发送失败，请稍后重试，或联系管理员转接")
     return {"masked_phone": masked(old.phone), "ttl_minutes": am.CODE_TTL_SECONDS // 60}
 
 
@@ -111,7 +111,7 @@ def _pair(db: OrmSession, old_sid: str, new_sid: str) -> tuple[User, User]:
     old = db.query(User).filter(User.student_id == old_sid.strip()).first()
     new = db.query(User).filter(User.student_id == new_sid.strip()).first()
     if new is None:
-        raise HTTPException(404, "新学号不存在：本人要先用新学号登录一次")
+        raise HTTPException(404, "未找到该新学号，需本人先用新学号登录一次")
     reason = am.check_pair(old, new)
     if reason:
         raise HTTPException(409, reason)

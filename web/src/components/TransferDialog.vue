@@ -5,7 +5,7 @@
   <el-dialog v-model="visible" :title="t('转接旧账号')" :width="narrow ? '94%' : '460px'"
              append-to-body :close-on-click-modal="false">
     <p class="dim lead">
-      {{ t('升学后学号变了？把旧学号下的报名、签到、时长等记录转到当前账号。转接后旧学号不能再登录。') }}
+      {{ t('本校升学后学号变更的，可将旧学号下的报名、签到、时长等记录转入当前账号。转接后旧学号停用。') }}
     </p>
     <el-form label-width="96px" @submit.prevent>
       <template v-if="!sentTo">
@@ -14,15 +14,15 @@
         </el-form-item>
         <el-form-item :label="t('旧账号微信号')" required>
           <el-input v-model="form.wechat" maxlength="64"
-                    :placeholder="t('当时在平台上填的微信号')" />
+                    :placeholder="t('在平台上填写的微信号')" />
         </el-form-item>
         <el-form-item :label="t('身份证号')">
           <el-input v-model="form.id_card" maxlength="18"
-                    :placeholder="t('旧账号填过身份证号的必填')" />
+                    :placeholder="t('旧账号已填写身份证号的，此处必填')" />
         </el-form-item>
       </template>
       <template v-else>
-        <p class="sent">{{ t('验证码已发送到旧账号登记的手机号 {0}，{1} 分钟内有效。', [sentTo, ttl]) }}</p>
+        <p class="sent">{{ t('验证码已发送至旧账号登记的手机号 {0}，{1} 分钟内有效。', [sentTo, ttl]) }}</p>
         <el-form-item :label="t('验证码')" required>
           <el-input v-model="code" maxlength="6" inputmode="numeric" />
         </el-form-item>
@@ -31,7 +31,7 @@
         </el-button>
       </template>
     </el-form>
-    <p class="dim">{{ t('旧手机号已停用、收不到验证码的，请联系校青协管理员转接。') }}</p>
+    <p class="dim">{{ t('旧手机号已停用、无法接收验证码的，请联系管理员转接。') }}</p>
     <template #footer>
       <el-button @click="visible = false">{{ t('取消') }}</el-button>
       <el-button v-if="!sentTo" type="primary" :loading="checking" @click="check">
@@ -95,7 +95,7 @@ async function confirm() {
     auth.user = d.user
     localStorage.setItem('yvruc_user', JSON.stringify(d.user))
     visible.value = false
-    ElMessage.success(t('转接完成，旧学号的记录已转到当前账号'))
+    ElMessage.success(t('转接完成，旧账号的记录已转入当前账号'))
     emit('done', d.user)
   } catch { /* 原因已由 api 层弹出提示 */ } finally {
     confirming.value = false

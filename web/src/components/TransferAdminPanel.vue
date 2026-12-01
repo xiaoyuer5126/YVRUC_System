@@ -4,9 +4,9 @@
 <template>
   <el-card shadow="never">
     <p class="dim page-note">
-      学号变更后，本人在新账号的「完善个人信息」里可以自助转接（短信验证码发到旧账号的手机号）。
-      旧手机号停用、收不到验证码的，线下核实身份后在这里转。转接后旧学号不能再登录，
-      旧账号的身份、值班、活动管理者不随之转移，需要的请到角色管理里给新账号。
+      学号变更后，本人在新账号的「完善个人信息」里可以自助转接（短信验证码发送至旧账号登记的手机号）。
+      旧手机号已停用、无法接收验证码的，线下核实身份后在此转接。转接后旧学号停用，
+      旧账号的身份、值班、活动管理者不随之转移，请重新设置。
     </p>
     <el-form label-position="top" class="tf-form" @submit.prevent>
       <div class="tf-row">
@@ -31,7 +31,7 @@
           {{ info.roles }}（不随转接转移）
         </el-descriptions-item>
         <el-descriptions-item v-if="info.conflict_shifts" label="重复报名" :span="narrow ? 1 : 2">
-          两个账号在 {{ info.conflict_shifts }} 个场次都有报名，转接时各留进度靠后的一条
+          两个账号在 {{ info.conflict_shifts }} 个岗位均有报名，转接时各保留进度较后的一条
         </el-descriptions-item>
       </el-descriptions>
       <div class="foot">
@@ -66,7 +66,7 @@ async function preview() {
 
 async function transfer() {
   const ok = await ElMessageBox.confirm(
-    `把 ${info.value.old.name}（${info.value.old.student_id}）的记录转接到新学号 ${info.value.new.student_id}？转接后旧学号不能再登录。`,
+    `将 ${info.value.old.name}（${info.value.old.student_id}）的记录转接至新学号 ${info.value.new.student_id}？转接后旧学号停用。`,
     '确认转接', { type: 'warning', confirmButtonText: '转接', cancelButtonText: '取消' })
     .then(() => true, () => false)
   if (!ok) return

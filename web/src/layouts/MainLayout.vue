@@ -103,7 +103,7 @@
                :show-close="false" :close-on-click-modal="false" :close-on-press-escape="false"
                append-to-body>
       <p style="margin:0;line-height:1.6">
-        {{ t('学号 {0} 的记录已转接到新学号 {1}，请退出后用新学号登录。', [auth.user?.student_id, mergedTo]) }}
+        {{ t('学号 {0} 的记录已转接至新学号 {1}，请退出改用新学号登录。', [auth.user?.student_id, mergedTo]) }}
       </p>
       <template #footer>
         <el-button type="primary" @click="onCommand('logout')">{{ t('退出登录') }}</el-button>

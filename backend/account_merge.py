@@ -124,9 +124,9 @@ def check_code(new_user_id: str, code: str) -> tuple[str | None, str]:
         saved["tries"] += 1
         if saved["tries"] >= CODE_MAX_TRIES:
             locks.redis_delete(key)
-            return None, "验证码错误次数过多，请重新获取"
+            return None, "验证码错误次数已达上限，请重新获取"
         locks.redis_keep_ttl_set(key, json.dumps(saved))
-        return None, f"验证码不正确，还可以再试 {CODE_MAX_TRIES - saved['tries']} 次"
+        return None, f"验证码不正确，还可重试 {CODE_MAX_TRIES - saved['tries']} 次"
     locks.redis_delete(key)
     return saved["old"], ""
 
@@ -142,9 +142,9 @@ def send_code(phone: str, old_student_id: str, code: str) -> bool:
         raise SmsUnavailable("短信通道未接通")
     return msgcenter.send_sms(
         phone,
-        f"您正在中国人民大学志愿服务管理平台把旧学号 {old_student_id} 的记录转接到"
-        f"新账号，验证码 {code}，{CODE_TTL_SECONDS // 60} 分钟内有效。"
-        "如非本人操作，请忽略本短信。")
+        f"您正在中国人民大学志愿服务管理平台办理账号转接（旧学号 {old_student_id}），"
+        f"验证码 {code}，{CODE_TTL_SECONDS // 60} 分钟内有效。"
+        "请不要将验证码泄露给他人。如非本人操作，请忽略本短信。")
 
 
 def same_text(a: str, b: str) -> bool:
@@ -161,13 +161,13 @@ def same_id_card(a: str, b: str) -> bool:
 def check_pair(old: User | None, new: User) -> str:
     """这两个账号能不能转接；能转回空串，不能回原因（给管理员看的说法）。"""
     if old is None:
-        return "旧学号不存在"
+        return "未找到该旧学号"
     if old.id == new.id:
-        return "新旧学号是同一个账号"
+        return "新旧学号为同一账号"
     if old.merged_into_id:
-        return "旧学号已经转接过"
+        return "该旧学号已完成转接"
     if new.merged_into_id:
-        return "新学号本身已转接到别的账号"
+        return "该新学号已转接至其他账号"
     return ""
 
 
@@ -275,7 +275,7 @@ def _merge_hours(db: OrmSession, old: User, new: User, moved: dict) -> None:
                              position_name=seg.position_name,
                              time_text=seg.time_text, shift_id=seg.shift_id,
                              period_id=seg.period_id, position_id=seg.position_id)
-        ours.note = (f"{ours.note}；" if ours.note else "") + "账号转接合并了两笔时长，请核对"
+        ours.note = (f"{ours.note}；" if ours.note else "") + "账号转接时合并了两笔时长，请核对"
         ours.note = ours.note[:256]
         ours.confirmed_at = None
         moved.setdefault("hours_records_merged", []).append(
@@ -343,7 +343,7 @@ def _strip_roles(db: OrmSession, old: User, actor: User) -> list[str]:
         d.duty_user_id = None
         notes.append(f"{d.name}值班清空")
         tell.setdefault(d.id, []).append(
-            f"{old.name}（{old.student_id}）因学号变更转接了账号，本部门现在无人值班，"
+            f"{old.name}（{old.student_id}）因学号变更完成账号转接，本部门现在无人值班，"
             "请重新指定值班人。")
 
     members = db.query(User).filter(User.supervisor_id == old.id).all()
@@ -355,7 +355,7 @@ def _strip_roles(db: OrmSession, old: User, actor: User) -> list[str]:
         notes.append(f"{len(members)} 名部门成员的归属骨干清空")
         for dept_id in {m.department_id for m in members if m.department_id}:
             tell[dept_id].append(
-                f"{old.name}（{old.student_id}）因学号变更转接了账号，原来跟着他学的"
+                f"{old.name}（{old.student_id}）因学号变更完成账号转接，原来跟着他学的"
                 "部门成员已没有归属骨干，请重新指定。")
 
     acts = db.query(Activity).filter(Activity.approval_assignee_id == old.id).all()
@@ -391,7 +391,7 @@ def _strip_roles(db: OrmSession, old: User, actor: User) -> list[str]:
                                            User.merged_into_id.is_(None)).all():
             if admin.id != old.id:
                 notify(db, admin, "账号转接提醒",
-                       f"{old.name}（{old.student_id}）因学号变更转接了账号，"
+                       f"{old.name}（{old.student_id}）因学号变更完成账号转接，"
                        f"{titles}{more}现在没有活动管理者，请重新指定。")
 
     old.roles = []
@@ -475,8 +475,8 @@ def merge(db: OrmSession, old: User, new: User, *, actor: User, how: str) -> dic
                             "old": old.id, "new": moved}])
         from .notify import notify
         notify(db, new, "账号转接完成",
-               f"旧学号 {old.student_id} 的报名、签到、时长等记录已转到当前账号。"
-               + (f"已用旧账号的资料补上：{'、'.join(filled)}，请到个人资料核对。"
+               f"旧学号 {old.student_id} 的报名、签到、时长等记录已转入当前账号。"
+               + (f"以下资料已从旧账号补入：{'、'.join(filled)}，请到个人资料核对。"
                   if filled else ""))
         db.commit()
     for shift_id, gate_position in freed:
