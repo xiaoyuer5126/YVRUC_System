@@ -178,6 +178,10 @@ def session_user(db: OrmSession, user: User) -> dict:
     值班资格要查部门，放不进 User.full()——那个方法在名册列表里逐行调用，
     多一次查询就是多几百次。
     """
+    if user.merged_into_id:
+        # 转接走的旧账号：前端只弹「请退出后用新学号登录」，告诉他新学号是哪个
+        target = db.get(User, user.merged_into_id)
+        return {**user.brief(), "merged_to": target.student_id if target else ""}
     dept = vb_dept(db)
     return {**user.full(), "duty_eligible": duty_eligible(db, user, real=True),
             "vb_dept_name": dept.name if dept is not None else "校青协",

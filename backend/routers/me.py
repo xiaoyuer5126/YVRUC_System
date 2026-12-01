@@ -177,7 +177,8 @@ def my_enrollments(db: OrmSession = Depends(db_session),
         if r.shift_id in seen and r.status == "cancelled":
             continue
         # 筛选录取时没选中的意向场次：那几条意向记录没有信息量，不列
-        if r.cancel_type == "not_chosen":
+        # 账号转接时两个账号报了同一场、作废掉的那条：另一条还在，不重复列
+        if r.cancel_type in ("not_chosen", "merged"):
             continue
         if r.status != "cancelled":
             seen.add(r.shift_id)

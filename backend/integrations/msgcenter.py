@@ -10,9 +10,9 @@ Mock 模式：把消息落库（notifications 表），前端「消息中心」�
 点开一条通知去哪一页，只有 page_for 这一份规则：站内消息中心按它跳，企业微信
 卡片的点击链接也由它拼出来（_link_for，走 extras 的 im_linkUrl）。
 
-**默认只发企业微信通道（channels=4）**。学校未同意本平台发短信，而短信是按条
-计费的真金白银——YVRUC_MSGCENTER_CHANNELS 里出现 1，启动时 integrations.check()
-就拒绝启动。
+**通知只发企业微信通道（channels=4）**。短信按条计费，学校只同意用在一处：
+学号变更后转接旧账号时的短信验证码（send_sms）。通知的 YVRUC_MSGCENTER_CHANNELS
+里出现 1，启动时 integrations.check() 就拒绝启动。
 """
 from __future__ import annotations
 
@@ -374,6 +374,34 @@ def _send(student_id: str, title: str, content: str, url: str = "") -> bool:
         "extras": {"im_linkUrl": url} if url else {},
     }
     return _delivered(sudy_sign.post_json(SEND_PATH, payload), student_id, title)
+
+
+def send_sms(phone: str, content: str) -> bool:
+    """给一个手机号发一条短信，返回是否送达。只在真实模式下可用。
+
+    全平台只有一处用短信：学号变更后转接旧账号时，给旧账号登记的手机号发
+    验证码（见 account_merge.py）。学校同意的只是这一处；其他通知一律走
+    企业微信，通道配置里的 1 照样被启动检查拒绝（见 integrations.check）。
+    收件人类型 sms 只能配通道 1，这一条单独指定，不看 MSGCENTER_CHANNELS。
+    不进 notifications 表：验证码不该留在任何人的收件箱或库里。
+    """
+    if not real_mode():
+        raise RuntimeError("消息中心未接通，发不了短信")
+    payload = {
+        "title": "账号转接验证码",
+        "content": content,
+        "receivers": [{"type": "sms", "address": phone}],
+        "channels": "1",
+        "plannedTime": "",
+        "extras": {},
+    }
+    return _delivered(sudy_sign.post_json(SEND_PATH, payload), masked(phone),
+                      "账号转接验证码")
+
+
+def masked(phone: str) -> str:
+    p = (phone or "").strip()
+    return f"{p[:3]}****{p[-4:]}" if len(p) >= 7 else "****"
 
 
 def _delivered(data: dict, student_id: str, title: str) -> bool:

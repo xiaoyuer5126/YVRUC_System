@@ -248,7 +248,9 @@ def list_users(q: str = "", college: str = "",
                db: OrmSession = Depends(db_session),
                user: User = Depends(require_archive_page)):
     """全校名册，分页。按学号排：学号唯一，翻页时不会有人重复或漏掉。"""
-    query = db.query(User).filter(User.user_type == "student")
+    # 转接走的旧账号不列：它的记录都已经在新账号名下
+    query = db.query(User).filter(User.user_type == "student",
+                                  User.merged_into_id.is_(None))
     if q:
         like = like_pattern(q.strip())
         query = query.filter((User.name.ilike(like, escape="\\")) |
@@ -282,7 +284,7 @@ def _archive(db: OrmSession, u: User) -> dict:
             .join(Shift, Enrollment.shift_id == Shift.id)
             .filter(Enrollment.user_id == u.id, Shift.kind == "service",
                     # 筛选没录上、录到了别的场次都不是经历，档案里不留
-                    Enrollment.cancel_type.notin_(["rejected", "not_chosen"]))
+                    Enrollment.cancel_type.notin_(["rejected", "not_chosen", "merged"]))
             .order_by(Shift.start_time.desc()).all())
     checked = {r[0] for r in db.query(CheckinRecord.shift_id)
                .filter(CheckinRecord.user_id == u.id).all()}

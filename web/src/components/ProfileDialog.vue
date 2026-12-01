@@ -9,6 +9,13 @@
              :before-close="guardProfile" @opened="guardProfile.snap">
     <el-alert v-if="forced" type="warning" :closable="false"
               :title="t('请先补全以下报名信息')" />
+    <!-- 升学换了学号的人第一次登录新学号就落在这里：先转接，资料用旧账号的补上 -->
+    <div v-if="auth.user?.user_type === 'student'" class="transfer">
+      <span class="dim">{{ t('在本平台有旧账号的，可点此转接') }}</span>
+      <el-button link type="primary" size="small" @click="transferDialog.open()">
+        {{ t('转接旧账号') }}
+      </el-button>
+    </div>
     <el-form label-width="82px">
       <el-form-item :label="t('手机号')" required>
         <el-input v-model="form.phone" :placeholder="t('11 位手机号')" maxlength="11" />
@@ -47,6 +54,7 @@
     </el-form>
     <VbRegisterTip v-if="forced" />
     <p class="dim" style="margin:0">{{ t('信息仅用于志愿服务组织联络，身份证号仅用于时长录入，不对外展示') }}</p>
+    <TransferDialog ref="transferDialog" @done="fill" />
     <template #footer>
       <el-button v-if="!forced" @click="visible = false">{{ t('取消') }}</el-button>
       <el-button type="primary" :loading="saving" @click="save">{{ t('保存') }}</el-button>
@@ -60,6 +68,7 @@ import { ElMessage } from 'element-plus'
 import { useCloseGuard } from '../composables/closeGuard'
 import { api } from '../api'
 import { auth } from '../store'
+import TransferDialog from './TransferDialog.vue'
 import VbRegisterTip from './VbRegisterTip.vue'
 import { t } from '../i18n'
 
@@ -72,12 +81,13 @@ const editingId = ref(false)
 const form = ref({ phone: '', wechat: '', campus: '', id_card: '', no_mainland_id: false })
 const guardProfile = useCloseGuard(() => form.value)
 const campuses = ref([])
+const transferDialog = ref(null)
 
 const maskedId = computed(() => auth.user?.id_card_masked || '')
 const hasIdOnFile = computed(() => !!maskedId.value)
 
-// 打开对话框。forced=true 时不可关闭（资料没补全就不能报名）
-async function open(isForced = false) {
+// 表单按当前账号的资料填。转接旧账号后再调一次：新账号空着的项已用旧账号的补上
+function fill() {
   form.value = {
     phone: auth.user?.phone || '',
     wechat: auth.user?.wechat || '',
@@ -86,6 +96,11 @@ async function open(isForced = false) {
     no_mainland_id: !!auth.user?.no_mainland_id,
   }
   editingId.value = false
+}
+
+// 打开对话框。forced=true 时不可关闭（资料没补全就不能报名）
+async function open(isForced = false) {
+  fill()
   forced.value = isForced
   visible.value = true
   if (!campuses.value.length) {
@@ -135,6 +150,7 @@ async function save() {
 
 <style scoped>
 .id-row { display: flex; align-items: center; gap: 12px; }
+.transfer { display: flex; align-items: center; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
 .mono { font-family: ui-monospace, monospace; letter-spacing: .5px; }
 .filled { display: flex; align-items: center; gap: 12px; }
 /* 选项文字比输入框宽：el-checkbox 默认不换行、定高 32px，放开让它折行 */

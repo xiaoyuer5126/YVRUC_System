@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session as OrmSession, selectinload
 
+from ..account_merge import resolve_student_id
 from ..audit import log as audit_log
 from ..codes import insert_with_unique_code
 from .. import config, downloads, hours as hours_flow, liaison, rules
@@ -995,7 +996,7 @@ def batch_op(task_id: str, body: dict,
 
     done, skipped, who = [], [], []
     for sid in sids:
-        u = db.query(User).filter(User.student_id == sid).first()
+        u = resolve_student_id(db, sid)
         if u is None:
             skipped.append(f"{sid}（学号不存在）")
             continue
@@ -1786,8 +1787,7 @@ def hours_manual(activity_id: str, body: ManualHoursBody,
     changes = []
     revoked = False
     for it in body.items:
-        u = db.query(User).filter(
-            User.student_id == (it.get("student_id") or "").strip()).first()
+        u = resolve_student_id(db, (it.get("student_id") or "").strip())
         if u is None:
             raise HTTPException(404, f"学号 {it.get('student_id')} 不存在")
         if u.user_type == "teacher":
@@ -2008,7 +2008,7 @@ def hours_confirm(activity_id: str, body: HoursConfirmBody | None = None,
                 raise HTTPException(400, f"学号 {sid} 的时长不是有效数字")
             if hours < 0:
                 raise HTTPException(400, f"学号 {sid} 的时长不能为负数")
-            u = db.query(User).filter(User.student_id == sid).first()
+            u = resolve_student_id(db, sid)
             if u is None:
                 raise HTTPException(404, f"学号 {sid} 不存在")
             if u.user_type == "teacher":
