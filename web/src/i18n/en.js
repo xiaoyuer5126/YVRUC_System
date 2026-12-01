@@ -710,6 +710,7 @@ export default {
   '登录已过期': 'Your session has expired',
   '登录已过期，请重新登录': 'Your session has expired. Please sign in again.',
   '请求失败（{0}）': 'Request failed ({0})',
+  '网络返回了网页而不是数据，请刷新重试；仍不行请换用手机浏览器打开': 'The network returned a web page instead of data. Please refresh; if it persists, open this page in your phone browser.',
   '上传的文件过大，请压缩或少传几份再试':
     'The upload is too large. Compress the files or upload fewer.',
   '上传失败（{0}）': 'Upload failed ({0})',

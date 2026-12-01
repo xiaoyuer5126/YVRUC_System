@@ -1,6 +1,6 @@
 // 首页兜底与启动诊断（web/boot/boot.js）：正常打开不出失败提示；?debug=1 显示诊断层；
 // 主程序加载不下来时显示「页面加载失败」并上报诊断，重新加载后再失败提示换浏览器。
-import { test, expect } from '../lib.js'
+import { test, expect, ADMIN_ID } from '../lib.js'
 
 async function anonymous(browser) {
   const context = await browser.newContext()
@@ -93,3 +93,19 @@ for (const bad of ['undefined', '{坏的', '"字符串"', '{}']) {
     await page.context().close()
   })
 }
+
+test('「我是谁」接口被换成网页时不写坏本地存的登录用户', async ({ asUser }) => {
+  // 先装路由再登录打开：拦截页回的是 200 的 HTML
+  const page = await asUser(ADMIN_ID, 'admin')
+  await page.route('**/api/auth/me', route => route.fulfill({
+    status: 200, contentType: 'text/html; charset=utf-8', body: '<!DOCTYPE html><html><body>拦截页</body></html>' }))
+  const meDone = page.waitForResponse('**/api/auth/me')
+  await page.goto('/manage')
+  await meDone
+  await page.waitForTimeout(500)
+  const stored = await page.evaluate(() => localStorage.getItem('yvruc_user'))
+  expect(JSON.parse(stored).id).toBeTruthy()
+  await page.reload()
+  await expect(page).toHaveURL(/\/manage/)
+  await expect(page.locator('#yvruc-boot-fail')).toHaveCount(0)
+})

@@ -59,6 +59,16 @@ async function request(method, url, body, opts = {}) {
       err.status = resp.status
       throw err
     }
+    // 后端的接口从不回网页。2xx 却是 HTML，是请求被中途换掉了：微信的拦截页、
+    // 运营商劫持、前置代理把 /api 也回退成了首页。当成失败，别让调用方拿着
+    // 一个网页当数据往下用（比如把不存在的 d.user 写进本地存储）
+    if (ct.includes('text/html')) {
+      const msg = t('网络返回了网页而不是数据，请刷新重试；仍不行请换用手机浏览器打开')
+      if (!opts.silent && !opts.skipErrorToast) ElMessage.error(msg)
+      const err = new Error(msg)
+      err.status = resp.status
+      throw err
+    }
     return resp
   }
   const data = await resp.json().catch(() => ({}))

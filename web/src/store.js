@@ -12,7 +12,7 @@ const USER_KEY = 'yvruc_user'
 const storedUser = readStoredUser()
 // 登录令牌只在 HttpOnly cookie 里，页面脚本碰不到；本地存储里不该有令牌，
 // 见到就删，别让它留在磁盘上被脚本读走
-localStorage.removeItem('yvruc_token')
+try { localStorage.removeItem('yvruc_token') } catch { /* 存储不可用 */ }
 
 // 是否已登录看本地有没有用户信息。cookie 过期了这里还会以为登着，
 // 第一个请求回 401 时由 api.js 的 sessionExpired 清掉、送回登录页
@@ -24,7 +24,7 @@ export const auth = reactive({
 
 // 本标签页切到过、且仍持有的视角就沿用；否则（新开页面、换号登录、身份被调整）
 // 按身份取默认
-const storedIdentity = sessionStorage.getItem(IDENTITY_KEY) || ''
+const storedIdentity = (() => { try { return sessionStorage.getItem(IDENTITY_KEY) || '' } catch { return '' } })()
 auth.activeIdentity = storedUser && (storedUser.roles || []).includes(storedIdentity)
   ? storedIdentity
   : (storedUser ? pickDefaultIdentity(storedUser) : '')
@@ -34,12 +34,15 @@ export const unreadState = reactive({ count: 0 })
 
 // 本地存的用户信息在模块加载时就解析，坏了会让主程序起不来、整页白屏，而且
 // 刷新也好不了（存储还在）。所以解析不了、或不是带 id 的对象，就当没登录并删掉。
+// 有的内置浏览器禁用了存储，一碰就抛 SecurityError，也当没登录。
 function readStoredUser() {
   try {
     const u = JSON.parse(localStorage.getItem(USER_KEY) || 'null')
     if (u && typeof u === 'object' && u.id != null) return u
-  } catch { /* 下面删掉 */ }
-  localStorage.removeItem(USER_KEY)
+    localStorage.removeItem(USER_KEY)
+  } catch {
+    try { localStorage.removeItem(USER_KEY) } catch { /* 存储不可用 */ }
+  }
   return null
 }
 
