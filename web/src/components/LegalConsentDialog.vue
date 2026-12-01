@@ -29,7 +29,7 @@
 <script setup>
 import { ref } from 'vue'
 import { api } from '../api'
-import { auth } from '../store'
+import { auth, saveUser } from '../store'
 import { t } from '../i18n'
 import { LEGAL_DOCS, LEGAL_VERSION } from '../legal'
 import { useNarrow } from '../composables/useNarrow'
@@ -45,8 +45,7 @@ async function agree() {
   saving.value = true
   try {
     const d = await api.post('/api/me/legal-consent', { version: LEGAL_VERSION })
-    auth.user = d.user
-    localStorage.setItem('yvruc_user', JSON.stringify(d.user))
+    saveUser(d.user)
     checked.value = false
   } finally {
     saving.value = false

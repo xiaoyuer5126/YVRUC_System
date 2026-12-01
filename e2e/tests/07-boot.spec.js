@@ -72,3 +72,24 @@ test('主程序加载不下来时显示重新加载，报出诊断；重试仍�
   expect(reports[1].diag).toContain('（重新加载后）')
   await page.context().close()
 })
+
+// 微信打开内测网址白屏的真实原因：本地存的登录用户成了字符串 "undefined"，主程序
+// 一加载就 JSON.parse 失败。坏掉的存储要当没登录处理，不能让页面起不来。
+for (const bad of ['undefined', '{坏的', '"字符串"', '{}']) {
+  test(`本地存的登录用户是 ${bad} 时照样打开登录页`, async ({ browser }) => {
+    const page = await anonymous(browser)
+    await page.addInitScript(v => {
+      if (!sessionStorage.getItem('seeded')) {
+        localStorage.setItem('yvruc_user', v)
+        sessionStorage.setItem('seeded', '1')
+      }
+    }, bad)
+    await page.goto('/')
+    await expect(page).toHaveURL(/\/login/)
+    await page.waitForFunction(() => document.getElementById('app').children.length > 0)
+    expect(await page.evaluate(() => localStorage.getItem('yvruc_user'))).toBeNull()
+    await expect(page.locator('#yvruc-boot-fail')).toHaveCount(0)
+    expect(page.errors).toEqual([])
+    await page.context().close()
+  })
+}
