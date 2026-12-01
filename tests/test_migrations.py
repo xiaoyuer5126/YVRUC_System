@@ -159,6 +159,35 @@ def upgrade_to(eng, revision: str) -> None:
         command.upgrade(cfg, revision)
 
 
+def old_user(session, **values):
+    """在升到某个旧版本的库里插一个用户，返回带 id 的对象。
+
+    不能直接 session.add(User(...))：ORM 按最新模型插，users 表后来加的列
+    旧库里还没有，插入就报「列不存在」。这里只填旧库里有的列，没给值的
+    按模型的默认值补上。
+    """
+    from types import SimpleNamespace
+
+    from sqlalchemy import column, inspect, table
+
+    from backend.models import User
+
+    present = {c["name"] for c in inspect(session.connection()).get_columns("users")}
+    row = {}
+    for col in User.__table__.columns:
+        if col.name not in present:
+            continue
+        if col.name in values:
+            row[col.name] = values[col.name]
+        elif col.default is not None:
+            arg = col.default.arg
+            # 可调用的默认值被 SQLAlchemy 包成收一个执行上下文参数的函数
+            row[col.name] = arg(None) if callable(arg) else arg
+    cols = [column(name, User.__table__.c[name].type) for name in row]
+    session.execute(table("users", *cols).insert().values(**row))
+    return SimpleNamespace(id=row["id"])
+
+
 def test_空库升到最新就有12个部门():
     with scratch_db("dept") as eng:
         migrate.upgrade(eng)
@@ -200,15 +229,13 @@ def _old_shape(session):
     from backend.models import (Activity, Application, Attachment, CheckinGeo,
                                 CheckinRecord, CheckinTask, Enrollment,
                                 HoursRecord, HoursSegment, Position, Shift,
-                                ShiftPeriod, User, day_of, now, uid)
+                                ShiftPeriod, day_of, now, uid)
 
     base = now().replace(microsecond=0) + timedelta(days=20)
     users = []
     for i in range(4):
-        u = User(id=uid("u"), student_id=f"7{i:06d}", name=f"拆分{i}",
-                 user_type="student", roles=["student"])
-        session.add(u)
-        users.append(u)
+        users.append(old_user(session, id=uid("u"), student_id=f"7{i:06d}",
+                              name=f"拆分{i}", user_type="student", roles=["student"]))
     # 先把人写进去：活动的 created_by 是外键，没有对应的关系属性，
     # 同一次 flush 里 SQLAlchemy 不保证先插用户
     session.flush()
@@ -445,14 +472,13 @@ def test_迁移_单岗位场次的旧场次名改成岗位名():
 
     from sqlalchemy.orm import Session
 
-    from backend.models import Activity, Position, Shift, User, now, uid
+    from backend.models import Activity, Position, Shift, now, uid
 
     with scratch_db("rename") as eng:
         upgrade_to(eng, "0024")
         with Session(eng) as session:
-            u = User(id=uid("u"), student_id="7100001", name="改名",
-                     user_type="student", roles=["student"])
-            session.add(u)
+            u = old_user(session, id=uid("u"), student_id="7100001", name="改名",
+                         user_type="student", roles=["student"])
             session.flush()
             base = now().replace(microsecond=0) + timedelta(days=20)
             act = Activity(id=uid("act"), title="改名测试", intro="x",

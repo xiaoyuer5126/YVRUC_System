@@ -960,4 +960,14 @@ export default {
   '本岗位是扫码签到，请扫描现场的签到二维码': 'This position uses QR check-in. Scan the code on site.',
   '您不是本岗位的正式志愿者': 'You are not a confirmed volunteer for this position.',
   '本岗位还没有签到任务，请联系负责人': 'Check-in has not been set up for this position. Contact the organizer.',
+  // 用户协议与隐私政策（正文只有中文）
+  '用户协议': 'Terms of Use',
+  '隐私政策': 'Privacy Policy',
+  '用户协议与隐私政策': 'Terms of Use and Privacy Policy',
+  '用户协议与隐私政策已更新，请阅读后重新确认。': 'The Terms of Use and Privacy Policy have been updated. Please read them and confirm again.',
+  '欢迎使用志愿服务管理平台。使用前请阅读用户协议与隐私政策，了解平台收集哪些信息、怎样使用。': 'Welcome. Before you start, please read the Terms of Use and Privacy Policy to learn what information the platform collects and how it is used.',
+  '《{0}》': '{0}',
+  '我已阅读并同意用户协议与隐私政策': 'I have read and agree to the Terms of Use and Privacy Policy',
+  '不同意并退出': 'Decline and sign out',
+  '同意并继续': 'Agree and continue',
 }

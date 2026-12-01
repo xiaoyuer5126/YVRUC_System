@@ -819,6 +819,18 @@ SSO 模拟「认证已通过」。
 关闭；改了公告不会再弹给已登录的人。正文按纯文本显示，保留换行，http(s) 网址显示成链接。
 修改公告不另写审计，修改请求本身进操作日志。
 
+### 用户协议与隐私政策（`web/src/legal/`）
+
+`/terms`、`/privacy` 两页不登录也能看，入口在登录页底部和右上角用户菜单。正文就是
+`web/src/legal/` 下的 `terms.md`、`privacy.md`，换内容只替换文件，重新构建 web 即可。
+页面自己解析 markdown（`components/MarkdownDoc.js`），认标题、段落、列表、引用、
+`> [!IMPORTANT]` 提示框、分隔线和行内粗体、斜体、链接，不当 HTML 渲染。
+
+登录后，本人同意过的版本（`users.legal_version`，同意时刻在 `legal_agreed_at`）和
+`web/src/legal/index.js` 的 `LEGAL_VERSION` 对不上就弹同意框，关不掉，只能同意或退出
+登录；老师、部门成员也一样。条款改了要大家重新同意，就把 `LEGAL_VERSION` 改成新的一串
+（习惯写生效日期）；只改错别字不想打扰大家就别动它。
+
 ## 九、目录结构
 
 ```

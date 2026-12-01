@@ -636,3 +636,26 @@ def update_profile(body: ProfileBody,
     db.commit()
     from ..liaison import session_user
     return {"ok": True, "user": session_user(db, user)}
+
+
+class LegalConsentBody(BaseModel):
+    # 版本号是前端协议目录里定的一串字（如 2026-12-01），这里只管存，不认内容
+    version: str = Field(min_length=1, max_length=32, pattern=r"^[\w.\-]+$")
+
+
+@router.post("/legal-consent")
+def agree_legal(body: LegalConsentBody,
+                db: OrmSession = Depends(db_session),
+                user: User = Depends(current_user)):
+    """本人同意用户协议与隐私政策：记下同意的版本和时刻。
+
+    用的是 current_user 而不是工作台那套依赖：部门成员（学习权限）也得能点
+    同意，不然同意框关不掉、平台用不了。同一版重复同意不改时刻，留着第一次
+    同意的那一刻。
+    """
+    if user.legal_version != body.version:
+        user.legal_version = body.version
+        user.legal_agreed_at = now()
+        db.commit()
+    from ..liaison import session_user
+    return {"ok": True, "user": session_user(db, user)}

@@ -34,6 +34,9 @@ const routes = [
       { path: 'feedback', component: () => import('./views/FeedbackAdminView.vue'), meta: { page: 'feedback' } },
     ],
   },
+  // 用户协议、隐私政策：不登录也能看，登录页和同意框都链到这里
+  { path: '/terms', component: () => import('./views/LegalView.vue'), meta: { public: true } },
+  { path: '/privacy', component: () => import('./views/LegalView.vue'), meta: { public: true } },
   { path: '/checkin/:token', component: () => import('./views/CheckinLanding.vue'), meta: { public: true } },
   { path: '/attire/:token', component: () => import('./views/AttireLanding.vue'), meta: { public: true } },
   { path: '/:pathMatch(.*)*', redirect: '/' },

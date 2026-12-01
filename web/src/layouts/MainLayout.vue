@@ -54,6 +54,9 @@
                                   v-if="auth.user.user_type === 'student'">{{ t('我的志愿时长') }}</el-dropdown-item>
                 <el-dropdown-item divided command="profile"
                                   v-if="auth.user.user_type === 'student'">{{ t('完善个人信息') }}</el-dropdown-item>
+                <el-dropdown-item command="legal:terms"
+                                  :divided="auth.user.user_type !== 'student'">{{ t('用户协议') }}</el-dropdown-item>
+                <el-dropdown-item command="legal:privacy">{{ t('隐私政策') }}</el-dropdown-item>
                 <el-dropdown-item command="logout">{{ t('退出登录') }}</el-dropdown-item>
               </el-dropdown-menu>
             </template>
@@ -94,6 +97,8 @@
     <ProfileDialog ref="profileDialog" />
     <!-- 意见反馈：任何身份都能提，入口在右上角菜单与窄屏抽屉 -->
     <FeedbackDialog ref="feedbackDialog" />
+    <!-- 用户协议与隐私政策：没同意过当前版本就弹，同意之前别的弹窗都先不弹 -->
+    <LegalConsentDialog :open="needsConsent" @decline="onCommand('logout')" />
     <!-- 平台公告：登录后第一次进平台时弹一次 -->
     <AnnouncementDialog v-model="announcing" :title="announcement.title"
                         :body="announcement.body" />
@@ -109,8 +114,10 @@ import { auth, clearAuth, isTrainee, ROLE_LABELS, takeAnnouncementTurn, unreadSt
 import { switchIdentity } from '../router'
 import { useNarrow } from '../composables/useNarrow'
 import { isEn, t } from '../i18n'
+import { LEGAL_DOCS, LEGAL_VERSION } from '../legal'
 import AnnouncementDialog from '../components/AnnouncementDialog.vue'
 import FeedbackDialog from '../components/FeedbackDialog.vue'
+import LegalConsentDialog from '../components/LegalConsentDialog.vue'
 import LocaleSwitch from '../components/LocaleSwitch.vue'
 import ProfileDialog from '../components/ProfileDialog.vue'
 import SideMenu from '../components/SideMenu.vue'
@@ -201,15 +208,27 @@ async function showAnnouncement() {
   } catch { /* 静默：公告取不到不影响用平台 */ }
 }
 
-onMounted(() => {
-  poll(); timer = setInterval(poll, 30000)
-  if (auth.user) refreshUser()
+// 协议同意框在最前：没同意之前公告、资料表单都不弹，免得几个弹窗叠在一起、
+// 关不掉的同意框还被压在下面。同意之后（或者刷新用户信息发现别的设备上已经
+// 同意过）再接着弹
+const needsConsent = computed(() => !!auth.user && auth.user.legal_version !== LEGAL_VERSION)
+let afterConsentDone = false
+function afterConsent() {
+  if (afterConsentDone || needsConsent.value) return
+  afterConsentDone = true
   showAnnouncement()
-  openFeedbackFromQuery()
   // 学生资料未完善 → 强制弹出（不可关闭），补全前不可报名
   if (auth.user?.user_type === 'student' && !auth.user.profile_complete) {
     openProfileDialog(true)
   }
+}
+watch(needsConsent, afterConsent)
+
+onMounted(() => {
+  poll(); timer = setInterval(poll, 30000)
+  if (auth.user) refreshUser()
+  openFeedbackFromQuery()
+  afterConsent()
 })
 onUnmounted(() => clearInterval(timer))
 
@@ -231,6 +250,11 @@ async function onCommand(cmd) {
   }
   if (cmd === 'profile') {
     openProfileDialog(false)
+    return
+  }
+  // 协议在新标签页打开：这边可能正编辑到一半，别把人从当前页带走
+  if (cmd.startsWith('legal:')) {
+    window.open(LEGAL_DOCS[cmd.split(':')[1]].path, '_blank', 'noopener')
     return
   }
   if (cmd.startsWith('identity:')) {

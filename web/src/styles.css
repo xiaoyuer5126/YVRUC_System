@@ -440,3 +440,25 @@ html.vt-nav .vt-frame-side { view-transition-name: vt-frame-side; }
    换页时整页的标签一起放大，和上面的淡入淡出叠在一起很扎眼 */
 .el-tag.el-zoom-in-center-enter-active,
 .el-tag.el-zoom-in-center-leave-active { transition: none; }
+
+/* 整页说明文字（用户协议、隐私政策，见 components/MarkdownDoc.js）。
+   放在全局：元素是渲染函数生成的，组件的 scoped 样式够不着 */
+.md-doc { line-height: 1.75; color: var(--el-text-color-primary); word-break: break-word; }
+.md-doc > :first-child { margin-top: 0; }
+.md-doc h1 { font-size: 22px; text-align: center; margin: 8px 0 24px; }
+.md-doc h2 { font-size: 17px; margin: 24px 0 8px; }
+.md-doc h3 { font-size: 15px; margin: 16px 0 8px; }
+.md-doc h4 { font-size: 14px; margin: 16px 0 4px; }
+.md-doc p { margin: 8px 0; }
+.md-doc ul, .md-doc ol { margin: 8px 0; padding-left: 24px; }
+.md-doc li + li { margin-top: 4px; }
+.md-doc hr { border: none; border-top: 1px solid var(--el-border-color-lighter); margin: 24px 0; }
+.md-doc code { font-size: 13px; background: var(--el-fill-color-light); padding: 0 4px; border-radius: 4px; }
+.md-doc blockquote { margin: 12px 0; padding: 4px 12px; border-left: 3px solid var(--el-border-color); color: var(--el-text-color-regular); }
+.md-doc .md-callout { margin: 12px 0; padding: 8px 12px; border-left: 3px solid var(--el-color-info); background: var(--el-fill-color-lighter); border-radius: 4px; }
+.md-doc .md-callout > :last-child { margin-bottom: 0; }
+.md-doc .md-callout-title { font-weight: 600; }
+.md-doc .md-callout-important { border-left-color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
+.md-doc .md-callout-warning, .md-doc .md-callout-caution { border-left-color: var(--el-color-warning); background: var(--el-color-warning-light-9); }
+.md-doc .md-callout-tip { border-left-color: var(--el-color-success); background: var(--el-color-success-light-9); }
+.md-doc a { color: var(--el-color-primary); }
