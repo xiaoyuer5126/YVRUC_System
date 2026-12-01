@@ -50,6 +50,14 @@ function ignorable(err) {
   return typeof msg === 'string' && msg.startsWith('ResizeObserver loop')
 }
 
+// 别的源加载的脚本（微信等内置浏览器注入的、浏览器插件）出错时，浏览器出于安全
+// 只给一句「Script error.」，没有文件、行号、error 对象。我们的脚本都从本站加载，
+// 出错会带全这些；这种查不了也修不了，报上去只会给管理员发没法处理的通知。
+// 带了文件名的照报。后端也会挡一次（backend/client_errors.py）。
+function opaqueScriptError(e) {
+  return /^script error\.?$/i.test(String(e.message || '').trim()) && !e.filename
+}
+
 function report(kind, err, extra = {}) {
   if (disabled || sent >= MAX_PER_PAGE || ignorable(err)) return
   const isErr = err instanceof Error
@@ -84,6 +92,7 @@ export function installErrorReport(app) {
   addEventListener('click', noteClick, { capture: true, passive: true })
   addEventListener('error', e => {
     // 图片、脚本加载失败也触发 error，但没有 error 对象，那不是代码的错
+    if (!e.error && opaqueScriptError(e)) return
     if (e.error || e.message) report('error', e.error || e.message)
   })
   addEventListener('unhandledrejection', e => report('rejection', e.reason))

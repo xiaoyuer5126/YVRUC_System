@@ -62,6 +62,28 @@ def mask(text: str) -> str:
     return _QUERY.sub("?[已截掉]", _DIGITS.sub("[数字]", text))
 
 
+# 构建号是 web/vite.config.js 编进去的 UTC 时间戳「YYYYMMDDHHMMSS」，14 位数字，
+# 照 _DIGITS 会被当成学号盖掉，事件里就看不出是哪一版前端。只放过完全符合这个
+# 格式、年份 20xx、月日时分秒在范围内的值；别的照 mask 处理（前端发来的不可信）。
+_BUILD = re.compile(r"^20\d\d(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])([01]\d|2[0-3])[0-5]\d[0-5]\d$")
+
+
+def build_tag(build: str) -> str:
+    return build if _BUILD.match(build) else mask(build)
+
+
+# 浏览器对别的源加载的脚本（微信等内置浏览器注入的脚本、浏览器插件）出的错，只给
+# 一句「Script error.」，不给文件、行号和堆栈。我们查不了也修不了，报上去只会给
+# 全体管理员发一条没法处理的「页面报错」。前端已经不报这种，这里再兜一层：
+# 老版本页面、改过的客户端发来的也挡掉。带了堆栈的照报。
+_OPAQUE_MESSAGES = {"script error.", "script error"}
+
+
+def is_opaque_script_error(report: dict) -> bool:
+    message = (report.get("message") or "").strip().lower()
+    return message in _OPAQUE_MESSAGES and not (report.get("stack") or "").strip()
+
+
 # ======================= sourcemap =======================
 
 def _vlq(segment: str) -> list[int]:
@@ -192,7 +214,9 @@ def build_event(report: dict) -> dict:
     if frames:
         exc["stacktrace"] = {"frames": frames}
     tags = {"source": "frontend", "kind": kind, "route": route}
-    for key in ("build", "info", "component"):
+    if report.get("build"):
+        tags["build"] = build_tag(report["build"])[:100]
+    for key in ("info", "component"):
         if report.get(key):
             tags[key] = mask(report[key])[:100]
     crumbs = []
@@ -219,7 +243,7 @@ def build_event(report: dict) -> dict:
 
 def capture(report: dict) -> bool:
     """报一条前端错误，返回是否真的报了（没启用监控时什么都不做）。"""
-    if not monitoring.enabled():
+    if not monitoring.enabled() or is_opaque_script_error(report):
         return False
     import sentry_sdk
 
