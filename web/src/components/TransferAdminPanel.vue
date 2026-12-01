@@ -61,13 +61,15 @@ async function preview() {
     const q = new URLSearchParams({ old_student_id: oldSid.value.trim(),
                                     new_student_id: newSid.value.trim() })
     info.value = await api.get(`/api/staff/transfer/preview?${q}`)
-  } finally { loading.value = false }
+  } catch { /* 原因已由 api 层弹出提示 */ } finally { loading.value = false }
 }
 
 async function transfer() {
-  await ElMessageBox.confirm(
+  const ok = await ElMessageBox.confirm(
     `把 ${info.value.old.name}（${info.value.old.student_id}）的记录转接到新学号 ${info.value.new.student_id}？转接后旧学号不能再登录。`,
     '确认转接', { type: 'warning', confirmButtonText: '转接', cancelButtonText: '取消' })
+    .then(() => true, () => false)
+  if (!ok) return
   saving.value = true
   try {
     await api.post('/api/staff/transfer', { old_student_id: info.value.old.student_id,
@@ -75,7 +77,7 @@ async function transfer() {
     ElMessage.success('已转接')
     info.value = null
     oldSid.value = newSid.value = ''
-  } finally { saving.value = false }
+  } catch { /* 原因已由 api 层弹出提示 */ } finally { saving.value = false }
 }
 </script>
 

@@ -66,7 +66,9 @@ STRICTER_GATE = {"create_department", "update_department", "delete_department",
                  # 志愿者反馈的回复：对外联络部骨干/部长 + 会长团/管理员
                  "reply_volunteer_feedback",
                  # 校外时长补登的拍板：对外联络部值班人/部长 + 会长团/管理员
-                 "decide_claim", "revoke_claim"}
+                 "decide_claim", "revoke_claim",
+                 # 学号变更的手动账号转接：只有管理员
+                 "admin_transfer"}
 
 
 def test_部门成员对每一个写接口都被拦在写库之前(client):

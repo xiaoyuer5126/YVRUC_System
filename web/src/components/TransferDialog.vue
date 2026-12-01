@@ -82,7 +82,7 @@ async function check() {
     const d = await api.post('/api/me/transfer/check', body)
     sentTo.value = d.masked_phone
     ttl.value = d.ttl_minutes
-  } finally {
+  } catch { /* 原因已由 api 层弹出提示 */ } finally {
     checking.value = false
   }
 }
@@ -97,7 +97,7 @@ async function confirm() {
     visible.value = false
     ElMessage.success(t('转接完成，旧学号的记录已转到当前账号'))
     emit('done', d.user)
-  } finally {
+  } catch { /* 原因已由 api 层弹出提示 */ } finally {
     confirming.value = false
   }
 }
