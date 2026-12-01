@@ -17,6 +17,10 @@ web 镜像构建时把 .map 从站点目录挪走，容器启动时拷进 yvruc_
 挂着这个卷（`config.SOURCEMAP_DIR`）。所以浏览器拿不到 sourcemap，后端拿得到。
 找不到对应的 .map（老版本页面、本机调试）时照原样报压缩后的位置。
 
+首页里还有一段比主程序更早运行的兜底脚本（web/boot/boot.js）：主程序没挂载起来
+时，它报一条 kind=boot 的「启动失败」，带上加载了哪些脚本、报了什么错、时间线等
+诊断文本（diag）。这类报告不经过「Script error.」过滤：诊断文本本身就是线索。
+
 前端发来的东西一律当不可信输入：字段有长度上限，sourcemap 文件名只认
 `/assets/` 下的 `名字.js`，拼不出路径穿越。
 """
@@ -40,6 +44,10 @@ MAX_MAP_BYTES = 6 * 1024 * 1024
 # 每个源码位置前后各带几行源码，监控页面上直接看得到出错的那几行
 CONTEXT_LINES = 3
 MAX_FRAMES = 40
+# 启动诊断文本的上限，以及拆成几段放进事件的 extra：监控 SDK 会把单个字符串截到
+# 1024 字、一个字典只留 10 个键，整段放进去后面就看不到了
+MAX_DIAG = 9000
+DIAG_CHUNK = 1000
 
 _B64 = {c: i for i, c in enumerate(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")}
@@ -80,6 +88,8 @@ _OPAQUE_MESSAGES = {"script error.", "script error"}
 
 
 def is_opaque_script_error(report: dict) -> bool:
+    if report.get("kind") == "boot":
+        return False
     message = (report.get("message") or "").strip().lower()
     return message in _OPAQUE_MESSAGES and not (report.get("stack") or "").strip()
 
@@ -203,6 +213,26 @@ def _frame(fn: str, url: str, line: int, col: int) -> dict:
 
 # ======================= 拼事件 =======================
 
+def diag_chunks(diag: str) -> dict[str, str]:
+    """启动诊断按行拆成不超过 DIAG_CHUNK 字的几段：{"启动诊断1": …, "启动诊断2": …}。"""
+    chunks, cur = [], ""
+    for line in mask(diag[:MAX_DIAG]).split("\n"):
+        while len(line) > DIAG_CHUNK:
+            if cur:
+                chunks.append(cur)
+                cur = ""
+            chunks.append(line[:DIAG_CHUNK])
+            line = line[DIAG_CHUNK:]
+        if cur and len(cur) + 1 + len(line) > DIAG_CHUNK:
+            chunks.append(cur)
+            cur = line
+        else:
+            cur = f"{cur}\n{line}" if cur else line
+    if cur:
+        chunks.append(cur)
+    return {f"启动诊断{i}": c for i, c in enumerate(chunks[:10], 1)}
+
+
 def build_event(report: dict) -> dict:
     """前端那份报告 → 监控事件。report 的字段见 routers/platform.py 的 ClientError。"""
     kind = report["kind"]
@@ -227,7 +257,9 @@ def build_event(report: dict) -> dict:
             crumb["timestamp"] = c["ts"]
         crumbs.append(crumb)
     base = config.SITE_URL
+    extra = diag_chunks(report["diag"]) if report.get("diag") else {}
     return {
+        "extra": extra,
         "platform": "javascript",
         "level": "error",
         "logger": "frontend",

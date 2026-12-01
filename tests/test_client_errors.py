@@ -245,3 +245,70 @@ def test_带堆栈的Script_error照报(client, sdk):
     assert r.json() == {"enabled": True, "accepted": True}
     sentry_sdk.flush()
     assert len(sdk) == 1
+
+
+# ======================= 首页兜底脚本报的启动失败 =======================
+
+BOOT_DIAG = "\n".join([
+    "启动诊断 2026-12-01T14:27:53.000Z",
+    "结果：失败：页面加载完 4 秒后主程序仍未挂载",
+    "地址：yvruc.rucommunity.cn/login",
+    "来源：https://weixin110.qq.com/cgi-bin/mmspamsupport-bin/newredirectconfirmcgi",
+    "浏览器：Mozilla/5.0 (Phone; OpenHarmony 7.0) ArkWeb/7.0.0.40 MicroMessenger/8.0.24.37",
+    "时间线：",
+    "  120ms DOMContentLoaded",
+    "  900ms 加载失败 script /assets/index-abc.js",
+    "报错（1）：",
+    f"  130ms error Script error.（学号 {学号} 身份证 {身份证}）",
+] + [f"  资源计时 /assets/chunk-{i}.js 12ms 本地缓存" for i in range(80)])
+
+
+def _boot(**kw) -> dict:
+    return {"kind": "boot", "type": "BootFailure",
+            "message": "页面启动失败：页面加载完 4 秒后主程序仍未挂载",
+            "route": "/login", "diag": BOOT_DIAG, **kw}
+
+
+def test_启动失败带着诊断转报且不带个人信息(client, sdk):
+    import sentry_sdk
+
+    r = client.post("/api/client-errors", json=_boot())
+    assert r.json() == {"enabled": True, "accepted": True}
+    sentry_sdk.flush()
+    assert len(sdk) == 1
+    event = sdk[0]
+    text = json.dumps(event, ensure_ascii=False, default=str)
+    for 不该出现 in (学号, 身份证):
+        assert 不该出现 not in text, f"{不该出现} 被报了出去"
+    assert event["tags"]["kind"] == "boot"
+    exc = event["exception"]["values"][0]
+    assert exc["type"] == "BootFailure"
+    assert exc["mechanism"]["type"] == "frontend.boot"
+    # 诊断拆成几段放进 extra，每段都没被监控 SDK 截断，拼回去就是原文（脱敏后）
+    parts = [event["extra"][k] for k in sorted(event["extra"], key=lambda k: int(k[4:]))]
+    assert 1 < len(parts) <= 10
+    assert all(len(p) <= client_errors.DIAG_CHUNK for p in parts)
+    joined = "\n".join(parts)
+    assert "weixin110.qq.com" in joined
+    assert "加载失败 script /assets/index-abc.js" in joined
+    assert "资源计时 /assets/chunk-10.js" in joined
+
+
+def test_启动失败里的Script_error不被过滤(client, sdk):
+    import sentry_sdk
+
+    r = client.post("/api/client-errors", json=_boot(message="Script error.", diag="报错：Script error."))
+    assert r.json() == {"enabled": True, "accepted": True}
+    sentry_sdk.flush()
+    assert len(sdk) == 1
+
+
+def test_启动诊断有长度上限(client, sdk):
+    r = client.post("/api/client-errors", json=_boot(diag="x" * (client_errors.MAX_DIAG + 1)))
+    assert r.status_code == 422
+
+
+def test_诊断按行拆段_超长的行切开():
+    chunks = client_errors.diag_chunks("短行\n" + "y" * 2500 + "\n尾巴")
+    assert chunks == {"启动诊断1": "短行", "启动诊断2": "y" * 1000, "启动诊断3": "y" * 1000,
+                      "启动诊断4": "y" * 500 + "\n尾巴"}

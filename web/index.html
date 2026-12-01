@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
+  <!-- yvruc-boot：构建时换成 web/boot/boot.js 的内联脚本（首页兜底与启动诊断） -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>志愿服务管理平台</title>
   <!-- 图标文件在 web/public/ 下，由平台 logo 原图生成：favicon.ico 自带圆角，
@@ -13,6 +14,7 @@
 </head>
 <body>
   <div id="app"></div>
+  <noscript><p style="padding: 24px; text-align: center">页面需要运行脚本才能使用。请点右上角「…」选择「在浏览器打开」，或换用手机自带的浏览器。</p></noscript>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>
