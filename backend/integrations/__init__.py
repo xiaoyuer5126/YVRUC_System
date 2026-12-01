@@ -4,7 +4,7 @@
   · 每个外部系统一个客户端类，**接口稳定**：Mock 实现和真实 HTTP 实现
     满足同一组方法，业务代码只面向接口；
   · 开关和参数都在 .env（见 config.py「学校开放平台」一节），改了重启后端生效；
-  · 启动时 check() 核对一遍：开关打开却缺参数、或者配了短信通道，直接拒绝启动。
+  · 启动时 check() 核对一遍：开关打开却缺参数、或者通知配了短信通道，直接拒绝启动。
     要是缺参数时悄悄回落演示模式，部署的人会以为已经接通了，直到有人登录不了、
     收不到通知才发现。
 """
@@ -31,7 +31,8 @@ def check() -> None:
 
     codes = [c.strip() for c in config.MSGCENTER_CHANNELS.split(",") if c.strip()]
     if "1" in codes:
-        problems.append("YVRUC_MSGCENTER_CHANNELS 含 1（短信）：本平台不使用短信，请去掉")
+        problems.append("YVRUC_MSGCENTER_CHANNELS 含 1（短信）：通知不发短信，请去掉"
+                        "（账号转接的短信验证码另行指定通道，不受这一项影响）")
     unknown = [c for c in codes if c not in _CHANNELS | {"1"}]
     if unknown:
         problems.append(f"YVRUC_MSGCENTER_CHANNELS 含未知通道 {'、'.join(unknown)}："

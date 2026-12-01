@@ -36,6 +36,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session as OrmSession, selectinload
 
+from ..account_merge import resolve_student_ids
 from .. import hours as hours_flow, rules
 from ..audit import log as audit_log
 from ..database import db_session
@@ -229,8 +230,7 @@ def import_rows(db: OrmSession, act: Activity, user: User,
     existing = {r.user_id: r for r in records}
     rows = [(n, c) for n, c in rows if not _is_header(c)]
     sids = {(c[0] if c else "").strip() for _n, c in rows} - {""}
-    users = {u.student_id: u for u in db.query(User)
-             .filter(User.student_id.in_(sids or [""])).all()}
+    users = resolve_student_ids(db, sids)
 
     appealing = {a.record_id for a in db.query(HoursAppeal)
                  .filter(HoursAppeal.activity_id == act.id,

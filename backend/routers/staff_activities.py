@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session as OrmSession
 
+from ..account_merge import resolve_student_id
 from .. import enroll_logic as logic
 from .. import watch
 from .. import (assign, config, copying, downloads, editing, filestore,
@@ -2695,8 +2696,7 @@ def add_activity_manager(activity_id: str, body: ManagerBody,
                          user: User = Depends(require_manager)):
     ensure_activity_manager(db, user, activity_id)
     act = _act(db, activity_id)
-    target = db.query(User).filter(
-        User.student_id == body.student_id.strip()).first()
+    target = resolve_student_id(db, body.student_id.strip())
     if target is None:
         raise HTTPException(404, f"学号 {body.student_id} 不存在")
     row = add_manager(db, activity_id, target, user)
@@ -3561,7 +3561,7 @@ def add_walkin(shift_id: str, body: dict,
     # 补进来才好给他记时长
     ensure_hours_editable(db, act)
     sid = (body.get("student_id") or "").strip()
-    u = db.query(User).filter(User.student_id == sid).first()
+    u = resolve_student_id(db, sid)
     if u is None:
         raise HTTPException(404, f"学号 {sid} 不存在")
     if u.user_type == "teacher":

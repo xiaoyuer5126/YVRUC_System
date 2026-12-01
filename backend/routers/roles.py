@@ -24,6 +24,7 @@ from openpyxl import Workbook
 from sqlalchemy import case, or_
 from sqlalchemy.orm import Session as OrmSession
 
+from ..account_merge import resolve_student_ids
 from .. import downloads
 from ..audit import log as audit_log
 from ..database import db_session
@@ -259,7 +260,8 @@ def _role_query(db: OrmSession, user: User, q: str, role: str):
 
     带上部门表这一跳，按 _role_order 排好。
     """
-    query = db.query(User)
+    # 转接走的旧账号不列：它已冻结，身份要给就给新账号
+    query = db.query(User).filter(User.merged_into_id.is_(None))
     # 先看是不是管理员/会长团，再看部门层级：管理员兼骨干（以并集判权时）
     # 不该被骨干的范围卡住
     full = user.has_full_access()
@@ -558,8 +560,7 @@ def batch_roles(body: BatchRoleBody, db: OrmSession = Depends(db_session),
         if dept_id and db.get(Department, dept_id) is None:
             raise HTTPException(404, "部门不存在")
 
-    users = {u.student_id: u for u in
-             db.query(User).filter(User.student_id.in_(ids)).all()}
+    users = resolve_student_ids(db, ids)
     names = {d.id: d.name for d in db.query(Department).all()}
     updated, skipped = [], []
     for sid in ids:

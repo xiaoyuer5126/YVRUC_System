@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session as OrmSession
 
+from ..account_merge import resolve_student_id
 from ..audit import log as audit_log
 from ..codes import insert_with_unique_code
 from ..database import db_session
@@ -213,7 +214,7 @@ def attire_batch(activity_id: str, body: AttireOpBody,
 
     done, skipped = [], []
     for sid in sids:
-        u = db.query(User).filter(User.student_id == sid).first()
+        u = resolve_student_id(db, sid)
         if u is None:
             skipped.append(f"{sid}（学号不存在）")
             continue

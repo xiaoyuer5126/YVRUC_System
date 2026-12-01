@@ -131,7 +131,8 @@ SSO_CLIENT_SECRET = os.environ.get("YVRUC_SSO_CLIENT_SECRET", "").strip()
 SSO_REDIRECT_URI = os.environ.get("YVRUC_SSO_REDIRECT_URI", "").strip()
 
 # 消息中心的发送通道，逗号分隔：2=邮件，4=企业微信，默认只发 4。
-# 1（短信）按条计费，学校也没同意本平台发短信：配了 1，后端拒绝启动。
+# 1（短信）按条计费，学校只同意用在账号转接的验证码上（那一处单独指定通道，
+# 见 msgcenter.send_sms），通知不发短信：配了 1，后端拒绝启动。
 MSGCENTER_CHANNELS = (os.environ.get("YVRUC_MSGCENTER_CHANNELS", "").strip()
                       or "4")
 

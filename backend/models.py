@@ -165,6 +165,15 @@ class User(Base):
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
+    # —— 学号变更后的账号转接（见 account_merge.py）——
+    # 旧账号转接后指向新账号：行留着（留痕里还写着它的 id），旧学号当别名用，
+    # 按学号找人时顺着它找到新账号；登录进来只能看到「请用新学号登录」。
+    merged_into_id: Mapped[str | None] = mapped_column(
+        String(32), nullable=True, index=True)
+    # 提示分从这一刻起算：转接进来的新账号记建号时间，升学前的记录照样在档案
+    # 里，只是不计分（见 scoring.py）。空 = 全部记录都算。
+    score_since: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
     POST_LABELS = {"council": "会长团", "head": "部长",
                    "core": "部门骨干", "member": "部门成员"}
 
@@ -1283,7 +1292,8 @@ class Enrollment(Base):
       cancelled        已退选（cancel_type: normal 正常 / locked 名单锁定后退出 /
                                      expired 放弃候补超时 / abandoned 主动放弃候补 /
                                      rejected 未录取 / unfilled 开场时候补未能递补 /
-                                     not_chosen 录取时没选中的意向场次）
+                                     not_chosen 录取时没选中的意向场次 /
+                                     merged 账号转接时两个账号报了同一场，作废其一）
     """
     __tablename__ = "enrollments"
     __table_args__ = (

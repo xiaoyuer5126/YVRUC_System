@@ -18,6 +18,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session as OrmSession
 
+from ..account_merge import resolve_student_id
 from .. import liaison
 from ..audit import log as audit_log
 from ..database import db_session
@@ -259,7 +260,7 @@ def update_department(dept_id: str, body: DeptBody,
     if body.head_student_id is not None:
         sid = body.head_student_id.strip()
         if sid:
-            who = db.query(User).filter(User.student_id == sid).first()
+            who = resolve_student_id(db, sid)
             if who is None:
                 raise HTTPException(404, f"学号 {sid} 不存在")
             if not who.has_role("qingxie", real=True):
@@ -583,8 +584,7 @@ def transfer(activity_id: str, body: TransferBody,
             raise HTTPException(400, "还没有会长团成员，不能转交会长团")
         dept, target, target_name = None, None, "会长团"
     elif body.student_id.strip():
-        target = db.query(User).filter(
-            User.student_id == body.student_id.strip()).first()
+        target = resolve_student_id(db, body.student_id.strip())
         if target is None:
             raise HTTPException(404, "该学号不存在")
         # 转给谁：看对方的真实身份（可能是当前用户本人）

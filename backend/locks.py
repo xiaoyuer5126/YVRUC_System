@@ -138,6 +138,28 @@ def note_rate(key: str, window_seconds: int) -> None:
         pass
 
 
+# —— 短时凭据（账号转接的短信验证码，见 account_merge.py）——
+#
+# 跟限流不同，这里 Redis 不可用就报错：验证码存不下、读不到，就没法核实本人，
+# 不能当作「放行」。
+
+def redis_set(key: str, ttl: int, value: str) -> None:
+    _client.setex(key, ttl, value)
+
+
+def redis_get(key: str) -> str | None:
+    return _client.get(key)
+
+
+def redis_keep_ttl_set(key: str, value: str) -> None:
+    """改值、不动剩余有效期：输错一次验证码不该给它续命。"""
+    _client.set(key, value, keepttl=True, xx=True)
+
+
+def redis_delete(key: str) -> None:
+    _client.delete(key)
+
+
 # —— 错误频次（见 monitoring.py）——
 #
 # 固定窗口，按时间分桶：桶名里带窗口序号，整桶自己过期，不用逐个清理，也不会

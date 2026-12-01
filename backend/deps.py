@@ -58,12 +58,20 @@ def _authorize(db: OrmSession, token: str, request: Request) -> User:
     user = db.get(User, row.user_id)
     if user is None:
         raise HTTPException(401, "用户不存在")
+    # 转接走的旧账号：登录照常完成，进来只给看「我是谁」（前端据此弹「请用新学号
+    # 登录」）和退出，别的接口一律拒。只靠前端弹窗挡着的话，直接调接口照样能操作
+    if user.merged_into_id and request.url.path not in MERGED_ALLOWED:
+        raise HTTPException(403, "该学号已转接到新学号，请退出后用新学号登录")
     # 滑动续期，见 config.SESSION_TTL。随后的 _release 会把它提交掉；
     # cookie 的到期时间由 SessionCookieMiddleware 在响应上一并刷新
     if row.expires_at <= t + config.SESSION_TTL - config.SESSION_RENEW_AFTER:
         row.expires_at = t + config.SESSION_TTL
         request.state.session_renew = token
     return user
+
+
+# 转接走的旧账号还能调的接口：取自己的信息、退出（退出本身不要求登录有效）
+MERGED_ALLOWED = ("/api/auth/me",)
 
 
 def current_token(request: Request) -> str:

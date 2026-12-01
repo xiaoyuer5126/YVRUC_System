@@ -59,7 +59,7 @@ def test_消息中心开了缺参数_拒绝启动(monkeypatch):
 
 @pytest.mark.parametrize("channels", ["1", "1,4", "4, 1"])
 def test_通道含短信_拒绝启动(monkeypatch, channels):
-    """学校没同意本平台发短信，短信还是按条计费的。开关没开也不让起来。"""
+    """通知不发短信（按条计费，学校只同意账号转接验证码用短信）。开关没开也不让起来。"""
     _set(monkeypatch, MSGCENTER_CHANNELS=channels)
     with pytest.raises(RuntimeError, match="短信"):
         check()

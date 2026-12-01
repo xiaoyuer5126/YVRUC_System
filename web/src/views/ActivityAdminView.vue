@@ -2185,7 +2185,8 @@ async function loadLogs() {
 const cancelType = x => ({ normal: '退选', locked: '锁定后退出', expired: '确认超时',
                            abandoned: '放弃候补', rejected: '未录取',
                            unfilled: '未能递补',
-                           not_chosen: '未选中' }[x.cancel_type] || '取消')
+                           not_chosen: '未选中',
+                           merged: '账号转接合并' }[x.cancel_type] || '取消')
 
 let activityId = ''
 
