@@ -206,6 +206,7 @@ nginx 看到的是网关地址。nginx 只信 `.env` 里 `YVRUC_GATEWAY_CIDR`（
 | `YVRUC_SENTRY_SAMPLE_RATE` | 错误事件的采样率 `0`～`1`，默认 `1`。填成 `10`、`100` 这种百分比写法后端拒绝启动 |
 | `YVRUC_SENTRY_TRACES_SAMPLE_RATE` | 性能追踪的采样率 `0`～`1`，默认 `0` 不报（追踪是每个请求一条，自建的轻量服务存不住） |
 | `YVRUC_SENTRY_ALERT_THRESHOLD` | 同一个错误 10 分钟内到多少次就给全体管理员推一条站内通知（每个错误每天至多一条），默认 `20`，`0` = 不推 |
+| `YVRUC_SENTRY_FRONTEND_ALERT_THRESHOLD` | 页面上的错误（前端报上来的）10 分钟内到多少次就推站内通知，默认 `1`（出现一次就推，每个错误每天至多一条），`0` = 不推 |
 | `YVRUC_BACKUP_DIR` | 备份写到宿主机的哪个文件夹，默认仓库下 `./backups`。Windows 写 `D:/yvruc-backups` 这样的正斜杠路径 |
 | `YVRUC_BACKUP_AT` | 每天几点备份，默认 `03:00` |
 | `YVRUC_BACKUP_DB` | 设为 `0` 不导出数据库、只备文件卷（数据库确实由别处备份时用；生产连学校库也要备，留空），默认 `1` |
@@ -307,9 +308,33 @@ docker compose up -d                                  # migrate 先把恢复出�
 脱敏自己出错时整条事件丢掉——少看到一个错误，比漏出一个身份证号轻得多。
 
 **同一个错误刷屏时**（10 分钟内到 `YVRUC_SENTRY_ALERT_THRESHOLD` 次，默认 20），给全体
-管理员推一条站内通知，每个错误每天至多一条。通知由后台定时任务发，上报的那一刻只在
+管理员推一条站内通知（标题「后端报错频繁」），每个错误每天至多一条。
+**页面上的错误**默认出现一次就推（标题「页面报错」，`YVRUC_SENTRY_FRONTEND_ALERT_THRESHOLD`），
+同样每个错误每天至多一条。通知由后台定时任务发，上报的那一刻只在
 Redis 上记一次数：错误风暴多半就是数据库出了问题，那时候逐条去查管理员名单只会雪上
 加霜。
+
+#### 页面上的错误（前端，`web/src/errorReport.js` → `backend/client_errors.py`）
+
+浏览器里没接住的 JS 异常、没人处理的 Promise、Vue 接住的组件错误，前端 POST 到
+`/api/client-errors`，后端拼成监控事件、经同一个 SDK 和同一套脱敏报出去。监控上按
+`source=frontend` 标签和「前端 /页面路由」的 transaction 与后端错误区分。没配
+`YVRUC_SENTRY_DSN` 时接口回「没启用」，前端在这个页面里就不再上报。每个 IP 每 10 分钟
+最多转报 30 条，同一条错误一个页面只报一次。
+
+| 报 | 不报 |
+|---|---|
+| 错误类型与消息、堆栈（按 sourcemap 还原成源码文件、行号和前后几行源码） | 登录用户是谁 |
+| 页面的路由模板（`/activity/:id`，不带编号和查询串） | 页面上的数据、请求与响应的内容 |
+| 构建号、出错前最近 5 次点击的按钮文字（截到 20 字） | 表格、输入框里点到的文字 |
+| 组件名、Vue 给的出错阶段、`User-Agent` | 接口回的业务错误（已经弹给用户）、确认框点取消 |
+
+文字里 6 位以上的连续数字（学号、工号）和网址的查询串另外盖掉，然后再过一遍后端
+那套脱敏。
+
+sourcemap 不公开：构建出 hidden sourcemap（js 里不写 `sourceMappingURL`），web 镜像
+构建时把 `.map` 挪出站点目录，容器启动时拷进 `yvruc_sourcemaps` 卷，后端只读挂载这个
+卷去还原堆栈。浏览器请求 `/assets/*.map` 得到 404。
 
 ## 二、权限体系
 
@@ -833,6 +858,7 @@ YVRUC_System/
 │   ├── copying.py              复制活动 / 批量复制岗位
 │   ├── scheduled.py / notify.py  定时任务（状态流转、签到提醒、日报、值班日报、催办、志愿北京外联催办与重提提醒）与人群通知
 │   ├── monitoring.py           错误上报与脱敏（见「错误监控」），没配 DSN 则不启用
+│   ├── client_errors.py        前端报错的转报：拼事件、按 sourcemap 还原堆栈
 │   ├── exporter.py / qrcodes.py / audit.py
 │   ├── seed.py                 演示数据种子（python -m backend.seed）
 │   ├── routers/                auth / activities / me / checkin / attire / materials /

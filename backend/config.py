@@ -260,7 +260,18 @@ SENTRY_TRACES_SAMPLE_RATE = _rate("YVRUC_SENTRY_TRACES_SAMPLE_RATE", "0")
 # 这里也要跟着调小，不然计到的次数本来就不足阈值
 SENTRY_ALERT_THRESHOLD = int(os.environ.get("YVRUC_SENTRY_ALERT_THRESHOLD",
                                             "").strip() or "20")
+# 页面上的错误（前端报上来的，见 client_errors.py）到多少次提醒，默认 1：出现
+# 一次就提醒。0 = 不提醒。同一个错误每天至多一条，所以不会跟着刷屏
+SENTRY_FRONTEND_ALERT_THRESHOLD = int(
+    os.environ.get("YVRUC_SENTRY_FRONTEND_ALERT_THRESHOLD", "").strip() or "1")
 SENTRY_ALERT_WINDOW_MINUTES = 10
+# 前端的 sourcemap 放在这里（web 容器启动时拷进 yvruc_sourcemaps 卷，后端只读挂载），
+# 前端报错的堆栈靠它还原成源码位置，见 client_errors.py。浏览器拿不到这个目录
+SOURCEMAP_DIR = Path(os.environ.get("YVRUC_SOURCEMAP_DIR", "").strip()
+                     or DATA_DIR / "sourcemaps")
+# 每个 IP 每 10 分钟最多收多少条前端报错，超了不再转报：一个页面在循环里抛错时
+# 一秒能报几十条，转报会占满监控服务、冲掉别的错误
+CLIENT_ERROR_PER_10MIN = 30
 
 # 校区的大致中心点：管理端「快捷选点」按它把地图挪过去、给个起点。
 # 数值由用户提供（比网上查的可靠——不同来源能差四百米，比我们默认的 200 米

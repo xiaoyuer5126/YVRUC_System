@@ -19,6 +19,10 @@ export default defineConfig({
     },
   }],
   build: {
+    // 出 sourcemap 但 js 末尾不写 sourceMappingURL：浏览器不会去要它。web 镜像
+    // 构建时再把 .map 挪出站点目录（web/Dockerfile），只给后端还原前端报错的
+    // 堆栈用（backend/client_errors.py）。公开出去等于把整份前端源码送出去
+    sourcemap: 'hidden',
     rollupOptions: {
       output: {
         // 几个大依赖各自成一个文件，不跟页面代码编在一起。

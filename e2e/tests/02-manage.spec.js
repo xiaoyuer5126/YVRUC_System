@@ -1,0 +1,115 @@
+// 管理者：建活动 → 提审 → 审批（同一个新建的活动顺着走），锁定名单、调岗、生成签到码
+// （各用一个演示活动）。都用管理员 2025001。
+import { test, expect, login, api, ADMIN_ID, activityId, roster, toast, confirmBox,
+         field, pickTime, choose, localTime, PNG } from '../lib.js'
+
+let admin
+test.beforeAll(async () => { admin = await login(ADMIN_ID) })
+
+test.describe.serial('新建活动到审批通过', () => {
+  const title = `点击测试活动 ${Date.now()}`
+  let actId
+
+  test('建活动：填表、传联络群二维码、创建草稿', async ({ asUser }) => {
+    const page = await asUser(ADMIN_ID, 'admin')
+    await page.goto('/manage')
+    await page.getByRole('button', { name: '新建活动' }).click()
+    const dlg = page.locator('.el-dialog:visible').filter({ hasText: '新建活动（草稿）' })
+    await expect(dlg).toBeVisible()
+    await field(dlg, '活动名称').fill(title)
+    await field(dlg, '组织单位').fill('校青协测试部')
+    await field(dlg, '活动地点').fill('中关村校区世纪馆')
+    await dlg.getByPlaceholder('姓名').first().fill('测试联系人')
+    await dlg.getByPlaceholder('电话/微信').first().fill('wx-e2e')
+    await pickTime(dlg, '报名开始时间', localTime(-60))
+    await pickTime(dlg, '报名截止时间', localTime(2 * 24 * 60))
+    await field(dlg, '活动简介').fill('点击测试自动建的活动。')
+    await dlg.locator('input[type=file]').first()
+      .setInputFiles({ name: 'qr.png', mimeType: 'image/png', buffer: PNG })
+    await toast(page, '二维码已上传')
+    await dlg.getByRole('button', { name: '创建草稿' }).click()
+    await toast(page, '已创建草稿')
+    await page.waitForURL(/\/manage\/[^/?]+/)
+    actId = new URL(page.url()).pathname.split('/').pop()
+    await expect(page.getByText('草稿').first()).toBeVisible()
+  })
+
+  test('提审：提交校青协审批', async ({ asUser }) => {
+    expect(actId, '上一步没建出活动').toBeTruthy()
+    // 草稿至少要有一个岗位才能提审；建岗位不是这条流程要测的，直接调接口
+    await api(admin, 'POST', `/api/staff/activities/${actId}/posts`, {
+      name: '现场引导', location: '世纪馆北门', quota: 5, service_task: '引导入场',
+      periods: [{ start_time: localTime(3 * 24 * 60), end_time: localTime(3 * 24 * 60 + 180) }],
+    }, 'admin')
+    const page = await asUser(ADMIN_ID, 'admin')
+    await page.goto(`/manage/${actId}`)
+    await page.getByRole('button', { name: '提交审批' }).click()
+    const dlg = page.locator('.el-dialog:visible').filter({ hasText: '提交校青协审批' })
+    await expect(dlg).toBeVisible()
+    await choose(page, dlg.locator('.el-form-item').filter({ hasText: '审批部门' }).locator('.el-select'), '会长团')
+    await dlg.getByRole('button', { name: '提交', exact: true }).click()
+    await toast(page, '已提交')
+    await expect(page.getByText('待审批').first()).toBeVisible()
+  })
+
+  test('审批：在「活动审批」页通过', async ({ asUser }) => {
+    expect(actId, '上一步没建出活动').toBeTruthy()
+    const page = await asUser(ADMIN_ID, 'admin')
+    await page.goto('/approvals')
+    const card = page.locator('.el-card').filter({ hasText: title }).last()
+    await card.getByRole('button', { name: '通过', exact: true }).click()
+    const dlg = page.locator('.el-dialog:visible').filter({ hasText: '通过审批' })
+    await expect(dlg).toBeVisible()
+    await dlg.getByRole('button', { name: '确认通过' }).click()
+    await toast(page, '已通过')
+    // 审过的卡片从待审列表里撤掉（提示条里也带着活动名，所以只看卡片）
+    await expect(page.locator('.el-card').filter({ hasText: title })).toHaveCount(0)
+    const d = await api(admin, 'GET', `/api/staff/activities?q=${encodeURIComponent(title)}&size=5`, undefined, 'admin')
+    expect(d.items.find(a => a.id === actId)?.status).toBe('published')
+  })
+})
+
+test('锁定名单：岗位设置里锁定「校园讲解」', async ({ asUser }) => {
+  const id = await activityId(admin, '校园开放日·招生咨询志愿讲解')
+  const page = await asUser(ADMIN_ID, 'admin')
+  await page.goto(`/manage/${id}?tab=tree`)
+  await page.getByRole('button', { name: '锁定名单' }).first().click()
+  await confirmBox(page, '锁定')
+  await toast(page, '已锁定')
+  await expect(page.getByRole('button', { name: '解锁名单' }).first()).toBeVisible()
+})
+
+test('调岗：把检录服务的一位志愿者调到医疗辅助', async ({ asUser }) => {
+  const id = await activityId(admin, '校运动会开幕式志愿服务')
+  const who = (await roster(admin, id)).enrolled.find(r => r.position_name === '检录服务')
+  expect(who, '演示数据里检录服务没人').toBeTruthy()
+  const page = await asUser(ADMIN_ID, 'admin')
+  await page.goto(`/manage/${id}?tab=roster`)
+  const row = page.locator('.el-table__body tr').filter({ hasText: who.user.student_id })
+    .or(page.locator('.el-table__body tr').filter({ hasText: who.user.name })).first()
+  await row.getByRole('button', { name: '调岗' }).click()
+  const dlg = page.locator('.el-dialog:visible').filter({ hasText: '调至岗位' })
+  await expect(dlg).toBeVisible()
+  await choose(page, dlg.locator('.el-select').first(), '医疗辅助')
+  await dlg.getByRole('button', { name: '确认调岗' }).click()
+  await toast(page, '调到「医疗辅助」')
+  const after = (await roster(admin, id)).enrolled.find(r => r.enrollment_id === who.enrollment_id)
+  expect(after.position_name).toBe('医疗辅助')
+})
+
+test('生成签到码：签到管理里给统一分配的那一批生成', async ({ asUser }) => {
+  const id = await activityId(admin, '图书馆图书整理周·周六专场')
+  const page = await asUser(ADMIN_ID, 'admin')
+  await page.goto(`/manage/${id}?tab=checkin`)
+  await page.getByRole('button', { name: '生成签到码' }).first().click()
+  const dlg = page.locator('.el-dialog:visible').filter({ hasText: '签到对象' })
+  await expect(dlg).toBeVisible()
+  await dlg.getByRole('button', { name: '生成', exact: true }).click()
+  // 截止早于服务时段结束时先问一句
+  const box = page.locator('.el-message-box:visible')
+  if (await box.waitFor({ state: 'visible', timeout: 1500 }).then(() => true, () => false)) {
+    await confirmBox(page, '确定')
+  }
+  await toast(page, '已生成签到码')
+  await expect(page.getByRole('button', { name: /二维码/ }).first()).toBeVisible()
+})

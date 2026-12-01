@@ -1,0 +1,210 @@
+"""前端报错的转报：没配监控就不收、堆栈按 sourcemap 还原、个人信息不出站、按 IP 限频。
+
+浏览器那一侧（web/src/errorReport.js）在 CI 的点击测试里跑得到；这里从接口
+断言后端怎么处理一份报告。
+"""
+from __future__ import annotations
+
+import json
+import uuid
+
+import pytest
+
+from conftest import ADMIN, inbox
+
+from backend import client_errors, config, locks, monitoring
+
+身份证 = "110101199003071234"
+学号 = "2021204567"
+
+_B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+
+def _vlq(n: int) -> str:
+    v = (-n << 1) | 1 if n < 0 else n << 1
+    out = ""
+    while True:
+        digit = v & 31
+        v >>= 5
+        out += _B64[digit | (32 if v else 0)]
+        if not v:
+            return out
+
+
+def _mappings(lines: list[list[tuple[int, int, int, int]]]) -> str:
+    """[(生成列, 源序号, 源行, 源列)]（都从 0 起）编成 mappings 串。"""
+    src = s_line = s_col = 0
+    rows = []
+    for segs in lines:
+        col, parts = 0, []
+        for c, s, ln, sc in segs:
+            parts.append(_vlq(c - col) + _vlq(s - src) + _vlq(ln - s_line) + _vlq(sc - s_col))
+            col, src, s_line, s_col = c, s, ln, sc
+        rows.append(",".join(parts))
+    return ";".join(rows)
+
+
+源码 = "\n".join([
+    "<script setup>",
+    "import { ref } from 'vue'",
+    "const answers = ref({})",
+    "function doEnroll() {",
+    "  const copy = structuredClone(answers.value)",
+    "  open(copy)",
+    "}",
+    "</script>",
+])
+
+
+@pytest.fixture
+def maps(tmp_path, monkeypatch):
+    """一份假的构建产物 sourcemap：index-abc.js 第 1 行第 41 列 → X.vue 第 5 行第 16 列。"""
+    data = {
+        "version": 3,
+        "sources": ["../../src/views/ActivityDetailView.vue"],
+        "sourcesContent": [源码],
+        "names": [],
+        "mappings": _mappings([[(0, 0, 0, 0), (40, 0, 4, 15), (90, 0, 5, 2)],
+                               [(0, 0, 6, 0)]]),
+    }
+    (tmp_path / "index-abc.js.map").write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setattr(config, "SOURCEMAP_DIR", tmp_path)
+    client_errors._load_map.cache_clear()
+    yield tmp_path
+    client_errors._load_map.cache_clear()
+
+
+CHROME_STACK = (
+    "DataCloneError: Failed to execute 'structuredClone' on 'Window': #<Object> could not be cloned.\n"
+    "    at doEnroll (https://v.ruc.edu.cn/assets/index-abc.js:1:45)\n"
+    "    at https://v.ruc.edu.cn/assets/vue-xyz.js:2:300\n"
+    "    at callWithErrorHandling (https://v.ruc.edu.cn/assets/vue-xyz.js:9:10)")
+
+
+def test_Chrome堆栈按sourcemap还原到源码行(maps):
+    frames = client_errors.parse_stack(CHROME_STACK)
+    # Sentry 的顺序：最外层在前，出错的那一帧在最后
+    出错 = frames[-1]
+    assert 出错["filename"] == "src/views/ActivityDetailView.vue"
+    assert (出错["lineno"], 出错["colno"]) == (5, 16)
+    assert 出错["in_app"] is True
+    assert 出错["context_line"] == "  const copy = structuredClone(answers.value)"
+    assert 出错["pre_context"][-1] == "function doEnroll() {"
+    assert 出错["function"] == "doEnroll"
+    # 没有对应 sourcemap 的帧照原样留着压缩后的位置
+    assert frames[0]["filename"] == "/assets/vue-xyz.js"
+    assert frames[0]["lineno"] == 9
+
+
+def test_Firefox堆栈也认得(maps):
+    frames = client_errors.parse_stack(
+        "doEnroll@https://v.ruc.edu.cn/assets/index-abc.js:1:45\n"
+        "@https://v.ruc.edu.cn/assets/index-abc.js:2:3\n")
+    assert [f["lineno"] for f in frames] == [7, 5]
+
+
+def test_sourcemap文件名拼不出目录穿越(maps, tmp_path):
+    (tmp_path.parent / "secret.js.map").write_text("{}", encoding="utf-8")
+    frames = client_errors.parse_stack("    at x (https://h/assets/../secret.js:1:1)\n"
+                                       "    at y (https://h/etc/passwd.js:1:1)")
+    assert all(not f["in_app"] for f in frames)
+    assert client_errors._load_map.cache_info().currsize == 0
+
+
+def test_没配监控时不收并让前端别再报(client):
+    assert not monitoring.enabled()
+    r = client.post("/api/client-errors", json={"kind": "error", "message": "x"})
+    assert r.status_code == 200
+    assert r.json() == {"enabled": False}
+
+
+def test_字段超长或类型不对就拒收(client):
+    assert client.post("/api/client-errors", json={"kind": "boom"}).status_code == 422
+    assert client.post("/api/client-errors",
+                       json={"kind": "error", "message": "x" * 3000}).status_code == 422
+
+
+@pytest.fixture
+def sdk(monkeypatch):
+    """真初始化一次 SDK，发送通道换成列表；接口按「监控已启用」走。"""
+    sentry_sdk = pytest.importorskip("sentry_sdk")
+    收到: list = []
+    sentry_sdk.init(**{**monitoring.options(), "dsn": "http://testkey@127.0.0.1:1/1",
+                       "transport": 收到.append})
+    monkeypatch.setattr(monitoring, "_enabled", True)
+    locks._client.delete("yvruc:rate:client-error:testclient")
+    try:
+        yield 收到
+    finally:
+        sentry_sdk.init(dsn="")
+        locks._client.delete("yvruc:rate:client-error:testclient")
+
+
+def _report(**kw) -> dict:
+    return {"kind": "vue", "type": "DataCloneError",
+            "message": f"学号 {学号} 身份证 {身份证} 打不开",
+            "stack": CHROME_STACK,
+            "route": "/activity/:id",
+            "build": "20261201080000",
+            "info": "component event handler",
+            "component": "ActivityDetailView",
+            "clicks": [{"text": "选中", "route": "/activity/:id", "ts": 1764547200.0},
+                       {"text": f"/checkin/GALA01?ticket=abc{学号}", "route": "/checkin/:token"}],
+            **kw}
+
+
+def test_上报的事件带页面和源码位置且不带个人信息(client, maps, sdk):
+    import sentry_sdk
+
+    r = client.post("/api/client-errors", json=_report(),
+                    headers={"User-Agent": "Mozilla/5.0 (e2e)"})
+    assert r.json() == {"enabled": True, "accepted": True}
+    sentry_sdk.flush()
+    assert len(sdk) == 1
+    event = sdk[0]
+    text = json.dumps(event, ensure_ascii=False, default=str)
+    for 不该出现 in (学号, 身份证, "ticket=abc"):
+        assert 不该出现 not in text, f"{不该出现} 被报了出去"
+    assert event["platform"] == "javascript"
+    assert event["transaction"] == "前端 /activity/:id"
+    assert event["tags"]["source"] == "frontend"
+    assert event["tags"]["component"] == "ActivityDetailView"
+    exc = event["exception"]["values"][0]
+    assert exc["type"] == "DataCloneError"
+    assert exc["stacktrace"]["frames"][-1]["filename"] == "src/views/ActivityDetailView.vue"
+    # 是浏览器里的错，不是「POST /api/client-errors」这个上报接口的错
+    assert "/api/client-errors" not in text
+    assert event["request"]["headers"] == {"User-Agent": "Mozilla/5.0 (e2e)"}
+    assert event["breadcrumbs"]["values"][0]["message"] == "选中"
+
+
+def test_同一个IP报太多就不再转报(client, sdk):
+    import sentry_sdk
+
+    for _ in range(config.CLIENT_ERROR_PER_10MIN):
+        assert client.post("/api/client-errors",
+                           json={"kind": "error", "message": "x"}).json()["accepted"]
+    r = client.post("/api/client-errors", json={"kind": "error", "message": "x"})
+    assert r.json() == {"enabled": True, "accepted": False}
+    sentry_sdk.flush()
+    assert len(sdk) == config.CLIENT_ERROR_PER_10MIN
+
+
+def test_转报不记操作日志():
+    from backend import oplog
+
+    assert "report_client_error" in oplog.SKIP_HANDLERS
+
+
+def test_页面报错出现一次就提醒管理员(db):
+    kind = f"TypeError{uuid.uuid4().hex[:8]}"
+    window = config.SENTRY_ALERT_WINDOW_MINUTES * 60
+    locks.note_error(f"{kind}|前端 /activity/:id", window)
+    assert monitoring.alert_frequent(db) >= 1
+    发出的 = [n for n in inbox(db, ADMIN, "页面报错") if kind in n.content]
+    assert len(发出的) == 1
+    assert "/activity/:id" in 发出的[0].content
+    # 当天同一个错误不再提醒
+    locks.note_error(f"{kind}|前端 /activity/:id", window)
+    monitoring.alert_frequent(db)
+    assert len([n for n in inbox(db, ADMIN, "页面报错") if kind in n.content]) == 1
