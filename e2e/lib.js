@@ -135,7 +135,9 @@ export async function pickTime(scope, placeholder, value) {
   await input.click()
   await input.fill(value.replace('T', ' '))
   await input.press('Enter')
-  await scope.page().keyboard.press('Escape').catch(() => {})
+  // 点一下弹窗标题收起面板。不能按 Esc：那会连弹窗一起关，表单填了一半会弹「放弃编辑」
+  await scope.locator('.el-dialog__header').first().click()
+  await expect(scope.page().locator('.el-picker-panel:visible')).toHaveCount(0)
 }
 
 /** el-select：点开后选含这段文字的选项。 */

@@ -5,7 +5,7 @@ import { test, expect, login, api, ADMIN_ID, activityId, roster, positionRow,
          closeGroupQr, confirmBox, toast, localTime } from '../lib.js'
 
 const SPORT = '校运动会开幕式志愿服务'
-let admin, actId, list, free
+let admin, actId, list, free, complete
 
 test.beforeAll(async () => {
   admin = await login(ADMIN_ID)
@@ -15,6 +15,8 @@ test.beforeAll(async () => {
   const taken = new Set([...list.enrolled, ...list.waitlist, ...list.cancelled]
     .map(r => r.user.student_id))
   const users = (await api(admin, 'GET', '/api/staff/users?size=100', undefined, 'admin')).items
+  // 资料不全的人一进页面就被「完善个人信息」挡住，这几条流程只用资料齐全的
+  complete = new Set(users.filter(u => u.profile_complete).map(u => u.student_id))
   free = users.filter(u => u.profile_complete && /^20\d{7}$/.test(u.student_id)
     && !taken.has(u.student_id) && (u.roles || ['student']).includes('student'))
     .map(u => u.student_id)
@@ -50,7 +52,7 @@ test('候补：满员岗位点「候补」进入候补队列', async ({ asUser }
 })
 
 test('退选：已报名的人退选后按钮回到「选中」', async ({ asUser }) => {
-  const who = list.enrolled.find(r => r.position_name === '器材协助')
+  const who = list.enrolled.find(r => r.position_name === '器材协助' && complete.has(r.user.student_id))
   expect(who, '演示数据里器材协助没人报名').toBeTruthy()
   const page = await asUser(who.user.student_id)
   await page.goto(`/activity/${actId}`)
@@ -62,7 +64,7 @@ test('退选：已报名的人退选后按钮回到「选中」', async ({ asUse
 })
 
 test('确认转正：候补转正待确认的人点「确认」恢复正式报名', async ({ asUser }) => {
-  const who = list.waitlist.find(r => r.status === 'pending_confirm')
+  const who = list.waitlist.find(r => r.status === 'pending_confirm' && complete.has(r.user.student_id))
   expect(who, '演示数据里没有待确认的候补').toBeTruthy()
   const page = await asUser(who.user.student_id)
   await page.goto(`/activity/${actId}`)
@@ -75,7 +77,7 @@ test('确认转正：候补转正待确认的人点「确认」恢复正式报�
 
 test('签到：打开签到码落地页点「签到到岗」', async ({ asUser }) => {
   // 现开一张签到码，可签时段从现在起：种子里晚会那张只在上海时间白天能签
-  const who = list.enrolled.find(r => r.position_name === '颁奖礼仪')
+  const who = list.enrolled.find(r => r.position_name === '颁奖礼仪' && complete.has(r.user.student_id))
   expect(who, '演示数据里颁奖礼仪没人报名').toBeTruthy()
   const task = await api(admin, 'POST', `/api/staff/activities/${actId}/checkin-tasks`,
     { position_ids: [who.position_id], valid_from: localTime(-10), valid_to: localTime(120) }, 'admin')
