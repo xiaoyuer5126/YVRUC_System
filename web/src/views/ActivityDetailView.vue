@@ -979,12 +979,10 @@ async function toggleSubscribe() {
 }
 
 function doEnroll(g, position) {
-  // 答过的题先放进答案：不再露出，但后面的题的显示条件要拿它们判断。
-  // my_answers 在 ref 里是响应式 Proxy，structuredClone 拷不了会直接抛错（弹窗打不开）；
-  // 答案来自接口 JSON，用 JSON 往返深拷贝，弹窗里改答案不回写 act。
+  // 答过的题先放进答案：不再露出，但后面的题的显示条件要拿它们判断
   enrollDlg.value = { visible: true, shift: g, position, allowReassign: true,
                       leaderWilling: false,
-                      answers: JSON.parse(JSON.stringify(act.value.my_answers || {})) }
+                      answers: structuredClone(act.value.my_answers || {}) }
 }
 
 const enrollFields = ref(null)
