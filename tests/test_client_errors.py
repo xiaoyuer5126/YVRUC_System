@@ -208,3 +208,40 @@ def test_页面报错出现一次就提醒管理员(db):
     locks.note_error(f"{kind}|前端 /activity/:id", window)
     monitoring.alert_frequent(db)
     assert len([n for n in inbox(db, ADMIN, "页面报错") if kind in n.content]) == 1
+
+
+def test_构建号原样保留而学号仍被盖(client, sdk):
+    import sentry_sdk
+
+    client.post("/api/client-errors", json=_report())
+    # 构建号格式不对（比如塞了个学号进来）时照样盖掉
+    client.post("/api/client-errors", json=_report(build=学号, message="另一条"))
+    sentry_sdk.flush()
+    assert len(sdk) == 2
+    正常, 冒充 = sdk
+    assert 正常["tags"]["build"] == "20261201080000"
+    assert 学号 not in json.dumps(正常, ensure_ascii=False, default=str)
+    assert 冒充["tags"]["build"] == "[数字]"
+
+
+@pytest.mark.parametrize("message", ["Script error.", "Script error", " script error. "])
+def test_外站脚本的无信息报错不转报(client, sdk, message):
+    import sentry_sdk
+
+    r = client.post("/api/client-errors", json={"kind": "error", "type": "string",
+                                                "message": message, "route": "/login"})
+    assert r.json() == {"enabled": True, "accepted": False}
+    sentry_sdk.flush()
+    assert sdk == []
+    # 不占这个 IP 的限频额度
+    assert locks.rate_count("client-error:testclient") == 0
+
+
+def test_带堆栈的Script_error照报(client, sdk):
+    import sentry_sdk
+
+    r = client.post("/api/client-errors", json={"kind": "error", "message": "Script error.",
+                                                "stack": CHROME_STACK})
+    assert r.json() == {"enabled": True, "accepted": True}
+    sentry_sdk.flush()
+    assert len(sdk) == 1
