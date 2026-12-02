@@ -149,6 +149,17 @@ jobs:
       - name: 构建
         working-directory: web
         run: npm ci --no-audit --no-fund && npm run build
+      # 域名根目录校验文件：外部校验方按内容逐字节比对，错一个字符、末尾多一个换行
+      # 都过不了。这里查它确实进了构建产物（web/public 会被 Vite 拷到 dist 根），
+      # 且内容与长度都精确。
+      - name: 域名根目录校验文件内容（web/dist/4arzHvBKc1.txt）
+        run: |
+          f=web/dist/4arzHvBKc1.txt
+          [ -f "$f" ] || { echo "构建产物里没有 $f"; exit 1; }
+          got=$(cat "$f")
+          [ "$got" = "d0b33575289d3ebc04dfe98bb3ddddd1" ] || { echo "内容不对：[$got]"; exit 1; }
+          n=$(wc -c < "$f")
+          [ "$n" -eq 32 ] || { echo "长度是 $n 字节，不是 32（末尾多了换行？）"; exit 1; }
       # 三份 nginx 站点配置都让 nginx 自己读一遍。生产那份平时跑不到——页面自检
       # 用的是 http 那份，生产的配置只有真部署时才加载，写错要等重启才发现。
       - name: nginx 配置检查
@@ -187,6 +198,15 @@ jobs:
           echo "$h" | grep -qi '^cross-origin-opener-policy: same-origin\s*$' || { echo "缺 COOP 头"; exit 1; }
           echo "$h" | grep -qi '^content-security-policy:' || { echo "缺 CSP 头"; exit 1; }
           if echo "$h" | grep -i '^content-security-policy:' | grep -qi cloudflare; then echo "CSP 里还有 Cloudflare 放行"; exit 1; fi
+      # 域名根目录校验文件要让外部方匿名取到的是文件本身，不是被 SPA 回退吐回的首页。
+      # 直接对真栈断言：200、正文恰好那串字符、Content-Type 是 text/plain。
+      - name: 域名根目录校验文件可匿名取到（不是首页）
+        run: |
+          body=$(curl -sS --max-time 15 http://127.0.0.1:8080/4arzHvBKc1.txt)
+          [ "$body" = "d0b33575289d3ebc04dfe98bb3ddddd1" ] || { echo "正文不对：[$body]"; exit 1; }
+          ct=$(curl -sS -D - -o /dev/null --max-time 15 http://127.0.0.1:8080/4arzHvBKc1.txt | grep -i '^content-type:' || true)
+          echo "$ct"
+          echo "$ct" | grep -qi 'text/plain' || { echo "Content-Type 不是 text/plain：$ct"; exit 1; }
       - name: 导入演示数据
         id: seed
         run: docker compose --profile seed run --rm seed
