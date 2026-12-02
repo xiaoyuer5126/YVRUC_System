@@ -8,3 +8,7 @@
 # 首页兜底脚本按内容的 sha256 写进 CSP（web/nginx-shared.conf），换行变了 hash 就对不上，
 # 构建会失败。web 构建时也会先把它统一成 LF，这里再从检出这一头钉住。
 web/boot/boot.js text eol=lf
+
+# 域名根目录校验文件：外部校验方按内容逐字节比对，多一个换行、CRLF 都会让校验不过。
+# 标成二进制（-text）后，检出与提交两头都保持原始字节，不做任何换行转换。
+web/public/4arzHvBKc1.txt -text
