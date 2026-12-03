@@ -34,6 +34,9 @@ COPY web/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /src/web/dist /usr/share/nginx/html
 COPY --from=build /src/sourcemaps /srv/sourcemaps
 COPY --chmod=755 web/sourcemaps.sh /docker-entrypoint.d/40-yvruc-sourcemaps.sh
+# 生产配置信任的网关地址：按 YVRUC_GATEWAY_CIDR（可多个）生成 set_real_ip_from，
+# 要排在展开模板（20-envsubst-on-templates）之前，见脚本开头
+COPY --chmod=755 web/gateway-cidr.sh /docker-entrypoint.d/05-yvruc-gateway.sh
 
 # 内测与本机调试监听 80，生产监听 443。两个都声明，用哪个形态都不用改镜像。
 EXPOSE 80 443
