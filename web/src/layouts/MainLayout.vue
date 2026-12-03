@@ -65,7 +65,11 @@
       </div>
     </el-header>
 
-    <el-container class="app-body">
+    <el-container class="app-body" :class="{ 'wm-hot': wmHot }" @click="onBodyClick"
+                  @mousemove="onBodyMove" @mouseleave="wmHot = false">
+      <!-- 试运行水印：钉在内容区右上角、压在页面底下，不跟着页面滚动。
+           点圆里露出来的空白处弹平台公告 -->
+      <TrialWatermark class="wm" :style="{ width: wmSize + 'px', height: wmSize + 'px' }" />
       <el-aside v-if="!narrow" width="175px" class="side vt-frame-side">
         <SideMenu :active="$route.path" />
       </el-aside>
@@ -111,7 +115,7 @@
     </el-dialog>
     <!-- 用户协议与隐私政策：没同意过当前版本就弹，同意之前别的弹窗都先不弹 -->
     <LegalConsentDialog :open="needsConsent" @decline="onCommand('logout')" />
-    <!-- 平台公告：登录后第一次进平台时弹一次 -->
+    <!-- 平台公告：登录后第一次进平台时弹一次；点试运行水印也打开它 -->
     <AnnouncementDialog v-model="announcing" :title="announcement.title"
                         :body="announcement.body" />
   </el-container>
@@ -121,6 +125,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { isNavigationFailure, NavigationFailureType, useRoute, useRouter } from 'vue-router'
 import { ArrowDown, Bell, ChatDotRound, Check, Fold } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
 import { api } from '../api'
 import { auth, clearAuth, isTrainee, ROLE_LABELS, saveUser, takeAnnouncementTurn, unreadState } from '../store'
 import { switchIdentity } from '../router'
@@ -133,6 +138,7 @@ import LegalConsentDialog from '../components/LegalConsentDialog.vue'
 import LocaleSwitch from '../components/LocaleSwitch.vue'
 import ProfileDialog from '../components/ProfileDialog.vue'
 import SideMenu from '../components/SideMenu.vue'
+import TrialWatermark from '../components/TrialWatermark.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -211,15 +217,53 @@ async function refreshUser() {
 
 const announcing = ref(false)
 const announcement = ref({ title: '', body: '' })
-async function showAnnouncement() {
-  if (!auth.user || !takeAnnouncementTurn()) return
+// 取当前公告并弹出来。onEmpty：没开公告时做什么（登录时不出声，点水印时提示一句）
+async function openAnnouncement(onEmpty) {
   try {
     const d = await api.get('/api/announcement', { silent: true })
     if (d.announcement) {
       announcement.value = d.announcement
       announcing.value = true
-    }
+    } else onEmpty?.()
   } catch { /* 静默：公告取不到不影响用平台 */ }
+}
+function showAnnouncement() {
+  if (!auth.user || !takeAnnouncementTurn()) return
+  openAnnouncement()
+}
+
+// ===== 试运行水印 =====
+// 水印本身不接收点击。这里判断：点在圆里，并且点的是空白处（内容区底色、页面
+// 留白、标题行和工具条的空隙），才弹公告。按钮、链接、输入框、卡片、表格、
+// 带字的元素都不算空白，点了照常是它们自己的事
+const wmSize = computed(() => (narrow.value ? 72 : 120))
+const WM_RADIUS_RATIO = 112 / 120   // 和 TrialWatermark 里的圆一致
+const NOT_BLANK = 'button, a, input, textarea, select, label, img, svg, [contenteditable],'
+  + ' [role="button"], [role="tab"], [role="menuitem"], [role="checkbox"], [role="radio"],'
+  + ' [role="switch"], [role="option"], [role="link"], [role="dialog"],'
+  + ' .el-card, .el-table, .el-tag, .el-alert, .el-tabs__header, .el-select, .el-input'
+const wmHot = ref(false)
+
+function onWatermarkBlank(e) {
+  const el = e.target
+  if (!(el instanceof HTMLElement) || el.closest(NOT_BLANK)) return false
+  // 点在滚动条上：offsetX 落在内容宽度之外
+  if (e.offsetX >= el.clientWidth || e.offsetY >= el.clientHeight) return false
+  // 自己直接带文字的元素（标题、说明行）不算空白，那是在点字
+  if ([...el.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim())) return false
+  const box = e.currentTarget.getBoundingClientRect()
+  const dx = box.right - e.clientX, dy = e.clientY - box.top
+  const r = wmSize.value * WM_RADIUS_RATIO
+  return dx * dx + dy * dy <= r * r
+}
+function onBodyMove(e) {
+  wmHot.value = onWatermarkBlank(e)
+}
+function onBodyClick(e) {
+  // 拖选文字松手也会触发 click：选中了东西就不算点水印
+  if (String(window.getSelection?.() || '')) return
+  if (!onWatermarkBlank(e)) return
+  openAnnouncement(() => ElMessage.info(t('暂无平台公告')))
 }
 
 // 协议同意框在最前：没同意之前公告、资料表单都不弹，免得几个弹窗叠在一起、
@@ -284,8 +328,14 @@ async function onCommand(cmd) {
 .trainee-bar { margin-bottom: 12px; }
 /* 固定视口高度：侧边栏恒定满高，右侧内容独立滚动 */
 .app-root { height: 100vh; }
-.app-body { height: calc(100vh - 48px); }
+.app-body { height: calc(100vh - 48px); position: relative; }
 .app-main { height: 100%; overflow-y: auto; padding: 0; scrollbar-gutter: stable; }
+/* 水印画在整页最底下（负的层级），只盖在页面底色上面：内容区本身没有底色，
+   露出来的地方看得见。不给内容区另起层级，否则内容区里 fixed 定位的东西
+   （图片预览、浮层）会被一起压到顶栏底下 */
+.wm { position: absolute; top: 0; right: 0; z-index: -1; }
+.wm-hot { cursor: pointer; }
+.wm-hot .wm { filter: saturate(1.6) brightness(.9); }
 .topbar {
   background: var(--ruc-red);
   color: #fff; display: flex; align-items: center; justify-content: space-between;
