@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from datetime import datetime
 
@@ -30,7 +31,7 @@ from ..stage import ensure_hours_editable, ensure_not_finished
 from ..audit import diff_changes, log as audit_log, value_text
 from ..database import db_session
 from ..deps import current_user_download, require_council, require_manager
-from ..locks import invalidate_gates, shift_lock, urgent_lock
+from ..locks import invalidate_gates, shift_lock, urgent_lock, user_lock
 from ..notify import (notify_edit_changes, notify_enrolled, notify_finished,
                       rows_by_id)
 from ..perm import (activity_manager_ids, add_manager,
@@ -3676,21 +3677,12 @@ def move_enrollment(enrollment_id: str, body: MoveBody, bg: BackgroundTasks,
                        + (f"，原岗位递补 {promoted} 人" if promoted else "")}
 
 
-@router.post("/shifts/{shift_id}/add-walkin")
-def add_walkin(shift_id: str, body: dict,
-               db: OrmSession = Depends(db_session),
-               user: User = Depends(require_manager)):
-    """管理员直接添加志愿者（现场补招）。
+def _walkin_target(db: OrmSession, shift_id: str, user: User, body: dict):
+    """补招前对整个场次的检查与解析，单个补招和批量补招共用。
 
-    名额超出拦一道，勾选强制才放行——补招是常规操作，不该顺手把场次搞超员；
-    真要超也得是明确按下去的，且留痕。时段冲突先提示（code=time_conflict），
-    管理者确认后带 confirm_conflict 重发，同样留痕。本活动另一个服务场次
-    压在这一场上也一样只提示：志愿者自己报名时这种重叠硬拦，管理者知道
-    现场怎么安排（上下半场轮换之类），确认了就照加。
-
-    attached_ids：一并报上的培训/彩排（本场次下、对这个岗位生效的）。
-    补招**不自动**连带：现场临时加进来的人，赶不赶得上培训、要不要去彩排，
-    得负责人自己判断，所以只报勾上的那几场。它们的时段冲突一并提示。
+    返回 (活动, 场次, 落点岗位, 占位岗位)。名额要按落点算：pick 模式下名额在
+    岗位上，不传岗位一律判「满」，补招任何按岗位报名的场次都会被要求勾强制。
+    截止后统一分配的场次没指定岗位就进「待分配」，名额按整场数。
     """
     g = _shift(db, shift_id)
     ensure_activity_manager(db, user, g.activity_id)
@@ -3707,125 +3699,275 @@ def add_walkin(shift_id: str, body: dict,
     # 补招卡在「时长封账」而不是「活动结束」：现场漏登记的人事后才补进来，
     # 补进来才好给他记时长
     ensure_hours_editable(db, act)
+    holder = g.placeholder()
+    position = holder
+    if body.get("position_id"):
+        position = db.get(Position, body["position_id"])
+        if position is None or position.shift_id != g.id:
+            raise HTTPException(400, f"岗位不属于「{g.name}」")
+    wanted = list(dict.fromkeys(body.get("attached_ids") or []))
+    allowed = {s.id: s for s in logic.attached_shifts(
+        db, g.id, position.id if position else None)}
+    if any(aid not in allowed for aid in wanted):
+        raise HTTPException(400, "所选培训/彩排不属于这个活动，或对这个岗位不生效")
+    return act, g, position, holder, [allowed[aid] for aid in wanted]
+
+
+def _walkin_plan(db: OrmSession, g: Shift, u: User, position, holder,
+                 attached: list[Shift], *, confirm: bool, force: bool) -> dict:
+    """在场次锁和这个人的用户锁里判断能不能把他补进来，不改库。
+
+    结果四种之一：
+    - {"block": 原因}：已在这一场里，怎么都加不了；
+    - {"clash": [冲突说明], "clashes": [...]}：时段冲突，没确认；
+    - {"full": [超额说明]}：名额已满，没勾强制；
+    - {"extra": [要连带报上的培训/彩排], "reasons": [越过的提示]}：可以加。
+    名额按库里当前的人数算：批量补招每加一个人就 flush 一次，后面的人看得见。
+    """
+    live = (db.query(Enrollment)
+            .filter(Enrollment.shift_id == g.id, Enrollment.user_id == u.id)
+            .filter(Enrollment.status.in_(logic.ACTIVE)).first())
+    if live is not None:
+        return {"block": f"在「{g.name}」已有记录（{_status_label(live)}）"}
+    clashes: list[dict] = []
+    clash_notes: list[str] = []
+    # 本人全部有效报名查一次，这一场和勾上的培训/彩排都拿它比
+    rows = logic.active_rows(db, u)
+    hit = logic.conflicts_among(rows, g, logic.manual_partners(db, g.id))
+    if hit:
+        clashes += hit
+        clash_notes.append(logic.clash_phrase(hit, g.activity_id))
+    extra: list[Shift] = []
+    for s in attached:
+        if (db.query(Enrollment)
+                .filter(Enrollment.shift_id == s.id, Enrollment.user_id == u.id)
+                .first()) is not None:
+            continue            # 已经在那场里了（比如之前连带报过），不重复加
+        hit = logic.conflicts_among(rows, s)
+        if hit:
+            clashes += hit
+            clash_notes.append(f"{s.kind_label()}「{s.name}」时段与"
+                               f"{logic.conflict_message(hit, g.activity_id)}冲突")
+        extra.append(s)
+    if clashes and not confirm:
+        return {"clash": clash_notes, "clashes": logic.dedupe_conflicts(clashes)}
+    reasons: list[str] = []
+    if not logic.has_room(db, g, position):
+        reasons.append(f"「{position.name}」名额已满（上限{position.quota}人）"
+                       if position is not None and position is not holder else
+                       f"场次名额已满（上限{g.total_capacity()}人）")
+    elif holder is not None and position is not holder \
+            and not logic.has_room(db, g, holder):
+        reasons.append(f"场次名额已满（上限{holder.quota}人）")
+    if reasons and not force:
+        return {"full": reasons}
+    # 留痕与名单上的「强制」标记两样都算：都是管理者越过了一道提示
+    return {"extra": extra, "reasons": reasons + clash_notes}
+
+
+def _walkin_add(db: OrmSession, g: Shift, u: User, position, holder,
+                extra: list[Shift], reasons: list[str], body: dict) -> Enrollment:
+    """把这个人加进名单（连同勾上的培训/彩排），只改库、不留痕不通知。"""
+    # 党校同学只能这样加进来：时长带「党校」标签，不进导出表、不计入本人累计
+    source = hours_flow.PARTY_SCHOOL if body.get("party_school") else "admin"
+    enr = Enrollment(id=uid("enr"), activity_id=g.activity_id, shift_id=g.id,
+                     user_id=u.id, source=source, joined_at=now(),
+                     status="enrolled",
+                     allow_reassign=bool(body.get("allow_reassign", True)))
+    if position is not None:
+        enr.position_id = position.id
+        enr.assigned_at = now()
+        enr.assign_forced = bool(reasons)
+    db.add(enr)
+    for s in extra:
+        # 与 sync_attached 连带报上的行同形：附属场次不设岗位
+        db.add(Enrollment(id=uid("enr"), activity_id=g.activity_id,
+                          shift_id=s.id, user_id=u.id, source=source,
+                          status="enrolled", joined_at=now()))
+    return enr
+
+
+def _walkin_record(db: OrmSession, user: User, act: Activity, g: Shift, u: User,
+                   sid: str, enr: Enrollment, position, holder,
+                   extra: list[Shift], reasons: list[str]) -> None:
+    """补招加进来之后的留痕和给本人的通知。"""
+    also = "、".join(f"{s.kind_label()}「{s.name}」" for s in extra)
+    audit_log(db, actor=user, action="force_assign" if reasons else "create",
+              target_type="enrollment", target_id=enr.id,
+              target_label=f"{u.name}", activity_id=g.activity_id,
+              summary=f"补招 {u.name}（{sid}）至场次「{g.name}」"
+                      + ("（党校同学）" if enr.source == hours_flow.PARTY_SCHOOL else "")
+                      + (f"（连带报上{also}）" if extra else "")
+                      + (f"（强制：{'；'.join(reasons)}）" if reasons else ""))
+    # 补招是管理者单方面加进来的：不通知的话，本人那边一点动静都没有——
+    # 不知道自己报了名，更不知道哪天要去哪儿。跟候补转正一样得告诉他。
+    # 场次已经结束的是事后补登记，只告诉他补记上了，不叫他来
+    data = {"activity_id": g.activity_id}
+    if g.end_time <= now():
+        msgcenter.send_user(db, u, "walkin_recorded", data, activity=act.title,
+                            shift=g.volunteer_label(), time=g.span_text())
+    else:
+        msgcenter.send_user(
+            db, u, "walkin_added", data, activity=act.title, shift=g.volunteer_label(),
+            time=g.span_text(), loc=g.location or act.location or "待定",
+            position=(position.name if position is not holder
+                      else "待分配，岗位确定后另行通知"),
+            attached="".join(f"{s.kind_label()}：{s.span_text()}"
+                             f"（{s.location or act.location or '地点待定'}）\n"
+                             for s in extra))
+
+
+def _walkin_person(db: OrmSession, sid: str) -> tuple[User | None, str]:
+    """按学号找补招对象，找不到或是老师时给出加不了的原因。"""
+    u = resolve_student_id(db, sid)
+    if u is None:
+        return None, f"学号 {sid} 不存在"
+    if u.user_type == "teacher":
+        return None, "教师用户不参与志愿报名，无法补招"
+    return u, ""
+
+
+@router.post("/shifts/{shift_id}/add-walkin")
+def add_walkin(shift_id: str, body: dict,
+               db: OrmSession = Depends(db_session),
+               user: User = Depends(require_manager)):
+    """管理员直接添加一名志愿者（现场补招）。
+
+    名额超出拦一道，勾选强制才放行——补招是常规操作，不该顺手把场次搞超员；
+    真要超也得是明确按下去的，且留痕。时段冲突先提示（code=time_conflict），
+    管理者确认后带 confirm_conflict 重发，同样留痕。本活动另一个服务场次
+    压在这一场上也一样只提示：志愿者自己报名时这种重叠硬拦，管理者知道
+    现场怎么安排（上下半场轮换之类），确认了就照加。
+
+    attached_ids：一并报上的培训/彩排（本场次下、对这个岗位生效的）。
+    补招**不自动**连带：现场临时加进来的人，赶不赶得上培训、要不要去彩排，
+    得负责人自己判断，所以只报勾上的那几场。它们的时段冲突一并提示。
+    """
+    act, g, position, holder, attached = _walkin_target(db, shift_id, user, body)
     sid = (body.get("student_id") or "").strip()
     u = resolve_student_id(db, sid)
     if u is None:
         raise HTTPException(404, f"学号 {sid} 不存在")
     if u.user_type == "teacher":
         raise HTTPException(400, "教师用户不参与志愿报名，无法补招")
-
-    force = bool(body.get("force"))
-    confirm = bool(body.get("confirm_conflict"))
-    reasons: list[str] = []         # 名额超出：要勾强制
-    clashes: list[dict] = []        # 时段冲突：要确认
-    clash_notes: list[str] = []
     db.commit()          # 还连接再抢锁，理由同 enroll（routers/activities.py）
     # 连同这个人的用户锁：下面要判时段冲突，本人可能正同时在别的场次报名
     # （见 locks 的「用户锁」；先场次后用户，不会死锁）
     with shift_lock(db, g.id, user_id=u.id):
-        live = (db.query(Enrollment)
-                .filter(Enrollment.shift_id == g.id, Enrollment.user_id == u.id)
-                .filter(Enrollment.status.in_(logic.ACTIVE)).first())
-        if live is not None:
-            raise HTTPException(409, f"{u.name} 在「{g.name}」已有记录"
-                                     f"（{_status_label(live)}）")
-
-        # 名额要按落点算：pick 模式下名额在岗位上，不传岗位一律判「满」，
-        # 补招任何按岗位报名的场次都会被要求勾强制。
-        # 截止后统一分配的场次没指定岗位就进「待分配」，名额按整场数
-        holder = g.placeholder()
-        position = holder
-        if body.get("position_id"):
-            position = db.get(Position, body["position_id"])
-            if position is None or position.shift_id != g.id:
-                raise HTTPException(400, f"岗位不属于「{g.name}」")
-
-        # 本人全部有效报名查一次，这一场和勾上的培训/彩排都拿它比
-        rows = logic.active_rows(db, u)
-        hit = logic.conflicts_among(rows, g, logic.manual_partners(db, g.id))
-        if hit:
-            clashes += hit
-            clash_notes.append(logic.clash_phrase(hit, g.activity_id))
-
-        wanted = list(dict.fromkeys(body.get("attached_ids") or []))
-        allowed = {s.id: s for s in logic.attached_shifts(
-            db, g.id, position.id if position else None)}
-        extra: list[Shift] = []
-        for aid in wanted:
-            s = allowed.get(aid)
-            if s is None:
-                raise HTTPException(400, "所选培训/彩排不属于这个活动，"
-                                         "或对这个岗位不生效")
-            if (db.query(Enrollment)
-                    .filter(Enrollment.shift_id == s.id, Enrollment.user_id == u.id)
-                    .first()) is not None:
-                continue            # 已经在那场里了（比如之前连带报过），不重复加
-            hit = logic.conflicts_among(rows, s)
-            if hit:
-                clashes += hit
-                clash_notes.append(f"{s.kind_label()}「{s.name}」时段与"
-                                   f"{logic.conflict_message(hit, g.activity_id)}冲突")
-            extra.append(s)
-        if clashes and not confirm:
-            raise logic.conflict_error(f"{u.name}：{'；'.join(clash_notes)}",
-                                       logic.dedupe_conflicts(clashes))
-
-        if not logic.has_room(db, g, position):
-            reasons.append(f"「{position.name}」名额已满（上限{position.quota}人）"
-                           if position is not None and position is not holder else
-                           f"场次名额已满（上限{g.total_capacity()}人）")
-        elif holder is not None and position is not holder \
-                and not logic.has_room(db, g, holder):
-            reasons.append(f"场次名额已满（上限{holder.quota}人）")
-        if reasons and not force:
-            raise HTTPException(409, f"{u.name}：{'；'.join(reasons)}。"
+        plan = _walkin_plan(db, g, u, position, holder, attached,
+                            confirm=bool(body.get("confirm_conflict")),
+                            force=bool(body.get("force")))
+        if "block" in plan:
+            raise HTTPException(409, f"{u.name} {plan['block']}")
+        if "clash" in plan:
+            raise logic.conflict_error(f"{u.name}：{'；'.join(plan['clash'])}",
+                                       plan["clashes"])
+        if "full" in plan:
+            raise HTTPException(409, f"{u.name}：{'；'.join(plan['full'])}。"
                                      f"确认添加请勾选强制")
-        # 留痕与名单上的「强制」标记两样都算：都是管理者越过了一道提示
-        reasons += clash_notes
-
-        # 党校同学只能这样加进来：时长带「党校」标签，不进导出表、不计入本人累计
-        source = hours_flow.PARTY_SCHOOL if body.get("party_school") else "admin"
-        enr = Enrollment(id=uid("enr"), activity_id=g.activity_id, shift_id=g.id,
-                         user_id=u.id, source=source, joined_at=now(),
-                         status="enrolled",
-                         allow_reassign=bool(body.get("allow_reassign", True)))
-        if position is not None:
-            enr.position_id = position.id
-            enr.assigned_at = now()
-            enr.assign_forced = bool(reasons)
-        db.add(enr)
-        for s in extra:
-            # 与 sync_attached 连带报上的行同形：附属场次不设岗位
-            db.add(Enrollment(id=uid("enr"), activity_id=g.activity_id,
-                              shift_id=s.id, user_id=u.id, source=source,
-                              status="enrolled", joined_at=now()))
-        also = "、".join(f"{s.kind_label()}「{s.name}」" for s in extra)
-        audit_log(db, actor=user, action="force_assign" if reasons else "create",
-                  target_type="enrollment", target_id=enr.id,
-                  target_label=f"{u.name}", activity_id=g.activity_id,
-                  summary=f"补招 {u.name}（{sid}）至场次「{g.name}」"
-                          + ("（党校同学）" if source == hours_flow.PARTY_SCHOOL else "")
-                          + (f"（连带报上{also}）" if extra else "")
-                          + (f"（强制：{'；'.join(reasons)}）" if reasons else ""))
-        # 补招是管理者单方面加进来的：不通知的话，本人那边一点动静都没有——
-        # 不知道自己报了名，更不知道哪天要去哪儿。跟候补转正一样得告诉他。
-        # 场次已经结束的是事后补登记，只告诉他补记上了，不叫他来
-        data = {"activity_id": g.activity_id}
-        if g.end_time <= now():
-            msgcenter.send_user(db, u, "walkin_recorded", data, activity=act.title,
-                                shift=g.volunteer_label(), time=g.span_text())
-        else:
-            msgcenter.send_user(
-                db, u, "walkin_added", data, activity=act.title, shift=g.volunteer_label(),
-                time=g.span_text(), loc=g.location or act.location or "待定",
-                position=(position.name if position is not holder
-                          else "待分配，岗位确定后另行通知"),
-                attached="".join(f"{s.kind_label()}：{s.span_text()}"
-                                 f"（{s.location or act.location or '地点待定'}）\n"
-                                 for s in extra))
+        extra, reasons = plan["extra"], plan["reasons"]
+        enr = _walkin_add(db, g, u, position, holder, extra, reasons, body)
+        _walkin_record(db, user, act, g, u, sid, enr, position, holder, extra, reasons)
         db.commit()
     return {"ok": True, "enrollment_id": enr.id, "forced_reasons": reasons,
             "attached": [s.id for s in extra]}
+
+
+# 一次最多补招多少人：一批里的每个人都要在场次锁里拿一把用户锁、查一遍冲突，
+# 人太多会让同场次的报名排很久
+WALKIN_BATCH_MAX = 200
+_SID_SPLIT = re.compile(r"[\s,，、;；]+")
+
+
+@router.post("/shifts/{shift_id}/add-walkins")
+def add_walkins(shift_id: str, body: dict,
+                db: OrmSession = Depends(db_session),
+                user: User = Depends(require_manager)):
+    """批量补招：一批学号补进同一个场次（岗位），弹窗里一个学号也走这里。
+
+    student_ids：学号列表，每项里再按空白、逗号、顿号、分号拆开，去重保序。
+    岗位、接受调剂、培训/彩排、党校同学、强制、确认冲突对整批统一生效，
+    每个人的判断与单个补招（add_walkin）一样。
+
+    preview=true 只预演：在同一把锁里照样逐个判断、逐个加进去（后面的人
+    算名额时看得见前面的人），最后整个回滚，不留痕不通知。管理者看过
+    逐个的结果再不带 preview 发一次，才真加；两次之间名单可能变了，
+    所以真加的结果也逐个返回。
+
+    逐个结果的 status：added（预演里是「能加」）、clash（时段冲突，没确认）、
+    full（超名额，没勾强制）、error（加不了）。clash、full 的人不加，也不占名额。
+    招募范围外的人不拦，在 message 里提示一句。
+    """
+    sids = list(dict.fromkeys(
+        s for item in (body.get("student_ids") or []) if isinstance(item, str)
+        for s in _SID_SPLIT.split(item) if s))
+    if not sids:
+        raise HTTPException(400, "请填写要补招的学号")
+    if len(sids) > WALKIN_BATCH_MAX:
+        raise HTTPException(400, f"一次最多补招 {WALKIN_BATCH_MAX} 人，请分批添加")
+    act, g, position, holder, attached = _walkin_target(db, shift_id, user, body)
+    preview = bool(body.get("preview"))
+    confirm, force = bool(body.get("confirm_conflict")), bool(body.get("force"))
+
+    items: list[dict] = []
+    people: dict[str, User] = {}         # 学号 → 账号，只放找得到的
+    seen: dict[str, str] = {}            # 账号 → 第一次出现的学号
+    for sid in sids:
+        u, why = _walkin_person(db, sid)
+        item = {"student_id": sid, "name": u.name if u else "", "status": "error",
+                "message": why}
+        if u is not None:
+            if u.id in seen:
+                # 旧学号转接到新账号时，两个学号会落到同一个人身上
+                item["message"] = f"与学号 {seen[u.id]} 是同一人"
+            else:
+                seen[u.id] = sid
+                people[sid] = u
+        items.append(item)
+
+    added: list[str] = []
+    db.commit()          # 还连接再抢锁，理由同 enroll（routers/activities.py）
+    with shift_lock(db, g.id):
+        # 用户锁按账号 id 排序依次拿：两批补招各拿一串人时顺序一致，
+        # 不会互相等成环（场次锁在前，见 locks 的「用户锁」）
+        for user_id in sorted(seen):
+            user_lock(db, user_id)
+        for item in items:
+            u = people.get(item["student_id"])
+            if u is None:
+                continue
+            plan = _walkin_plan(db, g, u, position, holder, attached,
+                                confirm=confirm, force=force)
+            if "block" in plan:
+                item["message"] = plan["block"]
+            elif "clash" in plan:
+                item.update(status="clash", message="；".join(plan["clash"]))
+            elif "full" in plan:
+                item.update(status="full", message="；".join(plan["full"]))
+            else:
+                extra, reasons = plan["extra"], plan["reasons"]
+                enr = _walkin_add(db, g, u, position, holder, extra, reasons, body)
+                db.flush()       # 后面的人数名额时要数到他
+                item.update(status="added", message="；".join(reasons))
+                added.append(u.name)
+                if not preview:
+                    _walkin_record(db, user, act, g, u, item["student_id"], enr,
+                                   position, holder, extra, reasons)
+            # 招募范围外的人只提示不拦：补招是管理者的决定，和单个补招一样
+            scope = logic.unmet_recruit_scope(u, act)
+            if scope and item["status"] != "error":
+                item["message"] = "；".join(
+                    x for x in (item["message"], f"不在招募范围（{'，'.join(scope)}）") if x)
+        if preview:
+            db.rollback()
+        else:
+            db.commit()
+    if added and not preview:
+        for p in g.positions:
+            invalidate_gates(g.id, p.id)
+    counts = {k: sum(1 for i in items if i["status"] == k)
+              for k in ("added", "clash", "full", "error")}
+    return {"preview": preview, "items": items, "counts": counts}
 
 
 # ======================= 联络群二维码 =======================

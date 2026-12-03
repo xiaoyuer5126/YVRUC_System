@@ -212,6 +212,7 @@ LABELS = {
     'update_shift': '修改场次',
     'delete_shift': '删除场次',
     'add_walkin': '手动添加志愿者',
+    'add_walkins': '批量补招志愿者（含预览）',
     'assign_apply': '应用排班结果',
     'assign_import': '导入排班',
     'assign_preview': '一键排班',

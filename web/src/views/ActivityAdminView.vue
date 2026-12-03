@@ -1737,12 +1737,14 @@
       </template>
     </el-dialog>
 
-    <!-- 补招：负责人直接把人加进某个岗位 -->
-    <el-dialog v-model="walkinDlg.visible" title="补招志愿者" width="460"
+    <!-- 补招：负责人直接把一批人加进某个岗位；先预览逐个能不能加，再确认 -->
+    <el-dialog v-model="walkinDlg.visible" title="补招志愿者" width="560"
                :before-close="guardWalkin" @opened="guardWalkin.snap">
-      <el-form label-width="90px">
+      <el-form v-show="walkinDlg.step === 'form'" label-width="90px">
         <el-form-item label="学号" required>
-          <el-input v-model="walkinForm.sid" />
+          <el-input v-model="walkinForm.sid" type="textarea" :rows="4"
+                    placeholder="一行一个学号，也可用逗号、空格、顿号隔开；可从表格里复制一列粘贴" />
+          <div class="dim">以下设置对这一批人统一生效；是否党校同学不同的，请分两次添加</div>
         </el-form-item>
         <el-form-item label="岗位" required>
           <el-select v-model="walkinForm.position" style="width:100%" placeholder="选择岗位">
@@ -1776,11 +1778,47 @@
           </el-checkbox>
         </el-form-item>
       </el-form>
+      <div v-if="walkinDlg.step !== 'form'">
+        <p class="walkin-sum">{{ walkinSummary }}</p>
+        <el-table :data="walkinDlg.items" size="small" max-height="320">
+          <el-table-column prop="student_id" label="学号" width="110" />
+          <el-table-column prop="name" label="姓名" width="90" />
+          <el-table-column label="结果" min-width="200">
+            <template #default="{ row }">
+              <el-tag :type="WALKIN_STATUS[row.status].type" size="small">
+                {{ walkinDlg.step === 'done' && row.status === 'added'
+                  ? '已加入' : WALKIN_STATUS[row.status].label }}
+              </el-tag>
+              <div v-if="row.message" class="dim">{{ row.message }}</div>
+            </template>
+          </el-table-column>
+        </el-table>
+        <div v-if="walkinDlg.step === 'preview'" class="walkin-opts">
+          <el-checkbox v-if="walkinDlg.counts.clash || walkinForm.confirm"
+                       v-model="walkinForm.confirm" @change="previewWalkin">
+            时段冲突的也加入
+          </el-checkbox>
+          <el-checkbox v-if="walkinDlg.counts.full || walkinForm.force"
+                       v-model="walkinForm.force" @change="previewWalkin">
+            名额已满的强制加入，计入留痕
+          </el-checkbox>
+        </div>
+      </div>
       <template #footer>
-        <el-button @click="walkinDlg.visible = false">取消</el-button>
-        <el-button type="primary" :loading="walkinDlg.saving" @click="addWalkin">
-          确认补招
-        </el-button>
+        <template v-if="walkinDlg.step === 'form'">
+          <el-button @click="walkinDlg.visible = false">取消</el-button>
+          <el-button type="primary" :loading="walkinDlg.saving" @click="previewWalkin">
+            下一步
+          </el-button>
+        </template>
+        <template v-else-if="walkinDlg.step === 'preview'">
+          <el-button @click="walkinDlg.step = 'form'">返回修改</el-button>
+          <el-button type="primary" :loading="walkinDlg.saving"
+                     :disabled="!walkinDlg.counts.added" @click="addWalkin">
+            确认加入 {{ walkinDlg.counts.added }} 人
+          </el-button>
+        </template>
+        <el-button v-else type="primary" @click="walkinDlg.visible = false">完成</el-button>
       </template>
     </el-dialog>
 
@@ -1985,8 +2023,8 @@ const mgrCandidates = ref([])
 // —— 调岗 / 补招 ——
 const moveDlg = ref({ visible: false, saving: false, row: null })
 const moveForm = ref({ position: '', force: false })
-const walkinDlg = ref({ visible: false, saving: false })
-const walkinForm = ref({ sid: '', position: '', force: false,
+const walkinDlg = ref({ visible: false, saving: false, step: 'form', items: [], counts: {} })
+const walkinForm = ref({ sid: '', position: '', force: false, confirm: false,
                          allowReassign: true, attached: [], party: false })
 
 // —— 发送通知 ——
@@ -3625,8 +3663,8 @@ async function doMove() {
 function openWalkin() {
   // 正筛着某一个岗位时，补招默认就补到那儿
   const only = rosterPositions.value.length === 1 ? rosterPositions.value[0] : ''
-  walkinDlg.value = { visible: true, saving: false }
-  walkinForm.value = { sid: '', position: only, force: false,
+  walkinDlg.value = { visible: true, saving: false, step: 'form', items: [], counts: {} }
+  walkinForm.value = { sid: '', position: only, force: false, confirm: false,
                        allowReassign: true, attached: [], party: false }
 }
 const walkinPosition = computed(  // vuecheck: script-only，模板经 walkinAttached 读它
@@ -3634,32 +3672,61 @@ const walkinPosition = computed(  // vuecheck: script-only，模板经 walkinAtt
 // 对所选岗位生效的培训/彩排，口径同后端 enroll_logic.attached_shifts
 const walkinAttached = computed(
   () => (walkinPosition.value ? attachedOf(walkinPosition.value) : []))
+// 逐个结果的四种状态，口径同后端 add_walkins
+const WALKIN_STATUS = {
+  added: { label: '可加入', type: 'success' },
+  clash: { label: '时段冲突，待确认', type: 'warning' },
+  full: { label: '名额已满，待强制', type: 'warning' },
+  error: { label: '不能加入', type: 'danger' },
+}
+const walkinSummary = computed(() => {
+  const c = walkinDlg.value.counts
+  const rest = [c.clash && `时段冲突 ${c.clash} 人`, c.full && `名额已满 ${c.full} 人`,
+    c.error && `不能加入 ${c.error} 人`].filter(Boolean).join('，')
+  const head = walkinDlg.value.step === 'done' ? `已加入 ${c.added} 人` : `可加入 ${c.added} 人`
+  return rest ? `${head}；${rest}` : head
+})
 
-async function addWalkin() {
+function walkinRequest(preview) {
   const f = walkinForm.value
   const p = walkinPosition.value
-  if (!f.sid.trim()) return ElMessage.warning('请填写学号')
-  if (!p) return ElMessage.warning('请选择岗位')
+  // 岗位自带场次，所以补招就报到这个岗位所属的那一场上去
+  return api.post(`/api/staff/shifts/${p.shift_id}/add-walkins`, {
+    student_ids: [f.sid],
+    // 选了「待分配」就是先不定岗位，排班时再定
+    position_id: p.is_placeholder ? '' : p.id,
+    allow_reassign: f.allowReassign,
+    attached_ids: f.attached.filter(id => walkinAttached.value.some(a => a.id === id)),
+    force: f.force, party_school: f.party, confirm_conflict: f.confirm, preview })
+}
+
+async function previewWalkin() {
+  if (!walkinForm.value.sid.trim()) return ElMessage.warning('请填写学号')
+  if (!walkinPosition.value) return ElMessage.warning('请选择岗位')
   walkinDlg.value.saving = true
   try {
-    // 岗位自带场次，所以补招就报到这个岗位所属的那一场上去
-    const d = await withConflictConfirm(confirm => api.post(
-      `/api/staff/shifts/${p.shift_id}/add-walkin`, {
-        student_id: f.sid.trim(),
-        // 选了「待分配」就是先不定岗位，排班时再定
-        position_id: p.is_placeholder ? '' : p.id,
-        allow_reassign: f.allowReassign,
-        attached_ids: f.attached.filter(
-          id => walkinAttached.value.some(a => a.id === id)),
-        force: f.force, party_school: f.party, confirm_conflict: confirm }),
-    { head: `${f.sid.trim()} 与以下安排时间冲突：`, ask: '仍要补招？', activityId })
-    if (!d) return
-    ElMessage.success('补招成功')
-    walkinDlg.value.visible = false
+    const d = await walkinRequest(true)
+    Object.assign(walkinDlg.value, { step: 'preview', items: d.items, counts: d.counts })
+  } catch { /* 整批的错（岗位不对、活动未发布等）api 已经弹过提示 */
+  } finally {
+    walkinDlg.value.saving = false
+  }
+}
+
+async function addWalkin() {
+  walkinDlg.value.saving = true
+  try {
+    const d = await walkinRequest(false)
     loadAll()
-  } catch (e) {
-    // 超额需要显式勾选强制，替用户把勾打上并提示重试
-    if ((e.message || '').includes('强制')) walkinForm.value.force = true
+    // 预览之后名单可能又变了：全部加上就收起，否则把这次真加的结果摆出来
+    if (d.counts.added === d.items.length) {
+      ElMessage.success(`已补招 ${d.counts.added} 人`)
+      walkinDlg.value.visible = false
+      return
+    }
+    Object.assign(walkinDlg.value, { step: 'done', items: d.items, counts: d.counts })
+    guardWalkin.snap()   // 已经加完了，关掉结果页不必再问「放弃修改」
+  } catch { /* api 已经弹过提示 */
   } finally {
     walkinDlg.value.saving = false
   }
@@ -3737,6 +3804,8 @@ function toISO(v) {
 </script>
 
 <style scoped>
+.walkin-sum { margin: 0 0 8px; }
+.walkin-opts { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
 .conflict-note { margin: 0 0 12px; line-height: 1.6; }
 .conflict-add { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
 .conflict-pick { flex: 1; min-width: 160px; }
