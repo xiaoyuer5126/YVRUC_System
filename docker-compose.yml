@@ -55,6 +55,8 @@ x-backend-env: &backend_env
   YVRUC_SSO_CLIENT_ID: ${YVRUC_SSO_CLIENT_ID:-}
   YVRUC_SSO_CLIENT_SECRET: ${YVRUC_SSO_CLIENT_SECRET:-}
   YVRUC_SSO_REDIRECT_URI: ${YVRUC_SSO_REDIRECT_URI:-}
+  # 每个 IP 每分钟最多取几次统一身份认证登录地址，超了 429；留空按 30
+  YVRUC_SSO_LOGIN_URL_PER_MINUTE: ${YVRUC_SSO_LOGIN_URL_PER_MINUTE:-}
   YVRUC_MSGCENTER_CHANNELS: ${YVRUC_MSGCENTER_CHANNELS:-}
   # 天地图（管理端画签到点用）。瓦片由后端转发，只用服务端 tk（瓦片 + 地名搜索，
   # 按服务器 IP 白名单校验），只在后端用、不进前端；没配则地图只画点和圈。

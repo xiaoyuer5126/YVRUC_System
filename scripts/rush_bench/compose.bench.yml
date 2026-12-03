@@ -4,6 +4,10 @@
 networks:
   default:
     internal: true
+    # 主 compose 把默认网络固定在 172.30.0.0/16（给 nginx 认真实 IP 用）。不清掉的话
+    # 压测这套也要这个网段，正式那套在跑时建网络就报「Pool overlaps」。
+    # 清掉让 Docker 自动挑空闲网段；压测不经过 nginx，用不着固定网段。
+    ipam: !reset {}
 services:
   postgres:
     container_name: yvruc-bench-postgres
