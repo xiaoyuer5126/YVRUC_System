@@ -66,6 +66,8 @@ test.describe.serial('新建活动到审批通过', () => {
     await expect(dlg).toBeVisible()
     await expect(dlg.getByText('还没有设置岗位冲突')).toBeVisible()
     await choose(page, dlg.locator('[data-test=conflict-a]'), '现场引导')
+    // 第一个下拉收起来之后再开第二个，不然会点到正在收起的那个下拉里的选项
+    await expect(page.locator('.el-select-dropdown:visible')).toHaveCount(0)
     await choose(page, dlg.locator('[data-test=conflict-b]'), '签到咨询')
     await dlg.getByRole('button', { name: '添加' }).click()
     await expect(dlg.getByText('现场引导 ⇄ 签到咨询')).toBeVisible()

@@ -134,8 +134,8 @@ def test_活动详情的条数不随岗位数涨(client, admin, db, take_student
 
     a, b = measure(few), measure(many)
     assert a == b, (a, b)
-    # 顺带钉一个上限，别让它悄悄长上去
-    assert max(b.values()) <= 20, b
+    # 顺带钉一个上限，别让它悄悄长上去（岗位冲突整活动一条，算在里面）
+    assert max(b.values()) <= 21, b
 
 
 def test_详情缓存命中时条数更少(client, db, take_student):
