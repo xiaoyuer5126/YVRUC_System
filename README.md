@@ -146,7 +146,27 @@ Docker 网络 `web-net` 转给 web 容器。平台自己不占宿主机端口，
 2026-11-25 开通公网后，域名解析到学校网关（`rucfd2026.ruc.edu.cn`），按域名来的访问都由网关转过来，
 nginx 看到的是网关地址。nginx 只信 `.env` 里 `YVRUC_GATEWAY_CIDR`（默认 `10.21.35.0/24`）来的
 `X-Forwarded-For`，从中还原真实 IP，登录限流和操作日志用的都是还原后的地址；直连内网地址的请求不受影响。
-学校给了网关的准确网段后改这一项，重启 web 生效。
+学校给了网关的准确网段后改这一项。
+
+- 可填多个，逗号或空格分隔，每项是一个 IP 地址或网段：
+  ```bash
+  YVRUC_GATEWAY_CIDR=10.21.35.0/24,10.172.0.141
+  ```
+  web 容器启动时逐项校验，展开成每项一行 `set_real_ip_from`（脚本是 `web/gateway-cidr.sh`）。
+  有一项写错容器就起不来，`docker logs yvruc-web` 里写明是哪一项；`0.0.0.0/0`、`::/0` 直接拒绝。
+- 只填真正转发请求、会带 `X-Forwarded-For` 的网关。一群人共用的出口地址（NAT）不带这个头，
+  填进来还原不出真实 IP，反而让它后面的人能自报假 IP。拿不准先问学校网络中心。
+- 改完重建 web 容器生效（只 `restart` 不会读新的 `.env`）。支持多个的这版第一次上线要重新构建镜像，
+  用 `bash ops/deploy.sh`；之后只改这一项时重建 web 即可：
+  ```bash
+  docker compose -f docker-compose.yml -f docker-compose.school-db.yml -f docker-compose.prod.yml up -d web
+  docker logs yvruc-web 2>&1 | grep gateway   # 应列出填的每一项
+  ```
+- 验证真实 IP 已还原：让一位经该网关访问的同学登录一次，看访问日志或「操作日志」里他的 IP，
+  应是他自己的地址，不再是网关地址。访问日志就是 web 容器的输出：
+  ```bash
+  docker logs --tail 50 yvruc-web
+  ```
 配置是 `web/nginx-https.conf.template`，由 `docker-compose.prod.yml` 连同证书目录挂进 web 容器，
 顶掉镜像默认那份（内测与 CI 用的 http 80）。
 
@@ -181,6 +201,7 @@ nginx 看到的是网关地址。nginx 只信 `.env` 里 `YVRUC_GATEWAY_CIDR`（
 |---|---|
 | `POSTGRES_PASSWORD` | 本地 postgres 容器的口令，用这个容器时必填；公网部署务必改掉示例值 |
 | `YVRUC_DATABASE_URL` | 外部数据库的完整连接串，留空 = 连本地 postgres 容器。见「连外部数据库」 |
+| `YVRUC_GATEWAY_CIDR` | 生产形态信任的学校网关地址，用它转来的 `X-Forwarded-For` 还原真实 IP。留空按 `10.21.35.0/24`；可填多个，逗号或空格分隔。见「生产 https 与证书」 |
 | `YVRUC_CERTS_DIR` | 生产形态的证书目录（默认 `./.certs`），挂进 web 容器的 `/etc/nginx/certs`。见「生产 https 与证书」 |
 | `YVRUC_ID_CARD_KEY` | 身份证号的加密密钥，必填。**必须与数据库分开保管**，否则加密只是走过场；换密钥等于已有数据读不出来（先解密导出再重新写入） |
 | `YVRUC_DEMO_PASSWORD` | 内测登录共享口令。**留空则整个演示登录接口不存在**；SSO 接通后必须留空 |
