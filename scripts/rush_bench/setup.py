@@ -7,7 +7,7 @@ from datetime import timedelta
 sys.path.insert(0, "/app")
 from backend import seed
 from backend.database import SessionLocal
-from backend.models import Activity, ActivityManager, Position, Shift, User, now, uid
+from backend.models import Activity, ActivityManager, Position, Shift, ShiftPeriod, User, now, uid
 from backend.seed import fake_id_card
 N = int(sys.argv[1]); QUOTA = int(sys.argv[2]); WL = int(sys.argv[3])
 seed.main()
@@ -19,8 +19,11 @@ act = Activity(id=uid("act"), title="压测活动", intro="x", location="x",
                reg_end=now() + timedelta(days=30), created_by=admin.id)
 db.add(act)
 db.add(ActivityManager(id=uid("mgr"), activity_id=act.id, user_id=admin.id, added_by=admin.id))
-g = Shift(id=uid("g"), activity_id=act.id, name="场", start_time=now() + timedelta(days=10),
-          end_time=now() + timedelta(days=10, hours=3), mode="pick", sort=0)
+# 时间挂在时段表上（一岗一场改版后），Shift 本身没有起止列
+g = Shift(id=uid("g"), activity_id=act.id, name="场", mode="pick", sort=0)
+g.periods.append(ShiftPeriod(id=uid("sp"), shift_id=g.id, sort=0,
+                             start_time=now() + timedelta(days=10),
+                             end_time=now() + timedelta(days=10, hours=3)))
 db.add(g); db.flush()
 POSITION_TEXT = {"location": "北门", "service_task": "无特殊要求", "training_note": "x"}
 p = Position(id=uid("p"), shift_id=g.id, name="岗", quota=QUOTA, waitlist_quota=WL, sort=0, **POSITION_TEXT)
