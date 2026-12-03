@@ -110,6 +110,22 @@ def test_活动草稿_全选等于不限_缺项一条写完(client, admin, model
     assert "不要写进简介" in calls[0]["body"]["messages"][0]["content"]
 
 
+def test_活动草稿_分条的要求保留换行_提示词也要求分行(client, admin, model):
+    calls, replies = model
+    replies.append((200, json.dumps({
+        "title": "迎新志愿服务",
+        "volunteer_requirement": "1. 能全程参与\n2. 服从安排\n",
+        "precautions": "穿深色衣服\n自备水杯",
+    }, ensure_ascii=False)))
+    r = client.post("/api/staff/ai/activity-draft", headers=admin, data={"text": TEXT})
+    assert r.status_code == 200, r.text
+    d = r.json()["draft"]
+    assert d["volunteer_requirement"] == "1. 能全程参与\n2. 服从安排"
+    assert d["precautions"] == "穿深色衣服\n自备水杯"
+    prompt = calls[0]["body"]["messages"][0]["content"]
+    assert "每条单独一行" in prompt and "\\n 换行" in prompt
+
+
 def test_岗位草稿_岗位字段收拾好(client, admin, db, model):
     calls, replies = model
     aid = make_draft(client, admin)

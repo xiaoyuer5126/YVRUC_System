@@ -415,9 +415,9 @@ def test_招募文案按校青协定的格式拼(client, admin, db, act_with_pos
     url = f"/api/staff/activities/{act.id}/poster?base={base}"
     text = client.get(url, headers=admin).json()["text"]
     lines = text.split("\n")
-    # 简介去掉句号接「现面向……」；[玫瑰] 原样写，发到微信里显示成表情
+    # 简介去掉句末标点，接「。现面向……」；[玫瑰] 原样写，发到微信里显示成表情
     assert lines[:6] == [f"志愿招募|{act.title}", "各位同学大家好！", "【活动内容简介】",
-                         f"演出当天需要引导与检录，现面向全校{config.STAGES[0]}招募志愿者[玫瑰]",
+                         f"演出当天需要引导与检录。现面向全校{config.STAGES[0]}招募志愿者[玫瑰]",
                          "【活动主办单位】", "校团委"]
     # 活动时间与网页上的「活动时间」同一句：时间都落在同一段里就带上钟点
     assert lines[6] == "【活动时间】"
@@ -440,7 +440,7 @@ def test_招募文案按校青协定的格式拼(client, admin, db, act_with_pos
     assert lines[lines.index("【志愿者保障】") + 1] == "提供午餐与纪念徽章"
     # 报名方式按校青协定的原文；链接两边留空格，免得微信把旁边的字吞进网址
     assert lines[-1].startswith(
-        f"有意愿参加的同学请【点击链接 {base}/activity/{act.id} 或 扫描下方二维码报名】(二选一)，")
+        f"有意愿参加的同学请【点击链接 {base}/activity/{act.id} 或 扫描下方二维码】(二选一)报名，")
     # 报名截止、联系方式不写；招募文案对外，更不能带名单
     assert "报名截止" not in text and "13900000000" not in text and "学号" not in text
 

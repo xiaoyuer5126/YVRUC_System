@@ -1250,12 +1250,12 @@ def poster(activity_id: str, request: Request, base: str = "",
     act = _act(db, activity_id)
     link = f"{trusted_root(request, base)}/activity/{act.id}"
     mains = sorted(act.main_shifts(), key=lambda x: x.start_time)
-    # 简介后面要接「，现面向……」，句末的标点先去掉
+    # 简介后面要接「。现面向……」，句末的标点先去掉
     intro = (act.intro or "").strip().rstrip("。！!；;，,、.． ")
     L: list[str] = [
         f"志愿招募|{act.title}", "各位同学大家好！",
         "【活动内容简介】",
-        f"{intro}{'，' if intro else ''}现面向{recruit_scope_phrase(act)}招募志愿者[玫瑰]",
+        f"{intro}{'。' if intro else ''}现面向{recruit_scope_phrase(act)}招募志愿者[玫瑰]",
         "【活动主办单位】", act.organizer_text() or "—",
         "【活动时间】", act.headline_time(),
         "【活动地点】", act.location or "待定",
@@ -1297,7 +1297,7 @@ def poster(activity_id: str, request: Request, base: str = "",
           (act.volunteer_benefit or "").strip() or config.DEFAULT_VOLUNTEER_BENEFIT,
           "【报名方式】",
           # 链接两边留空格：紧挨着别的字，微信识别网址时可能把旁边的字一起吞进去
-          f"有意愿参加的同学请【点击链接 {link} 或 扫描下方二维码报名】(二选一)，"
+          f"有意愿参加的同学请【点击链接 {link} 或 扫描下方二维码】(二选一)报名，"
           f"报名成功情况将在志愿服务管理平台进行通知。十分感谢大家对志愿活动的支持！"]
     return {"text": "\n".join(L)}
 
