@@ -15,6 +15,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from . import pubcache, rules
 from .enroll_logic import (Occupancy, active_rows, reusable_answers, applies_to_shift, conflicts_among,
+                           conflict_pairs, partners_of, shift_labels,
                            dedupe_conflicts,
                            enroll_deadline, group_leader_task, group_needs_leader, lock_at,
                            shift_counts, unmet_for_tags, waitlist_position)
@@ -589,7 +590,8 @@ def _attached_public(s: Shift, occ: Occupancy) -> dict:
 
 
 def _shift_public(g: Shift, occ: Occupancy, n_materials: dict,
-                  activity_positions: list[Position]) -> dict:
+                  activity_positions: list[Position],
+                  conflicts_with: list[dict]) -> dict:
     positions = sorted(g.positions, key=lambda p: p.sort)
     capacity = g.total_capacity()
     holder = g.placeholder()
@@ -635,6 +637,9 @@ def _shift_public(g: Shift, occ: Occupancy, n_materials: dict,
         # 真实岗位的名额之和，不含占位——拿它跟已报名比才看得出还差多少位子
         "position_quota_sum": sum(p.quota for p in g.real_positions()),
         "waitlist_count": occ.shift_wait(g.id),
+        # 手动设了岗位冲突、不能与这一场同时报的岗位（同名的带时段）：岗位详情
+        # 里列出来，志愿者报名前就知道；时段重叠的那几对不在这里
+        "conflicts_with": conflicts_with,
     }
 
 
@@ -698,6 +703,9 @@ def _detail_public(db: OrmSession, act: Activity) -> dict:
     group_pool = [p for g in sorted(act.main_shifts(), key=lambda x: x.sort)
                   for p in sorted(g.positions, key=lambda x: x.sort)
                   if not p.is_placeholder]
+    main = act.main_shifts()
+    labels = shift_labels(main)
+    partners = partners_of(conflict_pairs(db, act.id))
     out = _brief_public(act, {g.id: (occ.shift_enrolled(g.id),
                                      occ.shift_occupied(g.id), 0)
                               for g in act.shifts})
@@ -718,8 +726,12 @@ def _detail_public(db: OrmSession, act: Activity) -> dict:
         # 全部培训/彩排（挂在整个活动上）：管理端列一处，「按岗位看」按岗位挑；
         # 每个服务场次的 attached 里另有叫这一场的那几个
         "trainings": [_attached_public(s, occ) for s in act.trainings()],
-        "shifts": sorted([_shift_public(g, occ, n_materials, group_pool)
-                          for g in act.main_shifts()],
+        "shifts": sorted([_shift_public(
+                              g, occ, n_materials, group_pool,
+                              [{"shift_id": x.id, "label": labels[x.id]}
+                               for x in sorted(main, key=lambda y: (y.start_time or datetime.max, y.sort))
+                               if x.id in partners.get(g.id, ())])
+                          for g in main],
                          key=lambda x: x["start_time"]),
     })
     if not act.is_screened():

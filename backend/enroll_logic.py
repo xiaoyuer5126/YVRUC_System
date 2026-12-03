@@ -6,6 +6,9 @@
     确认仍要报（confirm_conflict）就放行，见 conflict_error；同一活动里两个
     服务场次压在一起的硬拦，确认也不放行，见 same_activity_clashes；候补转正、
     一键排班这类没人可问的自动路径不查冲突；
+  · 岗位冲突：管理者手动设的「不能同时报」的一对场次（ShiftConflict），口径与
+    同活动的时段重叠完全一样：志愿者自己报名、排候补硬拦，管理者补招、录取、
+    调岗只提示，见 manual_partners；
   · 名额账本：已报名 + 候补转正待确认（确认窗内位子给他留着）；
   · 候补按 joined_at 排队，退选释放名额 → 队首转正，2 小时确认窗口
     （夜间 23:00–8:00 不计时，且不晚于场次开始，见 promote_confirm_deadline）；
@@ -28,8 +31,8 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from . import rules
 from .integrations import msgcenter
-from .models import (Activity, CheckinRecord, Enrollment, Shift, ShiftPeriod,
-                     Position, User, now, uid)
+from .models import (Activity, CheckinRecord, Enrollment, Shift, ShiftConflict,
+                     ShiftPeriod, Position, User, now, uid)
 
 # 申请中的场次同样占着时段：申请时就提示冲突，不等录取
 ACTIVE = ("applied", "enrolled", "waitlisted", "pending_confirm")
@@ -92,22 +95,128 @@ def periods_overlap(left: list[ShiftPeriod],
                for a in left for b in right)
 
 
-def conflicts_among(rows, target: Shift) -> list[dict]:
-    """在 active_rows 查回来的报名里挑出与 target 的时段重叠的（本场次自己除外）。"""
-    return [conflict_row(enr, g, act) for enr, g, act in rows
+# ======================= 岗位冲突（手动设的） =======================
+
+def pair_key(a: str, b: str) -> tuple[str, str]:
+    """一对场次在 shift_conflicts 里的存法：小的在前。"""
+    return (a, b) if a < b else (b, a)
+
+
+def conflict_pairs(db: OrmSession, activity_id: str) -> list[tuple[str, str]]:
+    """本活动手动设的全部冲突对。"""
+    return [(a, b) for a, b in db.query(ShiftConflict.shift_a_id,
+                                        ShiftConflict.shift_b_id)
+            .filter(ShiftConflict.activity_id == activity_id)
+            .order_by(ShiftConflict.created_at).all()]
+
+
+def partners_of(pairs: list[tuple[str, str]]) -> dict[str, set[str]]:
+    """冲突对摊成 {场次: 与它冲突的场次}，两头都记。"""
+    out: dict[str, set[str]] = defaultdict(set)
+    for a, b in pairs:
+        out[a].add(b)
+        out[b].add(a)
+    return out
+
+
+def manual_partners(db: OrmSession, shift_id: str) -> set[str]:
+    """与这一场手动设了冲突的场次。"""
+    rows = (db.query(ShiftConflict.shift_a_id, ShiftConflict.shift_b_id)
+            .filter(or_(ShiftConflict.shift_a_id == shift_id,
+                        ShiftConflict.shift_b_id == shift_id)).all())
+    return {b if a == shift_id else a for a, b in rows}
+
+
+def set_conflict_pairs(db: OrmSession, activity_id: str,
+                       pairs: set[tuple[str, str]], user_id: str | None) -> None:
+    """把本活动的冲突对整份换成 pairs（已按 pair_key 规整、只含本活动的场次）。"""
+    now_rows = {(r.shift_a_id, r.shift_b_id): r for r in db.query(ShiftConflict)
+                .filter(ShiftConflict.activity_id == activity_id).all()}
+    for key, row in now_rows.items():
+        if key not in pairs:
+            db.delete(row)
+    for a, b in pairs - set(now_rows):
+        db.add(ShiftConflict(id=uid("sc"), activity_id=activity_id,
+                             shift_a_id=a, shift_b_id=b, created_by=user_id))
+    db.flush()
+
+
+def inherit_conflicts(db: OrmSession, src_id: str, new_ids: list[str],
+                      user_id: str | None) -> None:
+    """新场次照抄 src 的冲突：复制岗位、开放选岗拆批时，原来那一场跟谁冲突，
+    新的那几场也跟谁冲突。"""
+    src = db.get(Shift, src_id)
+    for partner in manual_partners(db, src_id):
+        for new_id in new_ids:
+            if new_id == partner:
+                continue
+            a, b = pair_key(new_id, partner)
+            exists = (db.query(ShiftConflict.id)
+                      .filter(ShiftConflict.shift_a_id == a,
+                              ShiftConflict.shift_b_id == b).first())
+            if exists is None:
+                db.add(ShiftConflict(id=uid("sc"), activity_id=src.activity_id,
+                                     shift_a_id=a, shift_b_id=b,
+                                     created_by=user_id))
+    db.flush()
+
+
+def shift_labels(shifts: list[Shift]) -> dict[str, str]:
+    """岗位冲突里怎么称呼每一场：给志愿者的叫法；同名的几场后面带上时段，
+    不然「检录引导」和「检录引导」分不清是哪一个。"""
+    names = defaultdict(int)
+    for g in shifts:
+        names[g.volunteer_label()] += 1
+    return {g.id: (f"{g.volunteer_label()}（{g.span_text()}）"
+                   if names[g.volunteer_label()] > 1 else g.volunteer_label())
+            for g in shifts}
+
+
+def overlap_pairs(shifts: list[Shift]) -> set[tuple[str, str]]:
+    """服务场次里时段重叠、本来就不能同时报的那几对（按 pair_key 规整）。"""
+    rows = [g for g in shifts if g.kind == "service"]
+    return {pair_key(a.id, b.id)
+            for i, a in enumerate(rows) for b in rows[i + 1:]
+            if periods_overlap(a.periods, b.periods)}
+
+
+def both_enrolled_counts(db: OrmSession, activity_id: str,
+                         pairs: list[tuple[str, str]]) -> dict[tuple[str, str], int]:
+    """每一对里同时占着两场的人数（正式、候补、待确认都算，口径同 HOLDING）。
+    设冲突之前就报上的人不受影响，弹窗里列出来由管理者自己决定怎么处理。"""
+    if not pairs:
+        return {}
+    mine: dict[str, set[str]] = defaultdict(set)
+    for user_id, shift_id in (db.query(Enrollment.user_id, Enrollment.shift_id)
+                              .filter(Enrollment.activity_id == activity_id,
+                                      Enrollment.status.in_(HOLDING)).all()):
+        mine[user_id].add(shift_id)
+    return {(a, b): sum(1 for ids in mine.values() if a in ids and b in ids)
+            for a, b in pairs}
+
+
+def conflicts_among(rows, target: Shift,
+                    manual: set[str] | frozenset = frozenset()) -> list[dict]:
+    """在 active_rows 查回来的报名里挑出与 target 冲突的（本场次自己除外）：
+    时段重叠，或者是 manual 里手动设了冲突的场次（见 manual_partners）。"""
+    return [conflict_row(enr, g, act, manual=g.id in manual)
+            for enr, g, act in rows
             if enr.shift_id != target.id
-            and periods_overlap(g.periods, target.periods)]
+            and (g.id in manual or periods_overlap(g.periods, target.periods))]
 
 
-def conflict_row(enr: Enrollment, g: Shift, act: Activity) -> dict:
+def conflict_row(enr: Enrollment, g: Shift, act: Activity, *,
+                 manual: bool = False) -> dict:
     """冲突列表里的一行：撞上的是哪个活动、哪条岗位、什么时候、什么状态。
-    志愿者看得到这一行，岗位用给志愿者的叫法（统一分配写「上午场志愿者」）。"""
+    志愿者看得到这一行，岗位用给志愿者的叫法（统一分配写「上午场志愿者」）。
+    manual：这一场与目标手动设了岗位冲突。"""
     return {"enrollment_id": enr.id, "activity_id": act.id,
             "activity_title": act.title, "shift_name": g.volunteer_label(),
-            "time": g.span_text(), "status": enr.status}
+            "time": g.span_text(), "status": enr.status, "manual": manual}
 
 
-def same_activity_clashes(rows, target: Shift) -> list[dict]:
+def same_activity_clashes(rows, target: Shift,
+                          manual: set[str] | frozenset = frozenset()) -> list[dict]:
     """在 active_rows 查回来的报名里挑出「同一活动、两个服务场次压在一起」的。
 
     一个人在同一个活动里同一时间只能站一个岗位：岗位自带时段，两个时段重叠的
@@ -115,15 +224,17 @@ def same_activity_clashes(rows, target: Shift) -> list[dict]:
     重叠在志愿者自己报名时硬拦（见 same_activity_clash_error），不给「确认后
     仍要报」的余地；管理者补招、录取只提示，确认后照加。培训/彩排不算——它附属于服务场次，跟服务场次压上是排期的事，由人判断；
     「申请中」的意向也不算（见 HOLDING）。
+    manual 里手动设了冲突的场次（见 manual_partners）不看时段，同样算。
     """
     if target.kind != "service":
         return []
-    return [conflict_row(enr, g, act) for enr, g, act in rows
+    return [conflict_row(enr, g, act, manual=g.id in manual)
+            for enr, g, act in rows
             if enr.shift_id != target.id
             and g.activity_id == target.activity_id
             and g.kind == "service"
             and enr.status in HOLDING
-            and periods_overlap(g.periods, target.periods)]
+            and (g.id in manual or periods_overlap(g.periods, target.periods))]
 
 
 # 冲突行末尾挂的状态：申请中、候补中、待确认转正各说各的。
@@ -238,8 +349,15 @@ def conflict_message(clashes: list[dict], activity_id: str = "") -> str:
         where = ("本活动" if activity_id and c["activity_id"] == activity_id
                  else f"「{c['activity_title']}」")
         parts.append(f"{where}{c['shift_name']}（{c['time']}）"
-                     f"{status_tail(c['status'])}")
+                     f"{status_tail(c['status'])}"
+                     f"{'（已设岗位冲突）' if c.get('manual') else ''}")
     return "；".join(parts)
+
+
+def clash_phrase(clashes: list[dict], activity_id: str = "") -> str:
+    """「时段与……冲突」；里面有手动设的岗位冲突时不提时段，写「与……冲突」。"""
+    head = "与" if any(c.get("manual") for c in clashes) else "时段与"
+    return f"{head}{conflict_message(clashes, activity_id)}冲突"
 
 
 TIME_CONFLICT = "time_conflict"
@@ -260,18 +378,26 @@ def same_activity_clash_error(clashes: list[dict], prefix: str = ""):
     code 与 time_conflict 分开：前端按 code 决定弹不弹「仍要报名」的确认框，
     这一类没有「仍要」可言，只把这句话原样显示出来。
     prefix 写在句首（管理者补招、录取时写上是谁）。
+    手动设的岗位冲突（manual）写「冲突，不能同时报名」，岗位名后带时段：
+    同名岗位分在几个时段时，单写名字分不清是哪一个。
     """
-    names = "、".join(f"「{c['shift_name']}」" for c in clashes[:3])
+    if any(c.get("manual") for c in clashes):
+        names = "、".join(f"「{c['shift_name']}」（{c['time']}）"
+                         for c in clashes[:3])
+        message = f"{prefix}与你已报的{names}冲突，本活动规定这些岗位不能同时报名"
+    else:
+        names = "、".join(f"「{c['shift_name']}」" for c in clashes[:3])
+        message = (f"{prefix}与本活动已报的{names}时间重叠，"
+                   f"同一时间只能报一个岗位")
     return HTTPException(409, {
-        "code": SAME_ACTIVITY_CLASH,
-        "message": f"{prefix}与本活动已报的{names}时间重叠，"
-                   f"同一时间只能报一个岗位",
-        "conflicts": clashes})
+        "code": SAME_ACTIVITY_CLASH, "message": message, "conflicts": clashes})
 
 
-def block_same_activity(rows, target: Shift, prefix: str = "") -> None:
-    """同一活动里的服务场次时段重叠就抛 409，没有就什么也不做。"""
-    clashes = same_activity_clashes(rows, target)
+def block_same_activity(rows, target: Shift, prefix: str = "",
+                        manual: set[str] | frozenset = frozenset()) -> None:
+    """同一活动里的服务场次时段重叠、或手动设了冲突（manual）就抛 409，
+    没有就什么也不做。"""
+    clashes = same_activity_clashes(rows, target, manual)
     if clashes:
         raise same_activity_clash_error(dedupe_conflicts(clashes), prefix)
 

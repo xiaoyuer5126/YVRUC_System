@@ -1,4 +1,4 @@
-// 管理者：建活动 → 提审 → 审批（同一个新建的活动顺着走），锁定名单、调岗、批量补招、生成签到码
+// 管理者：建活动 → 提审 → 设岗位冲突 → 审批（同一个新建的活动顺着走），锁定名单、调岗、批量补招、生成签到码
 // （各用一个演示活动）。都用管理员 2025001。
 import { test, expect, login, api, ADMIN_ID, activityId, roster, toast, confirmBox,
          field, pickTime, choose, localTime, PNG } from '../lib.js'
@@ -50,6 +50,33 @@ test.describe.serial('新建活动到审批通过', () => {
     await dlg.getByRole('button', { name: '提交', exact: true }).click()
     await toast(page, '已提交')
     await expect(page.getByText('待审批').first()).toBeVisible()
+  })
+
+  test('岗位冲突：弹窗里设「现场引导 ⇄ 签到咨询」，岗位名下出现「有冲突」', async ({ asUser }) => {
+    expect(actId, '上一步没建出活动').toBeTruthy()
+    // 待审批还没公开，不用进调整状态就能改；第二个岗位直接调接口建
+    await api(admin, 'POST', `/api/staff/activities/${actId}/posts`, {
+      name: '签到咨询', location: '世纪馆南门', quota: 3, service_task: '咨询答疑',
+      periods: [{ start_time: localTime(4 * 24 * 60), end_time: localTime(4 * 24 * 60 + 180) }],
+    }, 'admin')
+    const page = await asUser(ADMIN_ID, 'admin')
+    await page.goto(`/manage/${actId}?tab=tree`)
+    await page.getByRole('button', { name: '岗位冲突' }).click()
+    const dlg = page.locator('.el-dialog:visible').filter({ hasText: '设为冲突的两个岗位' }).last()
+    await expect(dlg).toBeVisible()
+    await expect(dlg.getByText('还没有设置岗位冲突')).toBeVisible()
+    await choose(page, dlg.locator('[data-test=conflict-a]'), '现场引导')
+    // 第一个下拉收起来之后再开第二个，不然会点到正在收起的那个下拉里的选项
+    await expect(page.locator('.el-select-dropdown:visible')).toHaveCount(0)
+    await choose(page, dlg.locator('[data-test=conflict-b]'), '签到咨询')
+    await dlg.getByRole('button', { name: '添加' }).click()
+    await expect(dlg.getByText('现场引导 ⇄ 签到咨询')).toBeVisible()
+    await dlg.getByRole('button', { name: '保存' }).click()
+    await toast(page, '岗位冲突已保存')
+    await expect(page.getByText('有冲突').first()).toBeVisible()
+    await expect(page.getByRole('button', { name: /岗位冲突（1）/ })).toBeVisible()
+    const d = await api(admin, 'GET', `/api/staff/activities/${actId}/shift-conflicts`, undefined, 'admin')
+    expect(d.pairs.length).toBe(1)
   })
 
   test('审批：在「活动审批」页通过', async ({ asUser }) => {

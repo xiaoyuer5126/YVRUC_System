@@ -122,6 +122,10 @@
         </el-alert>
         <div class="toolbar">
           <el-button plain @click="formDlg = true">{{ formLabel }}</el-button>
+          <!-- 整个活动的岗位冲突在一个弹窗里设，岗位表单里不加字段 -->
+          <el-button plain data-test="conflict-btn" @click="openConflicts">
+            岗位冲突{{ conflictCount ? `（${conflictCount}）` : '' }}
+          </el-button>
           <!-- 筛选活动没有问卷也能发，但筛的时候只剩档案可看：提醒，不拦 -->
           <el-text v-if="screened && !formCount && !isPublic" type="warning" size="small">
             报名后筛选的活动建议设置报名问卷，否则筛选时仅能查看志愿者档案
@@ -165,7 +169,8 @@
                              { key: 'training', label: '培训', hideEmpty: true }]">
           <template #extra="{ row }">
             <el-tag v-for="x in row.tags" :key="x.text" size="small" :type="x.type"
-                    :effect="x.effect || 'plain'" :title="x.tip">{{ x.text }}</el-tag>
+                    :effect="x.effect || 'plain'" :title="x.tip"
+                    @click="x.onClick && x.onClick()">{{ x.text }}</el-tag>
           </template>
           <template #actions="{ row }">
             <div class="btn-row">
@@ -237,7 +242,8 @@
               </span>
               <div v-if="row.tags.length" class="tag-row">
                 <el-tag v-for="x in row.tags" :key="x.text" size="small" :type="x.type"
-                        :effect="x.effect || 'plain'" :title="x.tip">{{ x.text }}</el-tag>
+                        :effect="x.effect || 'plain'" :title="x.tip"
+                        @click="x.onClick && x.onClick()">{{ x.text }}</el-tag>
               </div>
             </template>
           </el-table-column>
@@ -1625,12 +1631,16 @@
         <el-descriptions-item label="人数">已报名 {{ gdData.enrolled }} / {{ gdData.capacity }}
           <span class="dim">（候补 {{ gdData.waitlist_count }} 人）</span></el-descriptions-item>
         <el-descriptions-item label="说明">{{ gdData.note || '—' }}</el-descriptions-item>
+        <el-descriptions-item v-if="gdData.conflicts_with?.length" label="不能同时报名">
+          {{ conflictNames(gdData) }}
+        </el-descriptions-item>
       </el-descriptions>
     </el-dialog>
     <el-dialog v-model="sdVisible" :title="(sdData?.name || '') + ' · 岗位详情'" width="460">
       <el-descriptions v-if="sdData" :column="1" border>
         <el-descriptions-item v-if="sdWhere" label="所属报名后统一分配">{{ sdWhere }}</el-descriptions-item>
         <el-descriptions-item label="服务时段">{{ sdData.shift.time_text }}</el-descriptions-item>
+        <el-descriptions-item v-if="sdConflicts" label="不能同时报名">{{ sdConflicts }}</el-descriptions-item>
         <el-descriptions-item label="时长认定">{{ HOURS_LABEL[sdData.shift.hours_mode] }}</el-descriptions-item>
         <el-descriptions-item label="服务地点">{{ sdData.location || act.location || '待定' }}</el-descriptions-item>
         <el-descriptions-item label="名额">{{ sdData.enrolled }}/{{ sdData.quota }}</el-descriptions-item>
@@ -1641,6 +1651,52 @@
         <el-descriptions-item label="报酬方式">{{ sdData.pay_text || '志愿时长' }}</el-descriptions-item>
         <el-descriptions-item label="培训内容"><span class="pre">{{ sdData.training_note || '—' }}</span></el-descriptions-item>
       </el-descriptions>
+    </el-dialog>
+
+    <!-- 岗位冲突：一行一对「A ⇄ B」。时段重叠的那几对本来就不能同时报，灰着列出来 -->
+    <el-dialog v-model="conflictDlg.visible" title="岗位冲突" width="560">
+      <div v-loading="conflictDlg.loading">
+        <p class="dim conflict-note">
+          设为冲突的两个岗位，志愿者只能报其中一个；管理者补招、录取、调岗时只提示。
+          已经同时报了两个的人不受影响。报名后统一分配按整批设。
+        </p>
+        <el-alert v-if="structureLocked" type="info" :closable="false" show-icon
+                  title="当前只读：改岗位冲突要先进入调整状态" />
+        <div v-else class="conflict-add">
+          <el-select v-model="conflictDlg.a" placeholder="选择岗位" filterable
+                     data-test="conflict-a" class="conflict-pick">
+            <el-option v-for="o in conflictDlg.options" :key="o.shift_id"
+                       :value="o.shift_id" :label="o.label" />
+          </el-select>
+          <span>⇄</span>
+          <el-select v-model="conflictDlg.b" placeholder="选择岗位" filterable
+                     data-test="conflict-b" class="conflict-pick">
+            <el-option v-for="o in conflictDlg.options" :key="o.shift_id"
+                       :value="o.shift_id" :label="o.label"
+                       :disabled="o.shift_id === conflictDlg.a" />
+          </el-select>
+          <el-button type="primary" plain data-test="conflict-add" @click="addConflict">添加</el-button>
+        </div>
+        <div v-for="r in conflictDlg.pairs" :key="r.a + r.b" class="conflict-row">
+          <span class="conflict-names">{{ conflictLabel(r.a) }} ⇄ {{ conflictLabel(r.b) }}</span>
+          <el-text v-if="r.both_count" type="warning" size="small">
+            已有 {{ r.both_count }} 人同时报了这两个岗位
+          </el-text>
+          <el-button v-if="!structureLocked" size="small" link type="danger"
+                     @click="removeConflict(r)">删除</el-button>
+        </div>
+        <div v-for="r in conflictDlg.auto" :key="'auto' + r.a + r.b" class="conflict-row dim">
+          <span class="conflict-names">{{ conflictLabel(r.a) }} ⇄ {{ conflictLabel(r.b) }}</span>
+          <el-tag size="small" type="info">时段重叠，自动</el-tag>
+        </div>
+        <el-empty v-if="!conflictDlg.loading && !conflictDlg.pairs.length && !conflictDlg.auto.length"
+                  :image-size="60" description="还没有设置岗位冲突" />
+      </div>
+      <template #footer>
+        <el-button @click="conflictDlg.visible = false">{{ structureLocked ? '关闭' : '取消' }}</el-button>
+        <el-button v-if="!structureLocked" type="primary" :loading="conflictDlg.saving"
+                   data-test="conflict-save" @click="saveConflicts">保存</el-button>
+      </template>
     </el-dialog>
 
     <!-- 调岗：把一个人换到另一个岗位，可以跨场次（普通岗位一岗一场） -->
@@ -2380,8 +2436,75 @@ function lockTags(st) {
   else if (st.lock_hours) out.push({ text: `开场前 ${st.lock_hours} 小时锁定`, type: 'info' })
   return out
 }
+// —— 岗位冲突 ——
+/** 与这一场设了冲突的岗位名（同名的带时段，后端拼好） */
+const conflictNames = g => (g?.conflicts_with || []).map(c => c.label).join('、')
+const sdConflicts = computed(() => conflictNames(
+  shifts.value.find(g => g.id === sdData.value?.shift_id)))
+// 每一对在两头各出现一次
+const conflictCount = computed(() =>
+  shifts.value.reduce((n, g) => n + (g.conflicts_with?.length || 0), 0) / 2)
+/** 岗位名下面的短标签：只写「有冲突」，和谁冲突放在悬停提示里，手机上点一下看 */
+function conflictTag(g) {
+  if (!g.conflicts_with?.length) return []
+  const tip = `不能与以下岗位同时报名：${conflictNames(g)}`
+  return [{ text: '有冲突', type: 'danger', tip,
+            onClick: () => ElMessage({ message: tip, type: 'info', duration: 5000 }) }]
+}
+const conflictDlg = ref({ visible: false, loading: false, saving: false,
+                          options: [], pairs: [], auto: [], a: '', b: '' })
+const conflictLabel = id =>
+  conflictDlg.value.options.find(o => o.shift_id === id)?.label || '（已删除的岗位）'
+function takeConflicts(view) {
+  Object.assign(conflictDlg.value, { options: view.options, pairs: view.pairs,
+                                     auto: view.auto, a: '', b: '' })
+}
+async function openConflicts() {
+  conflictDlg.value.visible = true
+  conflictDlg.value.loading = true
+  try {
+    takeConflicts(await api.get(`/api/staff/activities/${activityId}/shift-conflicts`))
+  } catch (e) {
+    ElMessage.error(e.message)
+    conflictDlg.value.visible = false
+  } finally {
+    conflictDlg.value.loading = false
+  }
+}
+const samePair = (r, a, b) => (r.a === a && r.b === b) || (r.a === b && r.b === a)
+function addConflict() {
+  const d = conflictDlg.value
+  if (!d.a || !d.b) return ElMessage.warning('请选好两个岗位')
+  if (d.a === d.b) return ElMessage.warning('同一个岗位不能和自己冲突')
+  if (d.pairs.some(r => samePair(r, d.a, d.b))) return ElMessage.warning('这两个岗位已经设过冲突')
+  if (d.auto.some(r => samePair(r, d.a, d.b))) {
+    return ElMessage.warning('这两个岗位时段重叠，本来就不能同时报，不用再设')
+  }
+  d.pairs.push({ a: d.a, b: d.b, both_count: 0 })
+  d.a = ''
+  d.b = ''
+}
+function removeConflict(r) {
+  conflictDlg.value.pairs = conflictDlg.value.pairs.filter(x => x !== r)
+}
+async function saveConflicts() {
+  const d = conflictDlg.value
+  d.saving = true
+  try {
+    takeConflicts(await api.put(`/api/staff/activities/${activityId}/shift-conflicts`,
+                                { pairs: d.pairs.map(r => [r.a, r.b]) }))
+    ElMessage.success('岗位冲突已保存，只对之后的报名生效')
+    d.visible = false
+    await loadAll()
+  } catch (e) {
+    ElMessage.error(e.message)
+  } finally {
+    d.saving = false
+  }
+}
+
 function postTags(g, p) {
-  const out = []
+  const out = conflictTag(g)
   const st = p.shift
   if (st.periods.length > 1) out.push({ text: `共 ${st.periods.length} 个时段 · 需全部参加`, type: 'warning' })
   if (p.needs_leader) out.push({ text: '设组长', type: 'warning' })
@@ -2393,7 +2516,7 @@ function postTags(g, p) {
   return out.concat(lockTags(st))
 }
 function assignTags(g) {
-  const out = []
+  const out = conflictTag(g)
   if (g.flexible_time) out.push({ text: '时间灵活·可多次签到', type: 'success' })
   if (!realPositions(g).length) out.push({ text: '岗位后续再创建', type: 'info' })
   // 报名期人人待分配是常态；截止后还剩人就是漏排
@@ -3683,6 +3806,12 @@ function toISO(v) {
 <style scoped>
 .walkin-sum { margin: 0 0 8px; }
 .walkin-opts { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.conflict-note { margin: 0 0 12px; line-height: 1.6; }
+.conflict-add { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.conflict-pick { flex: 1; min-width: 160px; }
+.conflict-row { display: flex; align-items: center; gap: 8px; padding: 8px 0;
+  border-bottom: 1px solid var(--el-border-color-lighter); flex-wrap: wrap; }
+.conflict-names { flex: 1; min-width: 0; }
 .notify-file { display: flex; align-items: center; gap: 8px; line-height: 24px; }
 /* 手机版时长卡片里的一行：标签 + 控件 */
 .mh-row { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }

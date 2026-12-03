@@ -393,6 +393,7 @@ def apply(activity_id: str, body: ApplyBody,
     # 锁顺序无从违反
     user_lock(db, user.id)
     rows = [] if body.confirm_conflict else logic.active_rows(db, user)
+    partners = logic.partners_of(logic.conflict_pairs(db, act.id))
     clashes, where = [], ""
     for g, plist in picked.items():
         _check_eligibility(db, user, act, g)
@@ -401,7 +402,7 @@ def apply(activity_id: str, body: ApplyBody,
             if unmet:
                 raise HTTPException(
                     403, f"您不满足「{p.name}」的报名条件：{'；'.join(unmet)}")
-        hit = logic.conflicts_among(rows, g)
+        hit = logic.conflicts_among(rows, g, partners.get(g.id, set()))
         if hit and not clashes:
             where = g.name
         clashes += hit
@@ -656,8 +657,10 @@ def _others(db: OrmSession, u: User, rows: list[Enrollment]) -> list[tuple]:
 
 
 def _check_clash(act: Activity, others: list[tuple],
-                 chosen: list[tuple[Enrollment, Shift, Pick]]) -> None:
-    """选中的几场之间、以及和他在库里其他有效报名之间，时段重叠就提示。
+                 chosen: list[tuple[Enrollment, Shift, Pick]],
+                 partners: dict[str, set[str]]) -> None:
+    """选中的几场之间、以及和他在库里其他有效报名之间，时段重叠或手动设了
+    岗位冲突（partners，见 logic.partners_of）就提示。
 
     申请时意向之间可以重叠（他只是说这几场都能来），录取时一个人同时在两个
     地方多半是选错了，所以先回「时段冲突」，管理者确认后（confirm_conflict）
@@ -666,14 +669,17 @@ def _check_clash(act: Activity, others: list[tuple],
     clashes, parts = [], []
     for i, (_ta, a, _pa) in enumerate(chosen):
         for tb, b, _pb in chosen[i + 1:]:
-            if logic.periods_overlap(a.periods, b.periods):
+            manual = b.id in partners.get(a.id, set())
+            if manual or logic.periods_overlap(a.periods, b.periods):
+                why = "设了岗位冲突，不能同时报" if manual else "时间重叠"
                 parts.append(f"选中的「{a.name}」（{a.span_text()}）与"
-                             f"「{b.name}」（{b.span_text()}）时间重叠")
+                             f"「{b.name}」（{b.span_text()}）{why}")
                 clashes.append({"enrollment_id": tb.id, "activity_id": act.id,
                                 "activity_title": act.title, "shift_name": b.name,
-                                "time": b.span_text(), "status": tb.status})
+                                "time": b.span_text(), "status": tb.status,
+                                "manual": manual})
     for _t, g, _p in chosen:
-        hit = logic.conflicts_among(others, g)
+        hit = logic.conflicts_among(others, g, partners.get(g.id, set()))
         if hit:
             parts.append(f"「{g.name}」与{logic.conflict_message(hit, act.id)}冲突")
             clashes += hit
@@ -689,7 +695,8 @@ def _accept_one(db: OrmSession, act: Activity, app: Application, u: User,
     chosen = _accept_targets(db, rows, picks)
     others = _others(db, u, rows)
     if not confirm:
-        _check_clash(act, others, chosen)
+        _check_clash(act, others, chosen,
+                     logic.partners_of(logic.conflict_pairs(db, act.id)))
     lines, placed = [], []
     for target, g, pick in chosen:
         position = _accept_position(db, g, target, pick.position_id)

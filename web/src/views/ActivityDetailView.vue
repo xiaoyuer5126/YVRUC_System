@@ -351,6 +351,9 @@
         <el-descriptions-item :label="t('剩余名额')">{{ groupDetail.data.remaining }}</el-descriptions-item>
         <el-descriptions-item :label="t('条件要求')">{{ tTags(groupDetail.data.requirement_desc) }}</el-descriptions-item>
         <el-descriptions-item :label="t('说明')">{{ groupDetail.data.note || t('报名后统一安排具体岗位') }}</el-descriptions-item>
+        <el-descriptions-item v-if="groupDetail.data.conflicts_with?.length" :label="t('不能同时报名')">
+          {{ conflictNames(groupDetail.data) }}
+        </el-descriptions-item>
       </el-descriptions>
     </el-dialog>
 
@@ -358,6 +361,9 @@
     <el-dialog v-model="stationDetail.visible" :title="t('{0} · 岗位详情', [stationDetail.data?.name || ''])" width="480">
       <el-descriptions v-if="stationDetail.data" :column="1" border>
         <el-descriptions-item :label="t('服务时段')"><SlotTime :g="stationDetail.g" /></el-descriptions-item>
+        <el-descriptions-item v-if="stationDetail.g?.conflicts_with?.length" :label="t('不能同时报名')">
+          {{ conflictNames(stationDetail.g) }}
+        </el-descriptions-item>
         <el-descriptions-item :label="t('服务地点')">{{ stationDetail.data.location || act.location || t('待定') }}</el-descriptions-item>
         <el-descriptions-item :label="t('名额')">
           {{ stationDetail.data.enrolled }}/{{ stationDetail.data.quota }}
@@ -406,6 +412,9 @@
           </el-descriptions-item>
           <el-descriptions-item :label="t('服务时段')">
             <SlotTime :g="enrollDlg.shift" />
+          </el-descriptions-item>
+          <el-descriptions-item v-if="enrollDlg.shift.conflicts_with?.length" :label="t('不能同时报名')">
+            {{ conflictNames(enrollDlg.shift) }}
           </el-descriptions-item>
           <el-descriptions-item v-if="enrollExtra.length" :label="t('还需参加')">
             <div v-for="s in enrollExtra" :key="s.id" style="line-height:1.6">
@@ -488,6 +497,9 @@ const blocked = ref('')
 const loading = ref(false)
 const loadError = ref('')
 const groupDetail = ref({ visible: false, data: null })
+/** 本活动里手动设了岗位冲突、不能和这一场同时报的岗位（同名的带时段） */
+const conflictNames = g => (g?.conflicts_with || []).map(c => tTime(c.label)).join('、')
+
 const enrollDlg = ref({ visible: false, shift: null, position: null,
                         leaderWilling: false, allowReassign: true })
 const guardEnroll = useCloseGuard(() => [enrollDlg.value.answers, enrollDlg.value.allowReassign, enrollDlg.value.leaderWilling])

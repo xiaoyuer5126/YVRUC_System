@@ -218,6 +218,7 @@ LABELS = {
     'assign_preview': '一键排班',
     'lock_shift': '锁定场次名单',
     'open_pick': '开放选岗',
+    'save_shift_conflicts': '设置岗位冲突',
     'pause_shift': '手动暂停/恢复场次报名',
     'create_position': '新建分配岗位',
     'copy_positions_route': '复制分配岗位',
