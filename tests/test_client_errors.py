@@ -247,6 +247,39 @@ def test_带堆栈的Script_error照报(client, sdk):
     assert len(sdk) == 1
 
 
+WECHAT_MESSAGE = ("undefined is not an object (evaluating "
+                  "'window.weixinPostMessageHandlers.weixinDispatchMessage.postMessage')")
+
+
+@pytest.mark.parametrize("fields", [
+    # GlitchTip 上实际收到的那条：iPhone 微信里页面切到后台时报的
+    {"type": "TypeError", "message": WECHAT_MESSAGE,
+     "stack": "@https://yvruc.example/sso-callback:1:200\nreplaceState@[native code]"},
+    {"type": "TypeError", "message": "Cannot read properties of undefined",
+     "stack": "TypeError: x\n    at WeixinJSBridge.invoke (https://yvruc.example/sso-callback:1:9)"},
+])
+def test_微信注入脚本的报错不转报(client, sdk, fields):
+    import sentry_sdk
+
+    r = client.post("/api/client-errors", json={"kind": "error", "route": "/sso-callback", **fields})
+    assert r.json() == {"enabled": True, "accepted": False}
+    sentry_sdk.flush()
+    assert sdk == []
+    assert locks.rate_count("client-error:testclient") == 0
+
+
+def test_普通TypeError照报(client, sdk):
+    import sentry_sdk
+
+    r = client.post("/api/client-errors", json={
+        "kind": "error", "type": "TypeError", "route": "/activity/:id",
+        "message": "undefined is not an object (evaluating 'row.position.name')",
+        "stack": CHROME_STACK})
+    assert r.json() == {"enabled": True, "accepted": True}
+    sentry_sdk.flush()
+    assert len(sdk) == 1
+
+
 # ======================= 首页兜底脚本报的启动失败 =======================
 
 BOOT_DIAG = "\n".join([

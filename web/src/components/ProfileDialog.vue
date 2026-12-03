@@ -49,7 +49,8 @@
       </el-form-item>
 
       <el-form-item label="">
-        <el-checkbox v-model="form.no_mainland_id" class="wrap-check">{{ t('我没有内地居民身份证号（港澳台学生／留学生）') }}</el-checkbox>
+        <el-checkbox :model-value="form.no_mainland_id" class="wrap-check"
+                     @update:model-value="toggleNoId">{{ t('我没有内地居民身份证号（港澳台学生／留学生）') }}</el-checkbox>
       </el-form-item>
     </el-form>
     <VbRegisterTip v-if="forced" />
@@ -64,7 +65,7 @@
 
 <script setup>
 import { computed, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useCloseGuard } from '../composables/closeGuard'
 import { api } from '../api'
 import { auth, saveUser } from '../store'
@@ -111,6 +112,25 @@ async function open(isForced = false) {
   }
 }
 defineExpose({ open })
+
+// 勾「没有内地居民身份证号」会清空身份证号（后端存成空）。填完号码顺手勾到下一个
+// 选项的人不少，已经填了（输入框里有字，或之前存过）就先确认；没填的直接切换。
+async function toggleNoId(on) {
+  const hasId = !!form.value.id_card.trim() || hasIdOnFile.value
+  if (on && hasId) {
+    try {
+      await ElMessageBox.confirm(t('您已输入身份证号，确定没有内地居民身份证号吗？'),
+        t('提示'), { type: 'warning', confirmButtonText: t('确定'), cancelButtonText: t('取消') })
+    } catch {
+      return
+    }
+  }
+  form.value.no_mainland_id = on
+  if (on) {
+    form.value.id_card = ''
+    editingId.value = false
+  }
+}
 
 async function save() {
   const phone = form.value.phone.trim()

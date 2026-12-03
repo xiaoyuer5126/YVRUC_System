@@ -495,8 +495,9 @@ def report_client_error(body: ClientError, request: Request):
     """
     if not monitoring.enabled():
         return {"enabled": False}
-    if client_errors.is_opaque_script_error(body.model_dump()):
-        # 外站脚本的「Script error.」，什么信息都没有，不报也不占限频额度
+    dumped = body.model_dump()
+    if client_errors.is_opaque_script_error(dumped) or client_errors.is_wechat_injected_error(dumped):
+        # 外站脚本的「Script error.」、微信注入脚本自己的错：修不了，不报也不占限频额度
         return {"enabled": True, "accepted": False}
     ip = request.client.host if request.client else "unknown"
     key = f"client-error:{ip}"
