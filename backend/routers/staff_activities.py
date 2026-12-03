@@ -3813,6 +3813,7 @@ def add_walkins(shift_id: str, body: dict,
 
     逐个结果的 status：added（预演里是「能加」）、clash（时段冲突，没确认）、
     full（超名额，没勾强制）、error（加不了）。clash、full 的人不加，也不占名额。
+    招募范围外的人不拦，在 message 里提示一句。
     """
     sids = list(dict.fromkeys(
         s for item in (body.get("student_ids") or []) if isinstance(item, str)
@@ -3869,6 +3870,11 @@ def add_walkins(shift_id: str, body: dict,
                 if not preview:
                     _walkin_record(db, user, act, g, u, item["student_id"], enr,
                                    position, holder, extra, reasons)
+            # 招募范围外的人只提示不拦：补招是管理者的决定，和单个补招一样
+            scope = logic.unmet_recruit_scope(u, act)
+            if scope and item["status"] != "error":
+                item["message"] = "；".join(
+                    x for x in (item["message"], f"不在招募范围（{'，'.join(scope)}）") if x)
         if preview:
             db.rollback()
         else:

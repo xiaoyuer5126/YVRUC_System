@@ -113,3 +113,18 @@ def test_批量补招的整批检查(client, admin, open_group):
     assert r.status_code == 400 and "最多" in r.json()["detail"]
     r = _walkins(client, admin, g, ["8000001"], position_id="nope")
     assert r.status_code == 400
+
+
+def test_批量补招招募范围外只提示不拦(client, admin, db, open_group, take_student):
+    from backend import config
+    from backend.models import Activity
+
+    act, g = open_group(5)
+    other = next(c for c in config.CAMPUSES if c != "中关村校区")
+    db.get(Activity, act.id).recruit_campuses = [other]
+    db.commit()
+    sid = take_student()                 # 测试学生都在中关村校区
+    r = _walkins(client, admin, g, [sid], position_id=g.test_position_id)
+    item = _by_sid(r)[sid]
+    assert item["status"] == "added" and "不在招募范围" in item["message"]
+    assert _count(db, g) == 1
