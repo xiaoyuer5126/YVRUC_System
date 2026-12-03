@@ -94,6 +94,20 @@ def is_opaque_script_error(report: dict) -> bool:
     return message in _OPAQUE_MESSAGES and not (report.get("stack") or "").strip()
 
 
+# 微信内置浏览器注入的通信脚本自己出的错（页面切到后台时 weixinPostMessageHandlers
+# 是 undefined 之类）。文件名会记成页面地址，看着像平台的错，其实修不了。平台代码里
+# 不用这两个名字，按名字挡不会误伤。前端已经不报，这里再兜一层，口径和前端一致：
+# 消息或堆栈里出现就挡。启动失败报告（boot）照报，同「Script error.」。
+_WECHAT_INJECTED = re.compile(r"weixinPostMessageHandlers|WeixinJSBridge")
+
+
+def is_wechat_injected_error(report: dict) -> bool:
+    if report.get("kind") == "boot":
+        return False
+    return bool(_WECHAT_INJECTED.search(report.get("message") or "")
+                or _WECHAT_INJECTED.search(report.get("stack") or ""))
+
+
 # ======================= sourcemap =======================
 
 def _vlq(segment: str) -> list[int]:
