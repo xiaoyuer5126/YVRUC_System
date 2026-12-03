@@ -270,6 +270,7 @@ export default {
   '服务任务': 'Tasks',
   '岗位要求：': 'Requirements: ',
   '岗位要求': 'Requirements',
+  '不能同时报名': 'Cannot sign up together with',
   '志愿服装：': 'Uniform: ',
   '志愿服装': 'Uniform',
   '报酬方式：': 'Compensation: ',

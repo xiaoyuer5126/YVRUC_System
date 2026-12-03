@@ -619,7 +619,9 @@ def enroll(activity_id: str, shift_id: str, body: EnrollBody,
         attached_all = logic.attached_shifts(db, g.id)
         attached = logic.for_position(attached_all, position.id)
         rows = logic.active_rows(db, user)
-        logic.block_same_activity(rows, g)
+        # 手动设的岗位冲突与同活动的时段重叠同样硬拦（见 logic.manual_partners）
+        manual = logic.manual_partners(db, g.id)
+        logic.block_same_activity(rows, g, manual=manual)
         if not body.confirm_conflict:
             _check_time_conflicts(rows, g, attached)
 
@@ -677,7 +679,7 @@ def enroll(activity_id: str, shift_id: str, body: EnrollBody,
             # 名额照样按下面锁里数到的判
             if ledger.clash:
                 rows = logic.active_rows(db, user)
-                logic.block_same_activity(rows, g)
+                logic.block_same_activity(rows, g, manual=manual)
                 if not body.confirm_conflict:
                     _check_time_conflicts(rows, g, attached)
 

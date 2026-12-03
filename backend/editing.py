@@ -18,6 +18,7 @@ from datetime import datetime
 from fastapi import HTTPException
 from sqlalchemy.orm import Session as OrmSession
 
+from .enroll_logic import conflict_pairs, set_conflict_pairs
 from .models import (Activity, Attachment, CheckinTask, Enrollment,
                      FormQuestion, Position, Shift, ShiftPeriod, parse_local_dt)
 
@@ -68,6 +69,8 @@ def snapshot(db: OrmSession, act: Activity) -> dict:
         "questions": {q.id: list(q.applies_to_positions or [])
                       for q in db.query(FormQuestion)
                       .filter(FormQuestion.activity_id == act.id).all()},
+        # 岗位冲突：每项一对场次 id
+        "conflicts": [list(p) for p in conflict_pairs(db, act.id)],
         # 报名记录不还原，但要认得出它有没有少：删场次会连带清掉名单
         "enrollments": [r[0] for r in db.query(Enrollment.id)
                         .filter(Enrollment.activity_id == act.id).all()],
@@ -180,6 +183,7 @@ def restore(db: OrmSession, act: Activity, snap: dict) -> int:
     restored = _restore_activity(act, snap["activity"])
     restored += _restore_shifts(db, act, snap["shifts"])
     restored += _restore_questions(db, act, snap["questions"])
+    restored += _restore_conflicts(db, act, snap["conflicts"])
     restored += _restore_attachments(db, act, snap["attachments"])
     db.flush()
     return restored
@@ -201,6 +205,17 @@ def _restore_activity(act: Activity, fields: dict) -> int:
             setattr(act, key, value)
             changed += 1
     return changed
+
+
+def _restore_conflicts(db: OrmSession, act: Activity, rows: list) -> int:
+    """场次还原之后再还原冲突：删过的场次已按原 id 建回来，冲突才挂得上。"""
+    db.flush()
+    want = {(a, b) for a, b in rows}
+    now_pairs = set(conflict_pairs(db, act.id))
+    if want == now_pairs:
+        return 0
+    set_conflict_pairs(db, act.id, want, None)
+    return len(want ^ now_pairs)
 
 
 def _restore_shifts(db: OrmSession, act: Activity, rows: list[dict]) -> int:

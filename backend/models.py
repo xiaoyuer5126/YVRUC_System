@@ -1117,6 +1117,35 @@ class Position(Base):
         return "；".join(parts)
 
 
+class ShiftConflict(Base):
+    """同一活动里管理者手动设的「不能同时报」的一对服务场次（岗位冲突）。
+
+    冲突落在场次上：普通岗位一岗一场，场次就是这个岗位；统一分配的一批按
+    整批算，设的也是这一批。一对只存一行，shift_a_id < shift_b_id，对称生效。
+    时段重叠的两场本来就互斥（见 enroll_logic.same_activity_clashes），不进这张表。
+    规矩与同活动的时段重叠一样：志愿者自己报名、排候补时硬拦；管理者补招、
+    录取、调岗只提示；已经两个都报上的人不受影响。
+
+    要做「N 个里最多报 M 个」时另建一张组表，这张表照旧只装两两的。
+    场次删掉时这一对跟着删（外键级联）。
+    """
+    __tablename__ = "shift_conflicts"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    activity_id: Mapped[str] = mapped_column(
+        ForeignKey("activities.id", ondelete="CASCADE"), index=True)
+    shift_a_id: Mapped[str] = mapped_column(
+        ForeignKey("shifts.id", ondelete="CASCADE"), index=True)
+    shift_b_id: Mapped[str] = mapped_column(
+        ForeignKey("shifts.id", ondelete="CASCADE"), index=True)
+    created_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+    __table_args__ = (
+        Index("ux_shift_conflict_pair", "shift_a_id", "shift_b_id", unique=True),
+    )
+
+
 class Attachment(Base):
     """用户上传的文件（学习材料、问卷附件、立项书、反馈截图等），以及学习材料的外部链接。
 

@@ -1,7 +1,7 @@
 """复制活动 / 批量复制岗位。
 
 多天活动、每年重办的固定活动，岗位表几乎一模一样，一个个重建既慢又容易漏。
-复制**只带结构**：活动信息、场次、岗位、学习材料。报名、签到、时长、留痕、
+复制**只带结构**：活动信息、场次、岗位、岗位冲突、学习材料。报名、签到、时长、留痕、
 管理者名单一概不带——那些属于上一次活动，跟着复制过来就是脏数据。
 
 学习材料只新建记录、和原岗位共用同一个物理文件（见 filestore）：文件要等
@@ -14,8 +14,10 @@ from datetime import timedelta
 from sqlalchemy.orm import Session as OrmSession
 
 from . import filestore
+from .enroll_logic import conflict_pairs, pair_key
 from .models import (Activity, ActivityManager, Attachment, FormQuestion,
-                     Position, Shift, ShiftPeriod, User, iso, parse_local_dt, uid)
+                     Position, Shift, ShiftConflict, ShiftPeriod, User, iso,
+                     parse_local_dt, uid)
 
 
 def copy_attachments(db: OrmSession, src_type: str, src_id: str,
@@ -134,12 +136,21 @@ def copy_activity(db: OrmSession, src: Activity, operator: User, *,
         return shift
 
     all_positions: dict[str, str] = {}
+    shift_map: dict[str, str] = {}
     for src_shift in sorted(src.main_shifts(), key=lambda s: s.sort):
         shift = clone(src_shift, {})
+        shift_map[src_shift.id] = shift.id
         for i, src_pos in enumerate(sorted(src_shift.positions,
                                            key=lambda p: p.sort)):
             all_positions[src_pos.id] = copy_position(
                 db, src_pos, shift, operator, sort=i).id
+    # 岗位冲突换成新场次的 id
+    for a, b in conflict_pairs(db, src.id):
+        if a in shift_map and b in shift_map:
+            na, nb = pair_key(shift_map[a], shift_map[b])
+            db.add(ShiftConflict(id=uid("sc"), activity_id=act.id,
+                                 shift_a_id=na, shift_b_id=nb,
+                                 created_by=operator.id))
     # 培训/彩排挂在整个活动上，等全部岗位复制完再建，要叫的岗位才换得成新 id
     for t in src.trainings():
         clone(t, all_positions)
