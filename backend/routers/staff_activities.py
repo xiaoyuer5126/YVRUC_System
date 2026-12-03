@@ -42,7 +42,8 @@ from ..models import (Activity, ActivityManager, ActivitySubscription,
                       Application,
                       ApprovalEvent, Attachment, AttireRecord, AttireTask,
                       AuditLog, CheckinRecord, CheckinTask, Department,
-                      Enrollment, FormQuestion, Notification, Position, Shift,
+                      Enrollment, FormQuestion, HoursSegment, Notification,
+                      Position, Shift,
                       ShiftPeriod, User, VbConfirm, iso, like_pattern, now,
                       parse_local_dt, uid)
 from ..serializers import (activity_brief, admin_status_of, answer_attachments,
@@ -1335,11 +1336,18 @@ def _resync_training(db: OrmSession, act: Activity, s: Shift) -> None:
         logic.sync_attached(db, enr, [s])
 
 
-def _prune_trainings(db: OrmSession, act: Activity, gone: set[str]) -> None:
+def _prune_trainings(db: OrmSession, act: Activity, gone: set[str],
+                     successors: list[str] | None = None) -> None:
     """岗位要删了：把它们从培训/彩排的范围里拿掉。拿掉之后范围空了的
-    （只叫这几个岗位的培训）不能悄悄变成「全体」，先拦下让人自己处理。"""
+    （只叫这几个岗位的培训）不能悄悄变成「全体」，先拦下让人自己处理。
+
+    successors：同 _prune_questions——「待分配」退场时，圈着它的培训改圈这一批
+    的真实岗位，叫的还是这一批的人。"""
     for s in act.trainings():
-        left = [i for i in s.applies_to_positions or [] if i not in gone]
+        scope = s.applies_to_positions or []
+        left = [i for i in scope if i not in gone]
+        if len(left) != len(scope):
+            left += [i for i in successors or [] if i not in left]
         if s.applies_to_positions and not left:
             raise HTTPException(
                 409, f"{s.kind_label()}「{s.name}」只叫要删的这些岗位，"
@@ -1418,18 +1426,63 @@ def _refuse_post_shift(g: Shift) -> None:
                  f"请用岗位接口 /api/staff/posts 修改或删除")
 
 
-def _ensure_single_post(g: Shift) -> None:
-    """要变成普通岗位的场次只能剩一个真实岗位。
+def _ensure_splittable(db: OrmSession, g: Shift) -> None:
+    """几个岗位的批次开放选岗要拆成各自的普通岗位，拆之前先看拆得开不拆得开。
 
-    几个岗位共用一个场次就等于共用一份时段、一份名单锁，想换人、换时段都得
-    连坐；真要分头安排就各建一个岗位，各带自己的时段。
+    按岗位开的签到码跟着岗位走；整批一张的签到码拆开后只管得到留在原场次的
+    那个岗位，别的岗位的人就签不上了，所以先请管理者删掉它。已经有人签到、
+    有时长明细的批次不拆：那些记录按场次和时段认人，拆开会对不上。
     """
-    real = g.real_positions()
-    if len(real) > 1:
-        raise HTTPException(
-            409, f"「{g.name}」下有 {len(real)} 个岗位，改成「报名即选岗位」会让它们"
-                 f"共用一份时段与名单；请按岗位分别新建（各自带时段），"
-                 f"或保持「截止后统一分配」")
+    if db.query(CheckinRecord).filter(CheckinRecord.shift_id == g.id).count() \
+            or db.query(HoursSegment).filter(HoursSegment.shift_id == g.id).count():
+        raise HTTPException(409, f"「{g.name}」已经有人签到或记了时长，"
+                                 f"不能再拆成各自的岗位开放选岗")
+    if db.query(CheckinTask).filter(CheckinTask.shift_id == g.id,
+                                    CheckinTask.position_id.is_(None)).count():
+        raise HTTPException(409, f"「{g.name}」开过整批的签到码，拆成各自的岗位后"
+                                 f"它只管得到其中一个；先在签到里删掉它再开放选岗")
+
+
+def _split_batch(db: OrmSession, act: Activity, g: Shift,
+                 rest: list[Position]) -> list[Shift]:
+    """把 rest 里的岗位各自搬进一个新的普通岗位场次（一岗一场）。
+
+    新场次的时段、计时、锁定、暂停、条件、备注都照这一批抄；岗位本身原样
+    搬过去，id 不变，所以圈岗位的培训、问卷题、岗位附件不用动。分到这个
+    岗位的报名记录和按岗位开的签到码改挂到新场次，签到码的时段换成新场次
+    里对应的那一段。
+    """
+    old_periods = g.sorted_periods()
+    made = []
+    for p in rest:
+        ng = Shift(id=uid("g"), activity_id=act.id, name=p.name, note=g.note,
+                   sort=g.sort, location=g.location, mode="pick", kind="service",
+                   hours_mode=g.hours_mode,
+                   requirement_tags=dict(g.requirement_tags or {}),
+                   enroll_paused=g.enroll_paused, lock_hours=g.lock_hours,
+                   list_locked=g.list_locked, auto_lock_spent=g.auto_lock_spent,
+                   leader_alert_sent=g.leader_alert_sent,
+                   flexible_time=g.flexible_time, digest_sent_on=g.digest_sent_on)
+        db.add(ng)
+        period_map = {}
+        for sp in old_periods:
+            nsp = ShiftPeriod(id=uid("sp"), shift_id=ng.id, start_time=sp.start_time,
+                              end_time=sp.end_time, sort=sp.sort,
+                              reminder_sent_at=sp.reminder_sent_at)
+            ng.periods.append(nsp)
+            period_map[sp.id] = nsp.id
+        db.flush()
+        p.shift = ng            # 换父场次，不是删：岗位 id 不变
+        db.flush()
+        (db.query(Enrollment).filter(Enrollment.position_id == p.id)
+         .update({"shift_id": ng.id}, synchronize_session=False))
+        for t in db.query(CheckinTask).filter(CheckinTask.position_id == p.id).all():
+            t.shift_id = ng.id
+            if t.period_id:
+                t.period_id = period_map.get(t.period_id)
+        made.append(ng)
+    db.flush()
+    return made
 
 
 @router.post("/activities/{activity_id}/shifts")
@@ -1483,8 +1536,8 @@ def create_shift(activity_id: str, body: ShiftBody, bg: BackgroundTasks,
 
 # 名额与候补不在这张表里：它们记在占位岗位上，由 _sync_placeholder 处理
 # 岗位模式不在这张表里：建好之后不从这里切。「截止后统一分配」排完班改成
-# 「报名即选岗位」走 POST /shifts/{id}/open-pick（它要求这一场只剩一个岗位、
-# 「待分配」里没人，并把场次名对齐到岗位名）
+# 「报名即选岗位」走 POST /shifts/{id}/open-pick（它要求「待分配」里没人，
+# 几个岗位时拆成各自一场，场次名对齐到岗位名）
 SHIFT_FIELDS = {"name": "名称",
                 "note": "备注",
                 "location": "地点", "hours_mode": "时长认定",
@@ -2275,12 +2328,14 @@ def _holder_occupants(db: OrmSession, holder: Position) -> str:
 @router.post("/shifts/{shift_id}/open-pick")
 def open_pick(shift_id: str, db: OrmSession = Depends(db_session),
               user: User = Depends(require_manager)):
-    """「截止后统一分配」的场次开放选岗：转成一个普通岗位，按它的名额自行报名。
+    """「截止后统一分配」的场次开放选岗：每个真实岗位转成一个普通岗位，
+    按各自的名额自行报名。
 
-    条件：这一场只有一个真实岗位，且「待分配」里一个人都不挂（正式、候补、
-    待确认、待筛选都算）。这时这一场的每个人都已经站在那个岗位上，转过去
-    他们各自占着它的名额，账一笔不乱；剩下的空位就是「名额 − 已占」，
-    新来的人自己报。几个岗位要各自招人的，按岗位分别新建（各带自己的时段）。
+    条件：建了真实岗位，且「待分配」里一个人都不挂（正式、候补、待确认、
+    待筛选都算）。这时这一场的每个人都已经站在某个岗位上，转过去他们各自
+    占着那个岗位的名额，账一笔不乱；剩下的空位就是「名额 − 已占」，新来的人
+    自己报。一岗一场：第一个岗位留在这一场，其余的各自拆成一场，时段、计时、
+    锁定照抄这一批（见 _split_batch），候补从此各排各的。
 
     和暂停报名一样不用进编辑态：它不改任何已报名的人的安排，只改新来的人
     从哪个口子进。判定和改动都在场次锁里做，锁外读到的状态只用来早拒——
@@ -2303,7 +2358,8 @@ def open_pick(shift_id: str, db: OrmSession = Depends(db_session),
         if not real:
             raise HTTPException(409, f"「{g.name}」还没建岗位：先在这一场下建好岗位，"
                                      f"再开放选岗")
-        _ensure_single_post(g)
+        if len(real) > 1:
+            _ensure_splittable(db, g)
         holder = g.placeholder()
         if holder is not None:
             busy = _holder_occupants(db, holder)
@@ -2314,7 +2370,7 @@ def open_pick(shift_id: str, db: OrmSession = Depends(db_session),
                 raise HTTPException(409, "「待分配」上开过分岗位签到码，"
                                          "先在签到里删掉它再开放选岗")
             _prune_questions(db, act.id, holder, [p.id for p in real])
-            _prune_trainings(db, act, {holder.id})
+            _prune_trainings(db, act, {holder.id}, [p.id for p in real])
             # 报过「待分配」又退掉（或落选）的历史记录还指着它，外键挡着删不掉。
             # 这些人本来就没分到岗位，岗位一栏该是空的：把 position_id 置空，
             # 记录本身（谁、何时报、何时退、怎么退）原样留着。
@@ -2331,14 +2387,20 @@ def open_pick(shift_id: str, db: OrmSession = Depends(db_session),
             g.positions.remove(holder)
             db.delete(holder)
         g.mode = "pick"
-        # 转过去就是一个普通岗位（岗位自带时段），场次名跟岗位名对齐
+        # 转过去就是普通岗位（岗位自带时段），一岗一场：第一个岗位留在这一场，
+        # 其余的各自拆成一场，时段沿用这一批。场次名跟岗位名对齐
         was = g.name
+        made = _split_batch(db, act, g, real[1:])
         g.name = real[0].name
+        posts = "、".join(f"「{p.name}」（{p.quota} 人）" for p in real)
+        summary = (f"场次「{was}」开放选岗：改为岗位{posts}自行报名"
+                   if len(real) == 1 else
+                   f"场次「{was}」开放选岗：拆成 {len(real)} 个普通岗位{posts}，"
+                   f"时段沿用这一批，已分到的人跟着各自的岗位，各自报名")
         audit_log(db, actor=user, action="update", target_type="group",
                   target_id=g.id, target_label=f"{act.title}·{g.name}",
                   activity_id=act.id,
-                  summary=f"场次「{was}」开放选岗：改为岗位「{real[0].name}」"
-                          f"（{real[0].quota} 人）自行报名",
+                  summary=summary,
                   changes=[{"field": "mode", "label": "岗位模式",
                             "old": Shift.MODE_LABELS["assign"],
                             "new": Shift.MODE_LABELS["pick"]}],
@@ -2349,8 +2411,9 @@ def open_pick(shift_id: str, db: OrmSession = Depends(db_session),
     if holder is not None:
         invalidate_gates(g.id, holder.id)
     for p in real:
-        invalidate_gates(g.id, p.id)
-    return {"ok": True, "mode": g.mode}
+        invalidate_gates(p.shift_id, p.id)
+    return {"ok": True, "mode": g.mode,
+            "shift_ids": [g.id] + [x.id for x in made]}
 
 
 @router.delete("/positions/{position_id}")

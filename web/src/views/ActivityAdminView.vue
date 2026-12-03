@@ -188,7 +188,7 @@
                           :disabled="!openPickBlock(row.g)" :content="openPickBlock(row.g)">
                 <span>
                   <el-popconfirm :width="320" :disabled="!!openPickBlock(row.g)"
-                                 :title="`「${row.g.name}」转成一条普通岗位：「待分配」删除，之后新报名的人按它的剩余名额直接报，已分好岗位的人不动。`"
+                                 :title="openPickTitle(row.g)"
                                  @confirm="openPick(row.g)">
                     <template #reference>
                       <el-button size="small" link type="warning"
@@ -298,7 +298,7 @@
                             :disabled="!openPickBlock(row.g)" :content="openPickBlock(row.g)">
                   <span>
                     <el-popconfirm :width="320" :disabled="!!openPickBlock(row.g)"
-                                   :title="`「${row.g.name}」转成一条普通岗位：「待分配」删除，之后新报名的人按它的剩余名额直接报，已分好岗位的人不动。`"
+                                   :title="openPickTitle(row.g)"
                                    @confirm="openPick(row.g)">
                       <template #reference>
                         <el-button size="small" link type="warning"
@@ -418,13 +418,14 @@
           <span>{{ rosterTitle('enrolled') }}</span>
           <span class="roster-actions">
             <!-- 一键分配、导入排班只对「统一分配」有意义（普通岗位的人报名时
-                 已各自选好岗位）：筛到某一批统一分配时才出现，作用于那一批 -->
-            <template v-if="assignShift">
+                 已各自选好岗位）：筛到某一批时作用于那一批；看全部岗位时，
+                 活动里有统一分配就出现，多批时先选是哪一批 -->
+            <template v-if="assignEntry">
               <el-button type="primary" :loading="assignPanel?.solving"
-                         :disabled="isOver" @click="assignPanel.runPreview()">
+                         :disabled="isOver" @click="startAssign('preview')">
                 <el-icon><MagicStick /></el-icon>&nbsp;一键分配岗位
               </el-button>
-              <el-button plain :disabled="isOver" @click="assignPanel.openImport()">
+              <el-button plain :disabled="isOver" @click="startAssign('import')">
                 导入排班
               </el-button>
             </template>
@@ -556,7 +557,8 @@
             <!-- 分配方案：只有筛到「统一分配」时才谈得上排班 -->
             <template v-if="assignShift">
               <div class="section-title" style="margin-top:0">分配方案 · {{ assignShift.name }}</div>
-              <AssignPanel ref="assignPanel" :shift="assignShift" @reload="loadAll" />
+              <AssignPanel ref="assignPanel" :key="assignShift.id" :shift="assignShift"
+                           @reload="loadAll" />
             </template>
             <!-- 人员变动流水。没有分配方案时它顶到最上面；没有流水也留标题和空状态，
                  不让左栏空着、右栏两张卡孤零零挂在右边 -->
@@ -1076,6 +1078,23 @@
     </el-tabs>
 
     <!-- 培训 / 彩排：挂在整个活动上 -->
+    <!-- 看全部岗位时点一键分配 / 导入排班，活动里不止一批统一分配：先选批次。
+         选项直接是按钮，导入时点它就打开选文件框 -->
+    <el-dialog v-model="assignPickDlg.visible" width="480"
+               :title="assignPickDlg.mode === 'import' ? '导入哪一批的排班' : '为哪一批分配岗位'">
+      <div class="assign-pick">
+        <el-button v-for="g in assignShifts" :key="g.id" class="assign-pick-item"
+                   @click="pickAssign(g, assignPickDlg.mode)">
+          <span class="assign-pick-name">{{ g.name }}</span>
+          <span class="dim">{{ g.time_text }}</span>
+          <el-tag size="small" effect="plain" style="margin-left:auto"
+                  :type="g.unassigned_count ? 'warning' : 'info'">
+            {{ g.unassigned_count ? `${g.unassigned_count} 人待分配` : '无人待分配' }}
+          </el-tag>
+        </el-button>
+      </div>
+    </el-dialog>
+
     <el-dialog v-model="attDlg.visible"
                :title="(attDlg.editing ? '编辑' : '添加') + '培训 / 彩排'" width="620"
                :before-close="guardAttached" @opened="guardAttached.snap">
@@ -1806,7 +1825,7 @@
 </template>
 
 <script setup>
-import { computed, h, onMounted, ref, watch } from 'vue'
+import { computed, h, nextTick, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox, ElTag } from 'element-plus'
 import { api, download as dl, downloadExport, fmtDT, pageUrl, qrBase,
@@ -2120,7 +2139,7 @@ const isOver = computed(
   () => ['finished', 'vb_pending', 'completed'].includes(act.value?.status))
 
 const unassignedHint = computed(() => (regClosed.value  // vuecheck: script-only
-  ? '报名已截止，这些人还在待分配；到「志愿者管理」筛到这一批，再一键分配或导入排班'
+  ? '报名已截止，这些人还在待分配；到「志愿者管理」一键分配或导入排班'
   : '报名时只锁时段，截止后再分配岗位'))
 
 // 统一分配里的「待分配」不是岗位，是装还没安排的人的地方
@@ -2144,14 +2163,14 @@ const treeAlerts = computed(() => {
     if (!regClosed.value) return []
     if (!real.length) {
       return alert('报名已截止，尚未创建岗位。请在该批次下创建岗位，再到「志愿者管理」'
-                   + '筛到这一批，一键分配或导入排班。')
+                   + '一键分配或导入排班。')
     }
     if (!g.unassigned_count) return []
     const room = real.reduce((n, p) => n + Math.max(0, p.quota - p.enrolled), 0)
     return alert(`还有 ${g.unassigned_count} 人在待分配`
       + (room < g.unassigned_count
          ? `，而各岗位空位合计只有 ${room} 个——先加岗位或名额再分配。`
-         : '，到「志愿者管理」筛到这一批，一键分配或导入排班。'))
+         : '，到「志愿者管理」一键分配或导入排班。'))
   })
 })
 
@@ -2692,20 +2711,29 @@ function openPickBlock(g) {
   if (isOver.value) return '活动已结束'
   const real = realPositions(g)
   if (!real.length) return '尚未创建岗位：请先在该批次下创建岗位'
-  if (real.length > 1) {
-    return `这里有 ${real.length} 个岗位，转成普通岗位会让它们共用一份时段与名单；`
-      + '要各自招人请按岗位分别新建（各带自己的时段）'
-  }
   if (g.unassigned_count) {
     return `待分配里还有 ${g.unassigned_count} 人，先一键分配或手动调岗`
   }
   return ''
 }
 
-/** 统一分配排完班，转成那一条普通岗位，剩余名额让新来的人直接报 */
+/** 开放选岗确认框里的话：一个岗位直接转；几个岗位拆成各自的普通岗位 */
+function openPickTitle(g) {
+  const real = realPositions(g)
+  if (real.length > 1) {
+    return `「${g.name}」拆成 ${real.length} 个普通岗位（${real.map(p => p.name).join('、')}），`
+      + '时段沿用这一批：「待分配」删除，已分好的人跟着各自的岗位，之后新报名的人按各岗位剩余名额自选，候补各排各的。'
+  }
+  return `「${g.name}」转成一条普通岗位：「待分配」删除，之后新报名的人按它的剩余名额直接报，已分好岗位的人不动。`
+}
+
+/** 统一分配排完班，转成普通岗位（几个岗位各成一条），剩余名额让新来的人直接报 */
 async function openPick(g) {
+  const n = realPositions(g).length
   await api.post(`/api/staff/shifts/${g.id}/open-pick`)
-  ElMessage.success(`「${g.name}」已开放选岗，新报名的人按岗位名额自选`)
+  ElMessage.success(n > 1
+    ? `「${g.name}」已拆成 ${n} 个普通岗位，新报名的人按各岗位名额自选`
+    : `「${g.name}」已开放选岗，新报名的人按岗位名额自选`)
   loadAll()
 }
 
@@ -3360,17 +3388,42 @@ const rosterTitle = st => `${rosterGroupName[st]}（${rosterRows(st).length} 人
 const rosterEmpty = st => (rosterPositions.value.length || rosterDay.value
   ? '该筛选条件下暂无人员' : { enrolled: '暂无志愿者报名', waitlist: '暂无候补',
                               cancelled: '暂无退选' }[st])
-/** 筛到的那一批统一分配：一键分配、导入排班、分配方案只对它有意义。
- *
- * 要求选中的岗位全都属于同一批统一分配——混着普通岗位时「排哪一场」没有答案。
- */
-const assignShift = computed(() => {
+/** 筛到的那一批统一分配：要求选中的岗位全都属于同一批统一分配——
+ *  混着普通岗位时「排哪一场」没有答案。 */
+const filterShift = computed(() => {  // vuecheck: script-only
   const picked = (roster.value.positions || []).filter(
     p => rosterPositions.value.includes(p.id))
   const ids = new Set(picked.map(p => p.shift_id))
   if (ids.size !== 1 || picked.some(p => !p.needs_assign)) return null
   return shifts.value.find(g => g.id === picked[0].shift_id) || null
 })
+// 看全部岗位（没按岗位筛）时，在选批弹窗里挑中的那一批；只有一批时就是它
+const assignPickId = ref('')  // vuecheck: script-only
+const pickedShift = computed(() => (  // vuecheck: script-only
+  rosterPositions.value.length ? null
+  : assignShifts.value.find(g => g.id === assignPickId.value) || null))
+/** 一键分配、导入排班、分配方案作用于哪一批统一分配。 */
+const assignShift = computed(() => filterShift.value || pickedShift.value)
+/** 名单标题行要不要放一键分配、导入排班：筛到了一批，或看全部岗位且活动有统一分配。 */
+const assignEntry = computed(() => !!filterShift.value
+  || (!rosterPositions.value.length && assignShifts.value.length > 0))
+const assignPickDlg = ref({ visible: false, mode: 'preview' })
+/** 点一键分配 / 导入排班：批次已定就直接做；看全部岗位且不止一批时先问是哪一批。 */
+function startAssign(mode) {
+  if (filterShift.value) return runAssign(mode)
+  if (assignShifts.value.length === 1) return pickAssign(assignShifts.value[0], mode)
+  assignPickDlg.value = { visible: true, mode }
+}
+async function pickAssign(g, mode) {
+  assignPickDlg.value.visible = false
+  assignPickId.value = g.id
+  await nextTick()   // 等分配方案按这一批挂上
+  runAssign(mode)
+}
+function runAssign(mode) {
+  if (mode === 'import') assignPanel.value.openImport()
+  else assignPanel.value.runPreview()
+}
 /** 候补此刻为什么不自动顶上：只说筛选到的那几个岗位。 */
 const promoteStops = computed(() => {
   const shown = new Set(rosterRows('waitlist').map(r => r.shift_id))
@@ -3571,6 +3624,12 @@ function toISO(v) {
 /* 名单标题行：左边标题，右边一排动作；窄屏各占一行 */
 .roster-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .roster-actions { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+/* 选批弹窗：一批一行，名称、时段、待分配人数 */
+.assign-pick { display: flex; flex-direction: column; gap: 8px; }
+.assign-pick-item { width: 100%; height: auto; padding: 10px 12px; margin-left: 0 !important; }
+.assign-pick-item :deep(> span) { width: 100%; display: flex; align-items: center; gap: 8px;
+                                  flex-wrap: wrap; }
+.assign-pick-name { font-weight: 600; }
 /* 两个条件选择框并排占满一行；窄屏自动叠成两行 */
 .two-col { display: flex; gap: 8px; width: 100%; flex-wrap: wrap; }
 .two-col > * { flex: 1 1 180px; min-width: 0; }
