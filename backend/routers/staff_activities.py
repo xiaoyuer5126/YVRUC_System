@@ -43,7 +43,7 @@ from ..models import (Activity, ActivityManager, ActivitySubscription,
                       ApprovalEvent, Attachment, AttireRecord, AttireTask,
                       AuditLog, CheckinRecord, CheckinTask, Department,
                       Enrollment, FormQuestion, HoursSegment, Notification,
-                      Position, Shift,
+                      Position, Shift, ShiftConflict,
                       ShiftPeriod, User, VbConfirm, iso, like_pattern, now,
                       parse_local_dt, uid)
 from ..serializers import (activity_brief, admin_status_of, answer_attachments,
@@ -1169,7 +1169,7 @@ def delete_activity(activity_id: str, db: OrmSession = Depends(db_session),
     label = act.title
     for model in (ActivityManager, ActivitySubscription, ApprovalEvent,
                   AttireRecord, AttireTask, CheckinTask, Enrollment,
-                  FormQuestion, VbConfirm):
+                  FormQuestion, ShiftConflict, VbConfirm):
         (db.query(model).filter(model.activity_id == activity_id)
          .delete(synchronize_session=False))
     # 挂在活动上的文件记录（学习材料、立项书、通知附件）没有外键拦着，不清就
@@ -1482,6 +1482,9 @@ def _split_batch(db: OrmSession, act: Activity, g: Shift,
                 t.period_id = period_map.get(t.period_id)
         made.append(ng)
     db.flush()
+    # 对这一批设的岗位冲突落到拆出来的每个岗位上：原来报这一批就不能报 X，
+    # 拆开以后报其中哪一个都不能报 X
+    logic.inherit_conflicts(db, g.id, [x.id for x in made], None)
     return made
 
 
@@ -2416,6 +2419,83 @@ def open_pick(shift_id: str, db: OrmSession = Depends(db_session),
             "shift_ids": [g.id] + [x.id for x in made]}
 
 
+# ======================= 岗位冲突 =======================
+#
+# 同一活动里手动设「不能同时报」的一对岗位（见 models.ShiftConflict）。一个
+# 弹窗设整个活动的，所以一次读、一次整份保存。冲突落在场次上：普通岗位一岗
+# 一场，统一分配的一批按整批算。
+
+
+def _conflict_view(db: OrmSession, act: Activity) -> dict:
+    shifts = sorted(act.main_shifts(),
+                    key=lambda g: (g.start_time or datetime.max, g.sort))
+    labels = logic.shift_labels(shifts)
+    pairs = [p for p in logic.conflict_pairs(db, act.id)
+             if p[0] in labels and p[1] in labels]
+    both = logic.both_enrolled_counts(db, act.id, pairs)
+    manual = set(pairs)
+    return {
+        "options": [{"shift_id": g.id, "label": labels[g.id],
+                     "time_text": g.span_text(),
+                     "needs_assign": g.needs_assign()} for g in shifts],
+        "pairs": [{"a": a, "b": b, "both_count": both.get((a, b), 0)}
+                  for a, b in pairs],
+        # 时段重叠的那几对本来就不能同时报：弹窗里灰着列出来，不能删
+        "auto": [{"a": a, "b": b}
+                 for a, b in sorted(logic.overlap_pairs(shifts) - manual,
+                                    key=lambda k: (labels[k[0]], labels[k[1]]))],
+    }
+
+
+@router.get("/activities/{activity_id}/shift-conflicts")
+def get_shift_conflicts(activity_id: str, db: OrmSession = Depends(db_session),
+                        user: User = Depends(require_manager)):
+    ensure_activity_manager(db, user, activity_id)
+    return _conflict_view(db, _act(db, activity_id))
+
+
+class ConflictPairsBody(BaseModel):
+    # 整个活动的冲突对，每项两个场次 id；前后顺序不论
+    pairs: list[list[str]] = Field(default_factory=list, max_length=500)
+
+
+@router.put("/activities/{activity_id}/shift-conflicts")
+def save_shift_conflicts(activity_id: str, body: ConflictPairsBody,
+                         db: OrmSession = Depends(db_session),
+                         user: User = Depends(require_manager)):
+    """整份保存本活动的岗位冲突。和改岗位一样要先进编辑态。
+
+    只管以后的报名：已经同时报了两个的人不动，弹窗里提示人数，由管理者
+    自己决定怎么处理。
+    """
+    ensure_activity_manager(db, user, activity_id)
+    act = _ensure_editing(db, activity_id)
+    shifts = {g.id: g for g in act.main_shifts()}
+    wanted: set[tuple[str, str]] = set()
+    for row in body.pairs:
+        if len(row) != 2 or row[0] not in shifts or row[1] not in shifts:
+            raise HTTPException(400, "冲突里有不属于本活动的岗位，请刷新后重试")
+        if row[0] == row[1]:
+            raise HTTPException(400, "同一个岗位不能和自己冲突")
+        wanted.add(logic.pair_key(row[0], row[1]))
+    labels = logic.shift_labels(list(shifts.values()))
+    before = set(logic.conflict_pairs(db, act.id))
+    added, removed = wanted - before, before - wanted
+    if added or removed:
+        logic.set_conflict_pairs(db, act.id, wanted, user.id)
+
+        def names(keys):
+            return "、".join(f"「{labels.get(a, a)}」⇄「{labels.get(b, b)}」"
+                            for a, b in sorted(keys))
+        parts = ([f"新增 {names(added)}"] if added else []) + \
+                ([f"取消 {names(removed)}"] if removed else [])
+        audit_log(db, actor=user, action="update", target_type="activity",
+                  target_id=act.id, target_label=act.title, activity_id=act.id,
+                  summary=f"修改岗位冲突：{'；'.join(parts)}")
+    db.commit()
+    return _conflict_view(db, act)
+
+
 @router.delete("/positions/{position_id}")
 def delete_position(position_id: str,
                    db: OrmSession = Depends(db_session),
@@ -2652,6 +2732,8 @@ def copy_post(position_id: str, body: CopyPostBody,
     new_s.name = name
     _inherit_trainings(act, s, new_s)
     db.flush()
+    # 原岗位跟谁设了冲突，复制出来的也跟谁冲突
+    logic.inherit_conflicts(db, g.id, [new_g.id], user.id)
     audit_log(db, actor=user, action="copy", target_type="position",
               target_id=new_s.id, target_label=f"{act.title}·{name}",
               activity_id=act.id,
@@ -3532,14 +3614,15 @@ def move_enrollment(enrollment_id: str, body: MoveBody, bg: BackgroundTasks,
         # 时段冲突：要挪走的这条自己不算——甲、乙两个岗位时段压在一起时，
         # 他正是因为要离开甲才调过去的
         rows = [r for r in logic.active_rows(db, u) if r[0].id != enr.id]
-        clashes = logic.dedupe_conflicts(logic.conflicts_among(rows, dst))
+        clashes = logic.dedupe_conflicts(logic.conflicts_among(
+            rows, dst, logic.manual_partners(db, dst.id)))
         if clashes and not body.confirm_conflict:
             raise logic.conflict_error(
-                f"{u.name} 调到「{_move_where(dst, position)}」后，时段与"
-                f"{logic.conflict_message(clashes, act.id)}冲突",
+                f"{u.name} 调到「{_move_where(dst, position)}」后，"
+                f"{logic.clash_phrase(clashes, act.id)}",
                 clashes)
         if clashes:
-            reasons.append(f"时段与{logic.conflict_message(clashes, act.id)}冲突")
+            reasons.append(logic.clash_phrase(clashes, act.id))
 
         old = db.get(Position, enr.position_id) if enr.position_id else None
         from_label = _move_where(src, old) if old else src.name
@@ -3659,10 +3742,10 @@ def add_walkin(shift_id: str, body: dict,
 
         # 本人全部有效报名查一次，这一场和勾上的培训/彩排都拿它比
         rows = logic.active_rows(db, u)
-        hit = logic.conflicts_among(rows, g)
+        hit = logic.conflicts_among(rows, g, logic.manual_partners(db, g.id))
         if hit:
             clashes += hit
-            clash_notes.append(f"时段与{logic.conflict_message(hit, g.activity_id)}冲突")
+            clash_notes.append(logic.clash_phrase(hit, g.activity_id))
 
         wanted = list(dict.fromkeys(body.get("attached_ids") or []))
         allowed = {s.id: s for s in logic.attached_shifts(
