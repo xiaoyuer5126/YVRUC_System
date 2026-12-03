@@ -1,4 +1,4 @@
-// 管理者：建活动 → 提审 → 审批（同一个新建的活动顺着走），锁定名单、调岗、生成签到码
+// 管理者：建活动 → 提审 → 审批（同一个新建的活动顺着走），锁定名单、调岗、批量补招、生成签到码
 // （各用一个演示活动）。都用管理员 2025001。
 import { test, expect, login, api, ADMIN_ID, activityId, roster, toast, confirmBox,
          field, pickTime, choose, localTime, PNG } from '../lib.js'
@@ -95,6 +95,36 @@ test('调岗：把检录服务的一位志愿者调到医疗辅助', async ({ as
   await toast(page, '调到「医疗辅助」')
   const after = (await roster(admin, id)).enrolled.find(r => r.enrollment_id === who.enrollment_id)
   expect(after.position_name).toBe('医疗辅助')
+})
+
+test('批量补招：粘贴一列学号，预览后加入能加的人', async ({ asUser }) => {
+  const id = await activityId(admin, '校运动会开幕式志愿服务')
+  const list = await roster(admin, id)
+  const taken = new Set([...list.enrolled, ...list.waitlist, ...list.cancelled]
+    .map(r => r.user.student_id))
+  const users = (await api(admin, 'GET', '/api/staff/users?size=100', undefined, 'admin')).items
+  const free = users.filter(u => /^20\d{7}$/.test(u.student_id) && !taken.has(u.student_id)
+    && (u.roles || ['student']).includes('student')).map(u => u.student_id).slice(0, 2)
+  expect(free.length, '演示数据里没报运动会的学生不够两个').toBe(2)
+  const page = await asUser(ADMIN_ID, 'admin')
+  await page.goto(`/manage/${id}?tab=roster`)
+  await page.getByRole('button', { name: '补招志愿者' }).first().click()
+  const dlg = page.locator('.el-dialog:visible').filter({ hasText: '补招志愿者' })
+  await expect(dlg).toBeVisible()
+  await dlg.locator('textarea').first().fill(`${free[0]}\n${free[1]}，0000000`)
+  await choose(page, dlg.locator('.el-select').first(), '医疗辅助')
+  await dlg.getByText('名额已满时强制加入').click()
+  await dlg.getByRole('button', { name: '下一步' }).click()
+  // 预览：找不到的学号单列出来，其余的能加
+  await expect(dlg.locator('.el-table__body tr').filter({ hasText: '0000000' }))
+    .toContainText('不存在')
+  const clash = dlg.getByText('时段冲突的也加入')
+  if (await clash.isVisible()) await clash.click()
+  await dlg.getByRole('button', { name: '确认加入 2 人' }).click()
+  await expect(dlg.getByText('已加入 2 人')).toBeVisible()
+  await dlg.getByRole('button', { name: '完成' }).click()
+  const after = new Set((await roster(admin, id)).enrolled.map(r => r.user.student_id))
+  expect(after.has(free[0]) && after.has(free[1])).toBe(true)
 })
 
 test('生成签到码：签到管理里给统一分配的那一批生成', async ({ asUser }) => {
