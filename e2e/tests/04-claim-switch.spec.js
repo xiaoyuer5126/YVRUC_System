@@ -48,11 +48,18 @@ test('关闭受理后学生看不到登记按钮，再打开按钮回来', async
   const adminPage = await asUser(ADMIN_ID, 'admin')
   const me = await asUser(student.user.student_id)
 
+  const button = me.getByRole('button', { name: '登记校外活动' })
+  // 后端 4 个进程各自缓存设置、至多 1 秒才换成新值：flip 里等到的那个进程换了，
+  // 学生页的请求可能落到还没换的另一个进程上。所以打不开预期的样子就重开一次页面
   await flip(adminPage, false)
-  await openHours(me)
-  await expect(me.getByRole('button', { name: '登记校外活动' })).toHaveCount(0)
+  await expect(async () => {
+    await openHours(me)
+    await expect(button).toHaveCount(0, { timeout: 1000 })
+  }).toPass({ timeout: 10_000 })
 
   await flip(adminPage, true)
-  await openHours(me)
-  await expect(me.getByRole('button', { name: '登记校外活动' })).toBeVisible()
+  await expect(async () => {
+    await openHours(me)
+    await expect(button).toBeVisible({ timeout: 1000 })
+  }).toPass({ timeout: 10_000 })
 })
