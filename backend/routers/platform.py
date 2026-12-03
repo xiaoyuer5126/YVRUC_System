@@ -350,7 +350,7 @@ def _admin_out(db: OrmSession, row: Announcement | None) -> dict:
 @router.get("/api/announcement")
 def current_announcement(db: OrmSession = Depends(db_session),
                          user: User = Depends(current_user)):
-    """当前生效的公告；没开就回 null。前端只在登录后第一次进平台时来取。"""
+    """当前生效的公告；没开就回 null。前端在登录后第一次进平台、点试运行水印时来取。"""
     row = _announcement(db)
     if row is None or not row.enabled:
         return {"announcement": None}

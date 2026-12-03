@@ -989,4 +989,5 @@ export default {
   '请填写旧学号和微信号': 'Please enter the old student ID and WeChat ID',
   '请输入验证码': 'Please enter the code',
   '转接完成，旧账号的记录已转入当前账号': 'Done. Records from the old student ID are now on this account',
+  '暂无平台公告': 'No platform announcement',
 }
