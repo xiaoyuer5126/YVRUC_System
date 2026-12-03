@@ -42,6 +42,7 @@ services:
       # 学校网关转发过来时的源地址网段：只信这里来的 X-Forwarded-For，用它还原
       # 用户真实 IP（见 web/nginx-https.conf.template 开头）。默认值是负责人
       # 2026-11-26 按访问日志定的，学校信息技术中心给了准确范围就在 .env 里改。
+      # 可填多个（逗号或空格分隔），由 web/gateway-cidr.sh 在容器启动时展开、校验。
       YVRUC_GATEWAY_CIDR: ${YVRUC_GATEWAY_CIDR:-10.21.35.0/24}
     volumes:
       # 镜像默认是内测用的 http 80 那份；生产换成听 443（另听 80 只做跳转）、读证书的这份

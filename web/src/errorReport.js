@@ -58,6 +58,16 @@ function opaqueScriptError(e) {
   return /^script error\.?$/i.test(String(e.message || '').trim()) && !e.filename
 }
 
+// 微信内置浏览器往页面里注入的通信脚本自己出的错，比如页面切到后台时
+// 「window.weixinPostMessageHandlers.weixinDispatchMessage.postMessage」是 undefined。
+// 堆栈里的文件名会记成页面地址，看着像我们的错，其实修不了。平台代码里不用这两个
+// 名字，按名字挡不会误伤。后端也会挡一次（backend/client_errors.py）。
+const WECHAT_INJECTED = /weixinPostMessageHandlers|WeixinJSBridge/
+
+function wechatInjected(message, stack) {
+  return WECHAT_INJECTED.test(String(message ?? '')) || WECHAT_INJECTED.test(String(stack ?? ''))
+}
+
 function report(kind, err, extra = {}) {
   if (disabled || sent >= MAX_PER_PAGE || ignorable(err)) return
   const isErr = err instanceof Error
@@ -65,6 +75,7 @@ function report(kind, err, extra = {}) {
     try { return typeof err === 'string' ? err : JSON.stringify(err) } catch { return String(err) }
   })()
   const stack = isErr && typeof err.stack === 'string' ? err.stack : ''
+  if (wechatInjected(message, stack)) return
   const key = `${kind}|${message}|${stack.split('\n')[1] || ''}`
   if (seen.has(key)) return
   seen.add(key)

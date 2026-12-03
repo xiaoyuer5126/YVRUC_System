@@ -19,16 +19,24 @@
 # 不还原的话，统一身份认证登录入口按 IP 的限流会把所有人算成一个人，操作日志
 # 和访问日志里的 IP 全是网关的。
 #
-# 只信网关网段（YVRUC_GATEWAY_CIDR，默认 10.21.35.0/24，由 docker-compose.prod.yml
-# 传进来）：从这个网段来的请求，从 X-Forwarded-For 右边往左跳过所有网关地址，取
-# 第一个不是网关的；别处来的请求带了这个头也不认，$remote_addr 保持原样。
+# 只信网关（YVRUC_GATEWAY_CIDR，默认 10.21.35.0/24，由 docker-compose.prod.yml
+# 传进来；可填多个，逗号或空格分隔，如 10.21.35.0/24,10.172.0.141）：从这些地址
+# 来的请求，从 X-Forwarded-For 右边往左跳过所有网关地址，取第一个不是网关的；
+# 别处来的请求带了这个头也不认，$remote_addr 保持原样。
 # 这个头谁都能自己加，所以信任范围不能放宽到网关以外，填 0.0.0.0/0 等于谁都能
-# 伪造 IP、绕过登录限流。网段是负责人观察日志定的，学校信息技术中心还没给准确
-# 范围；给了之后改 .env 里这一项，不用改这里。
+# 伪造 IP、绕过登录限流（启动时直接拒绝）。只是一群人共用的出口地址（NAT）、
+# 转发时不带这个头的，不要填进来：还原不出真实 IP，反而让它后面的人能伪造。
+# 网段是负责人观察日志定的，学校信息技术中心还没给准确范围；给了之后改 .env
+# 里这一项，不用改这里。
+#
+# set_real_ip_from 一行只认一个地址，所以不在这里直接写变量：web 容器启动时由
+# /docker-entrypoint.d/05-yvruc-gateway.sh（仓库里是 web/gateway-cidr.sh）把它
+# 展开成每项一行、逐项校验，写进下面 include 的文件；有一项不合法容器就起不来，
+# 日志里写明是哪一项。
 #
 # 后端不用跟着改：/api 反代用 $remote_addr 覆盖 X-Real-IP 和 X-Forwarded-For
 # （nginx-shared.conf 的 /api 段、下面的 /monitor 段），还原后传下去的就是真实地址。
-set_real_ip_from ${YVRUC_GATEWAY_CIDR};
+include /etc/nginx/snippets/yvruc-gateway.conf;
 real_ip_header X-Forwarded-For;
 real_ip_recursive on;
 
