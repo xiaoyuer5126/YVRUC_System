@@ -192,6 +192,7 @@ nginx 看到的是网关地址。nginx 只信 `.env` 里 `YVRUC_GATEWAY_CIDR`（
 | `YVRUC_SSO_AUTHORIZE_URL` / `_TOKEN_URL` / `_USER_INFO_URL` | 单独指定 OAuth 端点，留空按 `YVRUC_CAS_BASE_URL` 拼 |
 | `YVRUC_SSO_CLIENT_ID` / `_CLIENT_SECRET` | OAuth 的 client_id / secret，留空用开放平台的 appid / secret |
 | `YVRUC_SSO_REDIRECT_URI` | OAuth 回调地址，必须与应用中心登记的一字不差 |
+| `YVRUC_SSO_LOGIN_URL_PER_MINUTE` | 每个 IP 每分钟最多取几次统一身份认证登录地址，超了 429。留空按 `30`；大量用户共用出口 IP 时调大 |
 | `YVRUC_MSGCENTER_CHANNELS` | 推送通道，`2` 邮件、`4` 企业微信，逗号分隔，默认 `4`。填 `1`（短信）后端拒绝启动 |
 | `YVRUC_PUBLIC_BASE_URL` | 平台对外网址（多个用逗号分隔）。二维码里写的就是它，只有列在这里的域名才允许出现在码里 |
 | `YVRUC_EXPOSE_DOCS` | 设为 `1` 才暴露 `/docs` 与 `/openapi.json`，默认关闭 |
