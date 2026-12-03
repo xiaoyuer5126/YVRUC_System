@@ -1657,8 +1657,7 @@
     <el-dialog v-model="conflictDlg.visible" title="岗位冲突" width="560">
       <div v-loading="conflictDlg.loading">
         <p class="dim conflict-note">
-          设为冲突的两个岗位，志愿者只能报其中一个；管理者补招、录取、调岗时只提示。
-          已经同时报了两个的人不受影响。报名后统一分配按整批设。
+          设为冲突的两个岗位，志愿者只能报其中一个；管理者补招、录取、调岗时只提示。已经同时报了两个的人不受影响。
         </p>
         <el-alert v-if="structureLocked" type="info" :closable="false" show-icon
                   title="当前只读：改岗位冲突要先进入调整状态" />
@@ -1744,7 +1743,7 @@
         <el-form-item label="学号" required>
           <el-input v-model="walkinForm.sid" type="textarea" :rows="4"
                     placeholder="一行一个学号，也可用逗号、空格、顿号隔开；可从表格里复制一列粘贴" />
-          <div class="dim">以下设置对这一批人统一生效；是否党校同学不同的，请分两次添加</div>
+          <div class="dim">以下设置对这批人统一生效，党校与非党校同学，可分两次添加</div>
         </el-form-item>
         <el-form-item label="岗位" required>
           <el-select v-model="walkinForm.position" style="width:100%" placeholder="选择岗位">
