@@ -17,7 +17,8 @@
     </div>
 
     <div class="dim" style="margin-bottom:12px">
-      只排未分配岗位的志愿者，按报名先后匹配满足条件的岗位，不满足条件的不排入。
+      只排未分配岗位的志愿者，按报名先后匹配满足条件的岗位，不满足条件的不排入；
+      人不够时按各岗位的缺口比例均摊。需要组长、还没有组长的岗位，从愿任组长的人里按报名先后建议一位。
       导入排班用「导出排班表」的文件，改好「岗位」「组长」两列再传回来。
     </div>
 
@@ -26,8 +27,10 @@
                 :title="`排班表里有 ${preview.errors.length} 行没有导入`">
         <div v-for="e in preview.errors" :key="e.row">第 {{ e.row }} 行：{{ e.message }}</div>
       </el-alert>
-      <el-alert v-if="importLeaders.length" type="info" :closable="false"
-                :title="`确认发布后，把 ${importLeaders.length} 人设为组长（排班表「组长」列）`" />
+      <el-alert v-if="leaderNames.length" type="info" :closable="false"
+                :title="`确认发布后设为组长：${leaderNames.join('、')}`">
+        可在分配明细的「组长」列改选或取消；已在岗位上的人要换组长，请发布后在名单里设。
+      </el-alert>
       <!-- 岗位统计 -->
       <div class="section-title">各岗位建议人数</div>
       <el-table :data="preview.position_stats" size="small" border style="margin-bottom:12px">
@@ -94,6 +97,12 @@
               <el-option v-for="s in targetOpts" :key="s.value" :value="s.value"
                          :label="`${s.label}（余${s.left}）`" />
             </el-select>
+          </template>
+        </el-table-column>
+        <el-table-column label="组长" width="60" align="center">
+          <template #default="{row}">
+            <el-checkbox v-model="row.leader" :disabled="!canLead(row)"
+                         @change="v => v && onlyLeader(row)" />
           </template>
         </el-table-column>
         <el-table-column label="变化" width="90">
@@ -186,10 +195,31 @@ const unwillingMoved = computed(() => rows.value.filter(
 // 编辑态行
 function buildRows() {
   rows.value = preview.value.plan.map(r => ({
-    ...r, target: r.position_id || '', force: false, over: false,
+    ...r, target: r.position_id || '', force: false, over: false, leader: !!r.leader,
   }))
 }
-function resetEdit() { buildRows() }
+
+// —— 组长：一个组只设一位。同组岗位要组长时，这个岗位上的人才能勾 ——
+const statOf = pid => preview.value?.position_stats.find(s => s.position_id === pid)
+const canLead = row => !!(row.target && statOf(row.target)?.group_needs_leader)
+function onlyLeader(row) {
+  const key = statOf(row.target)?.group_key
+  for (const r of rows.value) {
+    if (r !== row && r.leader && statOf(r.target)?.group_key === key) r.leader = false
+  }
+  // 不在明细里的人（已在岗位上）被建议为同组组长的，也让位
+  extraLeaders.value = extraLeaders.value.filter(
+    x => statOf(x.position_id)?.group_key !== key)
+}
+// 建议或导入的组长里不在明细中的人：岗位不变，只设组长
+const extraLeaders = ref([])   // vuecheck: script-only，模板经 leaderNames 读它
+const leaderRows = computed(  // vuecheck: script-only，模板经 leaderNames 读它
+  () => rows.value.filter(r => r.leader && canLead(r)))
+const leaderNames = computed(() => [
+  ...leaderRows.value.map(r => `${r.user.name}（${statOf(r.target)?.name}）`),
+  ...extraLeaders.value.map(x => `${x.name}（${statOf(x.position_id)?.name || x.scope}）`),
+])
+function resetEdit() { buildRows(); setExtraLeaders() }
 function overQuota(row) {
   const s = props.shift.positions.find(x => x.id === row.target)
   return s ? s.remaining <= 0 : false
@@ -223,14 +253,18 @@ async function runPreview() {
     preview.value = await api.post(
       `/api/staff/shifts/${props.shift.id}/assign/preview`,
       { continuity: continuity.value })
-    importLeaders.value = []
     buildRows()
+    setExtraLeaders()
   } finally { solving.value = false }
 }
 
 // —— 导入排班 ——
 const fileInput = ref(null)
-const importLeaders = ref([])      // 排班表「组长」列标了的人，发布后设为组长
+function setExtraLeaders() {
+  const inRows = new Set(rows.value.map(r => r.enrollment_id))
+  extraLeaders.value = (preview.value.leader_picks || [])
+    .filter(x => !inRows.has(x.enrollment_id))
+}
 function openImport() {
   if (notNeeded(true)) return
   fileInput.value.value = ''
@@ -247,8 +281,8 @@ async function onImportFile(e) {
       return
     }
     preview.value = d
-    importLeaders.value = d.leaders
     buildRows()
+    setExtraLeaders()
   } finally { solving.value = false }
 }
 
@@ -260,13 +294,15 @@ async function apply() {
     const d = await api.post(`/api/staff/shifts/${props.shift.id}/assign/apply`,
       { plan: fullPlan, source: 'assign' })
     // 组长要等人落到岗位上才能设，所以放在发布之后逐个设
-    for (const id of importLeaders.value) {
+    const leaderIds = [...leaderRows.value.map(r => r.enrollment_id),
+                       ...extraLeaders.value.map(x => x.enrollment_id)]
+    for (const id of leaderIds) {
       await api.post(`/api/staff/enrollments/${id}/leader`, { is_leader: true })
     }
     ElMessage.success(d.summary + (d.applied ? '，通知已发送' : '')
-                      + (importLeaders.value.length ? `；已设 ${importLeaders.value.length} 位组长` : ''))
+                      + (leaderIds.length ? `；已设 ${leaderIds.length} 位组长` : ''))
     preview.value = null
-    importLeaders.value = []
+    extraLeaders.value = []
     emit('reload')
   } catch (e) {
     ElMessage.error(e.message + '，可勾选「强制」后重试')
