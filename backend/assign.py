@@ -10,13 +10,18 @@
 增广路能自动把女A让出来。
 
 先到先得体现在两处：候选人按报名时间排序依次匹配；抢不到时也按这个顺序让位。
+
+人不够时还要均摊（见 balance）：匹配只保证排上的人最多，排出来的是
+「前面的岗位先满」——三个岗位各 10 人来 15 人，会是 10、5、0。排完再按各岗位
+的缺口率挪人，挪成 5、5、5；挪的只是已经排上的人，谁排得上不变。
 """
 from __future__ import annotations
 
 from sqlalchemy.orm import Session as OrmSession
 
-from .enroll_logic import (group_needs_leader, group_positions,
-                           position_occupied_count, unmet_requirements)
+from .enroll_logic import (group_leader, group_needs_leader, group_positions,
+                           leader_scope_label, position_occupied_count,
+                           unmet_requirements)
 from .models import Enrollment, Position, Shift, User, now
 
 
@@ -72,6 +77,119 @@ def match(candidates: list[tuple[str, list[str]]],
     return placed
 
 
+def balance(placed: dict[str, str],
+            candidates: list[tuple[str, list[str]]],
+            room: dict[str, int],
+            cap: dict[str, int],
+            base: dict[str, int] | None = None,
+            fixed: set[str] | None = None) -> dict[str, str]:
+    """把匹配结果按缺口率摊开，原地改 placed 并返回它。
+
+    placed      match 的结果：志愿者标识 → 岗位 id
+    candidates  同 match，已按先到先得排好序
+    room        岗位 id → 本次可排的空位（match 用的 quota）
+    cap         岗位 id → 岗位总名额，缺口率按它算
+    base        岗位 id → 已占的人（在岗、待确认），默认 0
+    fixed       不挪的人（同岗延续排回原岗位的）
+
+    做法：只要能把一个人从较满的甲岗位挪进较空的乙岗位（可以经过中间岗位
+    一个顶一个），就挪。判据是 Σ 人数²/名额 严格变小，即
+    (2·乙人数+1)/乙名额 < (2·甲人数−1)/甲名额——每一步都让这个数变小，
+    所以一定会停；停下时没有能再摊平的挪法，就是按名额比例最均匀的方案。
+    排上的人一个不少，硬条件照旧：只在各人能去的岗位之间挪。
+    """
+    base = base or {}
+    fixed = fixed or set()
+    options = {who: opts for who, opts in candidates}
+    order = {who: i for i, (who, _o) in enumerate(candidates)}
+    members: dict[str, list[str]] = {pid: [] for pid in room}
+    for who, pid in placed.items():
+        members[pid].append(who)
+    used = {pid: len(members[pid]) for pid in room}
+    cnt = {pid: base.get(pid, 0) + used[pid] for pid in room}
+
+    def better(src: str, dst: str) -> bool:
+        if cap.get(dst, 0) <= 0 or used[dst] >= room[dst]:
+            return False
+        return (2 * cnt[dst] + 1) * cap[src] < (2 * cnt[src] - 1) * cap[dst]
+
+    def find_path(src: str) -> list[tuple[str, str, str]] | None:
+        """从 src 出发找一条「一个顶一个」的挪法，终点是最空的那个乙岗位。"""
+        parent: dict[str, tuple[str, str]] = {}
+        seen, queue = {src}, [src]
+        while queue:
+            x = queue.pop(0)
+            # 后报名的先挪：先到的人尽量留在最先排给他的岗位上
+            for who in sorted(members[x], key=lambda w: -order[w]):
+                if who in fixed:
+                    continue
+                for y in options[who]:
+                    if y in seen or y not in room:
+                        continue
+                    seen.add(y)
+                    parent[y] = (x, who)
+                    queue.append(y)
+        targets = [y for y in parent if better(src, y)]
+        if not targets:
+            return None
+        dst = min(targets, key=lambda y: (cnt[y] / cap[y], y))
+        path = []
+        while dst != src:
+            x, who = parent[dst]
+            path.append((who, x, dst))
+            dst = x
+        return path
+
+    while True:
+        for src in sorted((p for p in room if cap.get(p, 0) > 0),
+                          key=lambda p: -cnt[p] / cap[p]):
+            path = find_path(src)
+            if path:
+                break
+        else:
+            return placed
+        for who, x, y in path:
+            members[x].remove(who)
+            members[y].append(who)
+            placed[who] = y
+        first, last = path[-1][1], path[0][2]
+        used[first] -= 1
+        cnt[first] -= 1
+        used[last] += 1
+        cnt[last] += 1
+
+
+def _leader_picks(db: OrmSession, positions: list[Position],
+                  people: list[tuple[Enrollment, User, str]]) -> list[dict]:
+    """组长自动补位：需要组长、眼下又没有组长的组，从排完之后会在这个组
+    岗位上的人里挑愿意当组长、报名最早的一个。
+
+    people  [(报名记录, 本人, 排完后所在岗位 id)]，含本次不动的在岗者。
+    只是方案里的建议，管理者发布前可以改；发布后才真的设成组长。
+    """
+    by_id = {p.id: p for p in positions}
+    picks, done = [], set()
+    for p in positions:
+        siblings = group_positions(db, p)
+        key = tuple(sorted(x.id for x in siblings))
+        if key in done:
+            continue
+        done.add(key)
+        if not group_needs_leader(siblings) or group_leader(db, p) is not None:
+            continue
+        ids = set(key)
+        willing = sorted((x for x in people
+                          if x[2] in ids and x[0].leader_willing),
+                         key=lambda x: x[0].joined_at)
+        if not willing:
+            continue
+        enr, u, pid = willing[0]
+        picks.append({"enrollment_id": enr.id, "name": u.name,
+                      "position_id": pid,
+                      "scope": leader_scope_label(siblings, by_id[pid])})
+    return picks
+
+
 NOT_ASSIGN_SHIFT = ("这是普通岗位，志愿者报名时已选定岗位，"
                     "无需排班；如需个别调整，请使用名单中的「调岗」")
 
@@ -110,6 +228,10 @@ def _position_stats(db: OrmSession, positions: list[Position], plan: list[dict])
             "location": p.location,
             "requirement_desc": p.requirement_desc() or "不限",
             "needs_leader": p.needs_leader,
+            # 组长按组算：同组任一岗位要组长，这个岗位上的人就能当组长；
+            # 前端靠 group_key 保证一个组只勾一个
+            "group_key": ",".join(sorted(x.id for x in group_positions(db, p))),
+            "group_needs_leader": group_needs_leader(group_positions(db, p)),
             "planned": sum(1 for x in plan if x["position_id"] == p.id),
         })
     return out
@@ -146,7 +268,8 @@ def preview(db: OrmSession, shift: Shift, *, continuity: bool = True) -> dict:
     candidates = [(r.id, _eligible_positions(users[r.id], positions))
                   for r in rows]
     # 空位 = 名额 − 已占（在岗 + 待确认）
-    quota = {p.id: max(0, p.quota - position_occupied_count(db, p.id)) for p in positions}
+    occupied = {p.id: position_occupied_count(db, p.id) for p in positions}
+    quota = {p.id: max(0, p.quota - occupied[p.id]) for p in positions}
     prefer: dict[str, str] = {}
     if continuity:
         by_name = {p.name: p.id for p in positions}
@@ -160,6 +283,9 @@ def preview(db: OrmSession, shift: Shift, *, continuity: bool = True) -> dict:
             if previous and previous[0] in by_name:
                 prefer[r.id] = by_name[previous[0]]
     placed = match(candidates, quota, prefer)
+    kept = {who for who, pid in placed.items() if prefer.get(who) == pid}
+    balance(placed, candidates, quota, {p.id: p.quota for p in positions},
+            occupied, kept)
     plan, unassigned = [], []
     for r in rows:
         u = users[r.id]
@@ -173,6 +299,10 @@ def preview(db: OrmSession, shift: Shift, *, continuity: bool = True) -> dict:
             unassigned.append({"user": _brief(u), "reason": reason})
             continue
         plan.append(_plan_row(r, u, target, prefer.get(r.id) == target))
+    leaders = _leader_picks(db, positions, _after_plan(db, positions, plan, users, rows))
+    picked = {x["enrollment_id"] for x in leaders}
+    for x in plan:
+        x["leader"] = x["enrollment_id"] in picked
     return {
         "shift": {"id": shift.id, "name": shift.name,
                   "time": shift.span_text(),
@@ -183,7 +313,26 @@ def preview(db: OrmSession, shift: Shift, *, continuity: bool = True) -> dict:
         "position_stats": _position_stats(db, positions, plan),
         "total_enrolled": len(rows),
         "total_assigned": len(plan),
+        "leaders": [x["enrollment_id"] for x in leaders],
+        "leader_picks": leaders,
     }
+
+
+def _after_plan(db: OrmSession, positions: list[Position], plan: list[dict],
+                users: dict[str, User], rows: list[Enrollment]):
+    """方案落地后各真实岗位上的人：本次排入的，加上本来就在岗、不在方案里的。"""
+    out = []
+    planned = {x["enrollment_id"] for x in plan}
+    by_rid = {r.id: r for r in rows}
+    for x in plan:
+        out.append((by_rid[x["enrollment_id"]], users[x["enrollment_id"]], x["position_id"]))
+    ids = [p.id for p in positions]
+    for e, u in (db.query(Enrollment, User).join(User, Enrollment.user_id == User.id)
+                 .filter(Enrollment.position_id.in_(ids),
+                         Enrollment.status == "enrolled").all()):
+        if e.id not in planned:
+            out.append((e, u, e.position_id))
+    return out
 
 
 def plan_from_workbook(db: OrmSession, shift: Shift, data: bytes) -> dict:
@@ -242,7 +391,7 @@ def plan_from_workbook(db: OrmSession, shift: Shift, data: bytes) -> dict:
             v = int(v)          # 学号被 Excel 当成数字存了
         return str(v).strip() if v is not None else ""
 
-    plan, errors, leaders, seen = [], [], [], set()
+    plan, errors, leaders, leader_picks, seen = [], [], [], [], set()
     for no, line in enumerate(lines, start=2):
         sid = cell(line, col_sid)
         if not sid:
@@ -272,12 +421,18 @@ def plan_from_workbook(db: OrmSession, shift: Shift, data: bytes) -> dict:
         if target.id != e.position_id:
             plan.append(_plan_row(e, u, None if target is holder else target.id, False))
         if col_leader is not None and cell(line, col_leader) and target is not holder:
-            if group_needs_leader(group_positions(db, target)):
+            siblings = group_positions(db, target)
+            if group_needs_leader(siblings):
                 leaders.append(e.id)
+                leader_picks.append({"enrollment_id": e.id, "name": u.name,
+                                     "position_id": target.id,
+                                     "scope": leader_scope_label(siblings, target)})
             else:
                 errors.append({"row": no, "message": f"岗位「{target.name}」没有设组长，"
                                                      "这一行的组长没有导入"})
     positions = sorted(shift.real_positions(), key=lambda p: p.sort)
+    for x in plan:
+        x["leader"] = x["enrollment_id"] in leaders
     return {
         "shift": {"id": shift.id, "name": shift.name, "time": shift.span_text(),
                   "capacity": shift.total_capacity()},
@@ -289,6 +444,7 @@ def plan_from_workbook(db: OrmSession, shift: Shift, data: bytes) -> dict:
         "total_assigned": len(plan),
         "errors": errors,
         "leaders": leaders,
+        "leader_picks": leader_picks,
     }
 
 

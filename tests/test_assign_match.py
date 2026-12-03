@@ -9,7 +9,7 @@ from __future__ import annotations
 import itertools
 import random
 
-from backend.assign import match
+from backend.assign import balance, match
 
 
 def brute_force_max(candidates, quota):
@@ -124,3 +124,82 @@ def test_名额不够时不会卡死():
     assert sum(1 for p in placed.values() if p == "B") == 6
     # 先到先得：排上的是前 14 个人
     assert set(placed) == {f"u{i}" for i in range(14)}
+
+
+# ======================= 名额按缺口均摊 =======================
+
+def _solve(candidates, quota, cap=None, base=None, prefer=None):
+    placed = match(candidates, quota, prefer)
+    fixed = {w for w, p in placed.items() if (prefer or {}).get(w) == p}
+    return balance(placed, candidates, quota, cap or dict(quota), base, fixed)
+
+
+def _counts(placed, quota):
+    return {p: sum(1 for x in placed.values() if x == p) for p in quota}
+
+
+def test_人不够时按缺口均摊():
+    """三个岗位各 10 人、来了 15 人：排成 5、5、5，而不是 10、5、0。"""
+    quota = {"甲": 10, "乙": 10, "丙": 10}
+    candidates = [(f"u{i}", ["甲", "乙", "丙"]) for i in range(15)]
+    assert _counts(_solve(candidates, quota), quota) == {"甲": 5, "乙": 5, "丙": 5}
+
+
+def test_均摊按名额比例():
+    """名额 10 和 20、来 15 人：各缺一半，排成 5、10。"""
+    quota = {"甲": 10, "乙": 20}
+    candidates = [(f"u{i}", ["甲", "乙"]) for i in range(15)]
+    assert _counts(_solve(candidates, quota), quota) == {"甲": 5, "乙": 10}
+
+
+def test_均摊把已在岗的人算进去():
+    """甲已经有 4 人在岗（名额 10，空 6），乙 10 个空位，来 6 人：甲 +1、乙 +5，两边都是 5 人。"""
+    quota = {"甲": 6, "乙": 10}
+    candidates = [(f"u{i}", ["甲", "乙"]) for i in range(6)]
+    placed = _solve(candidates, quota, cap={"甲": 10, "乙": 10}, base={"甲": 4})
+    assert _counts(placed, quota) == {"甲": 1, "乙": 5}
+
+
+def test_均摊不越过硬条件_可以一个顶一个():
+    """乙只有 A 能去；B、C 只能去甲。A 先被排进甲时，要把 A 挪去乙，B、C 留甲。
+
+    再加一层：丙只有 D 能去、D 也能去甲。均摊靠「一个顶一个」完成，谁也不去不能去的岗位。
+    """
+    quota = {"甲": 4, "乙": 4, "丙": 4}
+    candidates = [("A", ["甲", "乙"]), ("B", ["甲"]), ("C", ["甲"]),
+                  ("D", ["甲", "丙"])]
+    placed = _solve(candidates, quota)
+    assert placed == {"A": "乙", "B": "甲", "C": "甲", "D": "丙"}
+
+
+def test_均摊不改变谁排得上():
+    """均摊只在已排上的人之间挪，人数和名单都和匹配结果一样，且不超名额、不违条件。"""
+    rnd = random.Random(20261203)
+    for case in range(300):
+        n_pos = rnd.randint(1, 4)
+        quota = {f"p{i}": rnd.randint(1, 4) for i in range(n_pos)}
+        candidates = [(f"u{j}", [p for p in quota if rnd.random() < 0.6])
+                      for j in range(rnd.randint(1, 10))]
+        before = dict(match(candidates, quota))
+        after = balance(dict(before), candidates, quota, dict(quota))
+        assert set(after) == set(before), f"第{case}例排上的人变了"
+        opts = dict(candidates)
+        for who, pid in after.items():
+            assert pid in opts[who], f"第{case}例 {who} 被挪进了不能去的 {pid}"
+        for p, n in _counts(after, quota).items():
+            assert n <= quota[p], f"第{case}例 {p} 超名额"
+
+
+def test_均摊不挪同岗延续的人():
+    """同岗延续排回原岗位的人不被挪走：两人都想回甲，甲 2 人、乙 0 人照样。"""
+    quota = {"甲": 10, "乙": 10}
+    candidates = [("A", ["甲", "乙"]), ("B", ["甲", "乙"])]
+    placed = _solve(candidates, quota, prefer={"A": "甲", "B": "甲"})
+    assert placed == {"A": "甲", "B": "甲"}
+
+
+def test_人够时不挪():
+    """名额正好排满时，均摊什么也不做。"""
+    quota = {"甲": 2, "乙": 2}
+    candidates = [(f"u{i}", ["甲", "乙"]) for i in range(4)]
+    assert _counts(_solve(candidates, quota), quota) == {"甲": 2, "乙": 2}

@@ -3221,7 +3221,8 @@ class LeaderBody(BaseModel):
 def set_leader(enrollment_id: str, body: LeaderBody,
                db: OrmSession = Depends(db_session),
                user: User = Depends(require_manager)):
-    """指定或取消组长。组长只由管理者指定，系统不自动选人。
+    """指定或取消组长。组长由管理者指定：一键分配会在方案里建议一位
+    （愿任组长、报名最早的），也要管理者发布时经这里设上。
 
     一个组只能有一个组长——指定新人时先把原来的摘掉，否则导出表和大屏会
     出现两个组长。
