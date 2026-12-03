@@ -44,6 +44,7 @@ export default {
   '活动广场': 'Activities',
   '取消': 'Cancel',
   '确定': 'OK',
+  '提示': 'Notice',
   '保存': 'Save',
   '返回': 'Back',
   '加载中': 'Loading',
@@ -459,6 +460,8 @@ export default {
   '我没有内地居民身份证号（港澳台学生／留学生）':
     'I don’t have a mainland ID card (Hong Kong, Macao, Taiwan or international student)',
   '身份证号': 'ID number',
+  '您已输入身份证号，确定没有内地居民身份证号吗？':
+    'You have entered an ID number. Are you sure you don’t have a mainland ID card?',
   '修改个人信息': 'Edit profile',
   '18 位身份证号': '18-digit ID number',
   '输入新的 18 位身份证号': 'Enter a new 18-digit ID number',
