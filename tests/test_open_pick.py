@@ -2,6 +2,7 @@
 
 条件是建了真实岗位、「待分配」里一个人都不挂（正式、候补、待确认、待筛选都算）；
 转过去之后占位岗位删掉，新来的人按各岗位名额自己挑。不用进编辑态。
+几个岗位的批次拆成各自的普通岗位（一岗一场），时段沿用这一批。
 """
 from __future__ import annotations
 
@@ -91,14 +92,108 @@ def test_排完班开放选岗_之后按岗位名额自选(client, admin, db, pu
     assert r.status_code == 200 and r.json()["status"] == "waitlisted", r.text
 
 
-def test_挂着几个岗位的统一分配场次不开放选岗(client, admin, published):
-    """开放选岗等于把这一场变成一个普通岗位（岗位自带时段），
-    几个岗位共用一份时段与名单是上一套模型，不再允许。"""
+def _training(client, admin, aid, scope):
+    start = now() + timedelta(days=5)
+    with editing(client, admin, aid):
+        r = client.post(f"/api/staff/activities/{aid}/shifts", headers=admin,
+                        json={"name": "岗前培训", "kind": "training",
+                              "applies_to_positions": scope, "hours_mode": "none",
+                              "location": "排练厅",
+                              "periods": [{"start_time": start.isoformat(),
+                              "end_time": (start + timedelta(hours=2)).isoformat()}]})
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def test_几个岗位的批次开放选岗_拆成各自的普通岗位(client, admin, db, published,
+                                         take_student):
+    """一岗一场：每个岗位各成一条普通岗位，时段沿用这一批；人、组长、名额跟着
+    各自的岗位走，候补从此各排各的。"""
+    from backend.models import CheckinTask, new_checkin_token
+    from conftest import student_row, ADMIN
+
+    aid, g = published                       # 人数上限 3
+    holder_id = g.placeholder().id
+    with editing(client, admin, aid):
+        r = client.post(f"/api/staff/shifts/{g.id}/positions", headers=admin,
+                        json={"name": "甲", "quota": 3, "waitlist_quota": 1,
+                              "needs_leader": True, "leader_task": "带队进场",
+                              **POSITION_TEXT})
+        assert r.status_code == 200, r.text
+        a = r.json()["id"]
+    b = _position(client, admin, aid, g, "乙", 2)
+    training = _training(client, admin, aid, [holder_id])
+    ids = [_enroll(client, aid, g, login(client, take_student())).json()["enrollment_id"]
+           for _ in range(3)]
+    assert client.post(f"/api/staff/shifts/{g.id}/assign/apply", headers=admin,
+                       json={"plan": [{"enrollment_id": ids[0], "position_id": a},
+                                      {"enrollment_id": ids[1], "position_id": a},
+                                      {"enrollment_id": ids[2], "position_id": b}]}
+                       ).status_code == 200
+    assert client.post(f"/api/staff/enrollments/{ids[0]}/leader", headers=admin,
+                       json={"is_leader": True}).status_code == 200
+    # 乙岗位单独开过签到码：跟着乙走，时段换成新场次里的那一段
+    task = CheckinTask(id=uid("tsk"), activity_id=aid, shift_id=g.id,
+                       period_id=g.periods[0].id, position_id=b, mode="position",
+                       token=new_checkin_token(),
+                       created_by=student_row(db, ADMIN).id)
+    db.add(task)
+    db.commit()
+    start, end = g.start_time, g.end_time
+
+    r = _open(client, admin, g)
+    assert r.status_code == 200, r.text
+    assert r.json()["shift_ids"][0] == g.id and len(r.json()["shift_ids"]) == 2
+    g2 = r.json()["shift_ids"][1]
+
+    db.expire_all()
+    s1, s2 = db.get(Shift, g.id), db.get(Shift, g2)
+    assert (s1.mode, s1.name, [p.id for p in s1.positions]) == ("pick", "甲", [a])
+    assert (s2.mode, s2.name, [p.id for p in s2.positions]) == ("pick", "乙", [b])
+    assert (s2.start_time, s2.end_time) == (start, end), "时段沿用这一批"
+    assert s2.lock_hours == s1.lock_hours and s2.hours_mode == s1.hours_mode
+    assert db.get(Position, holder_id) is None
+    e = [db.get(Enrollment, i) for i in ids]
+    assert [(x.shift_id, x.position_id, x.status) for x in e] == [
+        (g.id, a, "enrolled"), (g.id, a, "enrolled"), (g2, b, "enrolled")]
+    assert e[0].is_leader, "组长身份保留"
+    assert db.get(Position, a).quota == 3 and db.get(Position, b).quota == 2
+    t = db.get(CheckinTask, task.id)
+    assert t.shift_id == g2 and t.period_id == s2.periods[0].id
+    assert sorted(db.get(Shift, training).applies_to_positions) == sorted([a, b]), \
+        "圈着待分配的培训改圈这一批的岗位"
+    log = (db.query(AuditLog).filter(AuditLog.target_id == g.id)
+           .order_by(AuditLog.created_at.desc()).first())
+    assert "拆成 2 个普通岗位" in log.summary and "「乙」（2 人）" in log.summary
+
+    # 名额和候补各算各的：乙剩 1 个位子，再来的人在乙的候补里；甲还有空位
+    r = _enroll(client, aid, s2, login(client, take_student()), position_id=b)
+    assert r.status_code == 200 and r.json()["status"] == "enrolled", r.text
+    r = _enroll(client, aid, s2, login(client, take_student()), position_id=b)
+    assert r.status_code == 200 and r.json()["status"] == "waitlisted", r.text
+    r = _enroll(client, aid, s1, login(client, take_student()), position_id=a)
+    assert r.status_code == 200 and r.json()["status"] == "enrolled", r.text
+    r = _enroll(client, aid, s1, login(client, take_student()), position_id=b)
+    assert r.status_code >= 400, "乙不再属于原来这一场"
+
+
+def test_几个岗位的批次开过整批签到码_先删再开放(client, admin, db, published):
+    """整批一张的签到码拆开后只管得到一个岗位，先拦下。"""
+    from backend.models import CheckinTask, new_checkin_token
+    from conftest import student_row, ADMIN
+
     aid, g = published
     _position(client, admin, aid, g, "甲", 2)
     _position(client, admin, aid, g, "乙", 1)
+    db.add(CheckinTask(id=uid("tsk"), activity_id=aid, shift_id=g.id,
+                       period_id=g.periods[0].id, mode="shift",
+                       token=new_checkin_token(),
+                       created_by=student_row(db, ADMIN).id))
+    db.commit()
     r = _open(client, admin, g)
-    assert r.status_code == 409 and "共用一份时段" in r.json()["detail"]
+    assert r.status_code == 409 and "整批的签到码" in r.json()["detail"]
+    db.expire_all()
+    assert db.get(Shift, g.id).mode == "assign"
 
 
 def test_判完之后才报进来的待筛选报名不被清掉(client, admin, db, published,

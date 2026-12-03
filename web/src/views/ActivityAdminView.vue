@@ -188,7 +188,7 @@
                           :disabled="!openPickBlock(row.g)" :content="openPickBlock(row.g)">
                 <span>
                   <el-popconfirm :width="320" :disabled="!!openPickBlock(row.g)"
-                                 :title="`「${row.g.name}」转成一条普通岗位：「待分配」删除，之后新报名的人按它的剩余名额直接报，已分好岗位的人不动。`"
+                                 :title="openPickTitle(row.g)"
                                  @confirm="openPick(row.g)">
                     <template #reference>
                       <el-button size="small" link type="warning"
@@ -298,7 +298,7 @@
                             :disabled="!openPickBlock(row.g)" :content="openPickBlock(row.g)">
                   <span>
                     <el-popconfirm :width="320" :disabled="!!openPickBlock(row.g)"
-                                   :title="`「${row.g.name}」转成一条普通岗位：「待分配」删除，之后新报名的人按它的剩余名额直接报，已分好岗位的人不动。`"
+                                   :title="openPickTitle(row.g)"
                                    @confirm="openPick(row.g)">
                       <template #reference>
                         <el-button size="small" link type="warning"
@@ -2711,20 +2711,29 @@ function openPickBlock(g) {
   if (isOver.value) return '活动已结束'
   const real = realPositions(g)
   if (!real.length) return '尚未创建岗位：请先在该批次下创建岗位'
-  if (real.length > 1) {
-    return `这里有 ${real.length} 个岗位，转成普通岗位会让它们共用一份时段与名单；`
-      + '要各自招人请按岗位分别新建（各带自己的时段）'
-  }
   if (g.unassigned_count) {
     return `待分配里还有 ${g.unassigned_count} 人，先一键分配或手动调岗`
   }
   return ''
 }
 
-/** 统一分配排完班，转成那一条普通岗位，剩余名额让新来的人直接报 */
+/** 开放选岗确认框里的话：一个岗位直接转；几个岗位拆成各自的普通岗位 */
+function openPickTitle(g) {
+  const real = realPositions(g)
+  if (real.length > 1) {
+    return `「${g.name}」拆成 ${real.length} 个普通岗位（${real.map(p => p.name).join('、')}），`
+      + '时段沿用这一批：「待分配」删除，已分好的人跟着各自的岗位，之后新报名的人按各岗位剩余名额自选，候补各排各的。'
+  }
+  return `「${g.name}」转成一条普通岗位：「待分配」删除，之后新报名的人按它的剩余名额直接报，已分好岗位的人不动。`
+}
+
+/** 统一分配排完班，转成普通岗位（几个岗位各成一条），剩余名额让新来的人直接报 */
 async function openPick(g) {
+  const n = realPositions(g).length
   await api.post(`/api/staff/shifts/${g.id}/open-pick`)
-  ElMessage.success(`「${g.name}」已开放选岗，新报名的人按岗位名额自选`)
+  ElMessage.success(n > 1
+    ? `「${g.name}」已拆成 ${n} 个普通岗位，新报名的人按各岗位名额自选`
+    : `「${g.name}」已开放选岗，新报名的人按岗位名额自选`)
   loadAll()
 }
 
