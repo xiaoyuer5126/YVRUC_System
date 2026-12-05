@@ -108,6 +108,25 @@ test.describe.serial('新建活动到审批通过', () => {
     expect(other.location).toBe('世纪馆北门')
   })
 
+  test('让 AI 改：没勾岗位时批量按钮不出现，点「让 AI 改」打开抽屉', async ({ asUser }) => {
+    expect(actId, '上一步没建出活动').toBeTruthy()
+    const page = await asUser(ADMIN_ID, 'admin')
+    // CI 里没配模型的 key：把常量接口改成「开着」，只验按钮能打开抽屉，不真调模型
+    await page.route('**/api/auth/constants', async route => {
+      const res = await route.fetch()
+      await route.fulfill({ response: res, json: { ...(await res.json()), ai_enabled: true } })
+    })
+    await page.goto(`/manage/${actId}?tab=tree`)
+    const bar = page.locator('.toolbar').filter({ has: page.locator('[data-test=conflict-btn]') })
+    await expect(bar.getByRole('button', { name: '让 AI 改' })).toBeVisible()
+    await expect(page.getByRole('button', { name: /批量操作/ })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '选中同名' })).toHaveCount(0)
+    await bar.getByRole('button', { name: '让 AI 改' }).click()
+    const drawer = page.locator('.el-drawer').filter({ hasText: '让 AI 改岗位' })
+    await expect(drawer).toBeVisible()
+    await expect(drawer.getByText('让 AI 改全部')).toBeVisible()
+  })
+
   test('审批：在「活动审批」页通过', async ({ asUser }) => {
     expect(actId, '上一步没建出活动').toBeTruthy()
     const page = await asUser(ADMIN_ID, 'admin')
