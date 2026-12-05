@@ -16,11 +16,12 @@
     </div>
 
     <div v-file-drop="{ disabled: uploading }" class="actions">
-      <el-upload :show-file-list="false" :before-upload="upload" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.png,.jpg,.jpeg,.txt">
-        <el-button size="small" :loading="uploading">上传文档</el-button>
+      <el-upload :show-file-list="false" :before-upload="upload" :disabled="uploading"
+                 accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.png,.jpg,.jpeg,.txt" class="up">
+        <UploadBox small what="文档" :loading="uploading"
+                   :tip="`单个不超过 ${limitMB}MB，大文件请添加网盘或共享文档链接`" />
       </el-upload>
       <el-button size="small" @click="linkDlg = true">添加链接</el-button>
-      <span class="dim">文档 ≤{{ limitMB }}MB，大文件请添加网盘或共享文档链接</span>
     </div>
 
     <el-dialog v-model="linkDlg" title="添加材料链接" width="440" append-to-body>
@@ -45,6 +46,7 @@ import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Document, Link } from '@element-plus/icons-vue'
 import { api, authHeaders } from '../api'
+import UploadBox from './UploadBox.vue'
 
 const props = defineProps({
   ownerType: { type: String, required: true },   // position
@@ -160,7 +162,5 @@ function sizeText(bytes) {
 .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 /* 有材料时和上一条隔一行；一条都没有时不留这个空隙，第一行才跟左边标签对得上 */
 .row + .actions { margin-top: 8px; }
-/* el-upload 外面那层是 inline-block，行盒在按钮下面还留一截基线空隙，
-   flex 居中后「上传文档」就会比旁边的按钮低一两个像素 */
-.actions :deep(.el-upload) { display: flex; align-items: center; }
+.up { flex: 1; min-width: 240px; max-width: 420px; }
 </style>

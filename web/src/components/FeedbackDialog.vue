@@ -43,13 +43,11 @@
                       : t('请填写您的意见或问题')" />
           <!-- 志愿问题收附件（图片、PDF、Word、Excel），平台问题只收截图 -->
           <template v-if="kind === 'volunteer'">
-            <div class="shots-cap dim">
-              {{ t('附件（可选，图片、PDF、Word、Excel，最多 {0} 份，每份不超过 {1} MB）', [MAX_IMAGES, FILE_MB]) }}
-            </div>
             <el-upload key="files" v-model:file-list="files" :auto-upload="false"
-                       :limit="MAX_IMAGES" multiple :accept="FILE_ACCEPT"
+                       :limit="MAX_IMAGES" multiple :accept="FILE_ACCEPT" class="shots-cap"
                        :on-change="onPick" :on-exceed="onExceed">
-              <el-button size="small">{{ t('选择文件') }}</el-button>
+              <UploadBox small :what="t('附件（可选）')"
+                         :tip="t('图片、PDF、Word、Excel，最多 {0} 份，每份不超过 {1} MB', [MAX_IMAGES, FILE_MB])" />
             </el-upload>
           </template>
           <template v-else>
@@ -59,7 +57,7 @@
                        accept="image/png,image/jpeg,image/webp"
                        :on-change="onPick" :on-exceed="onExceed"
                        :class="{ full: files.length >= MAX_IMAGES }">
-              <el-icon><Plus /></el-icon>
+              <UploadBox card />
             </el-upload>
           </template>
         </div>
@@ -114,11 +112,11 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Plus } from '@element-plus/icons-vue'
 import { api, authHeaders, fmtDT } from '../api'
 import { useNarrow } from '../composables/useNarrow'
 import { useCloseGuard } from '../composables/closeGuard'
 import FeedbackFiles from './FeedbackFiles.vue'
+import UploadBox from './UploadBox.vue'
 import { t } from '../i18n'
 
 // 与后端 config.FEEDBACK_* 一致；以后端校验为准，这里只是提前拦一下

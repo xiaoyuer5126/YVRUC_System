@@ -24,8 +24,7 @@
         <el-upload v-model:file-list="files" :auto-upload="false" multiple
                    :limit="AI_FILE_LIMIT" :accept="AI_FILE_ACCEPT" class="ai-files"
                    :on-exceed="() => ElMessage.warning(`最多传 ${AI_FILE_LIMIT} 个文件`)">
-          <el-button size="small">上传文件</el-button>
-          <template #tip><div class="dim">{{ AI_FILE_TIP }}</div></template>
+          <UploadBox small what="附件" :tip="AI_FILE_TIP" />
         </el-upload>
       </div>
       <el-alert type="warning" :closable="false" show-icon
@@ -55,6 +54,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { AI_FILE_ACCEPT, AI_FILE_LIMIT, AI_FILE_TIP, aiEnabled } from '../ai'
 import { useNarrow } from '../composables/useNarrow'
+import UploadBox from './UploadBox.vue'
 import aiIcon from '../assets/ai-draft.png'
 
 const props = defineProps({

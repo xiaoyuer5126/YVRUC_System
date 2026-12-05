@@ -23,14 +23,13 @@
       <div class="toolbar" style="margin-top:8px">
         <el-button type="primary" :loading="busy" :disabled="!text.trim()"
                    @click="previewText">预览</el-button>
-        <el-upload :show-file-list="false" :http-request="previewFile"
-                   accept=".xlsx,.csv">
-          <el-button plain :loading="busy">
-            <el-icon><Upload /></el-icon>&nbsp;上传 Excel / CSV
-          </el-button>
-        </el-upload>
         <span v-if="state.held_text" class="dim">活动时间：{{ state.held_text }}</span>
       </div>
+      <el-upload :show-file-list="false" :http-request="previewFile" :disabled="busy"
+                 accept=".xlsx,.csv" style="margin-top:8px">
+        <UploadBox small what="Excel / CSV 名单" :loading="busy"
+                   tip="前三列依次为学号、时长、备注，表头行自动跳过" />
+      </el-upload>
     </el-card>
 
     <!-- 预览（还没写入）或刚导入的结果：新增与覆盖的人、未改动几人、跳过的行（带原因）、
@@ -221,7 +220,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Upload } from '@element-plus/icons-vue'
+import UploadBox from './UploadBox.vue'
 import { api } from '../api'
 import { useNarrow } from '../composables/useNarrow'
 import { useCloseGuard } from '../composables/closeGuard'

@@ -1,7 +1,7 @@
 // 上传位的拖拽、粘贴（v-file-drop）：截图粘进意见反馈正文框就成了截图附件；剪贴板里带文字时
 // 照常粘文字不当附件；文件拖到上传位上松手即上传，格式不收的提示、不进列表。
 // 校外时长补登里截图粘进服务描述框归到证明材料，照片拖到「活动照片」那一格。
-// 都只放进待提交列表，不点提交，不改数据。
+// 鼠标停在哪个上传框上，Ctrl+V 就粘进哪个框。都只放进待提交列表，不点提交，不改数据。
 import { test, expect, api, login, ADMIN_ID, dialog, toast, PNG } from '../lib.js'
 
 let studentId
@@ -109,5 +109,14 @@ test('校外时长补登：截图粘进服务描述归证明材料，照片拖�
 
   await drop(item('活动照片'), [['现场.png', 'image/png'], ['合影.png', 'image/png']])
   await expect(item('活动照片').locator('.el-upload-list__item')).toHaveCount(2)
+  await expect(item('证明材料').locator('.el-upload-list__item')).toHaveCount(1)
+
+  // 鼠标指着哪个框就粘进哪个框：焦点还在服务描述框里（那里粘本该归证明材料），
+  // 鼠标停在活动照片的加号卡片上，就归活动照片
+  const photoCard = item('活动照片').locator('.el-upload--picture-card')
+  await photoCard.hover()
+  await expect(photoCard).toContainText('粘贴到这里')
+  expect(await paste(item('服务描述').locator('textarea'), [['image.png', 'image/png']])).toBe(true)
+  await expect(item('活动照片').locator('.el-upload-list__item')).toHaveCount(3)
   await expect(item('证明材料').locator('.el-upload-list__item')).toHaveCount(1)
 })

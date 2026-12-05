@@ -106,8 +106,7 @@
                   placeholder="如：翻译岗要会英语或日语，想看相关经历；要统计服装尺码" />
         <el-upload v-model:file-list="aiFiles" :auto-upload="false" multiple
                    :limit="AI_FILE_LIMIT" :accept="AI_FILE_ACCEPT">
-          <el-button size="small">上传文件（岗位要求等）</el-button>
-          <template #tip><div class="dim">{{ AI_FILE_TIP }}</div></template>
+          <UploadBox small what="岗位要求等附件" :tip="AI_FILE_TIP" />
         </el-upload>
       </div>
       <el-alert type="warning" :closable="false" show-icon
@@ -155,6 +154,7 @@ import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api'
 import { answerFileRules } from '../composables/answerFile'
+import UploadBox from './UploadBox.vue'
 import { AI_FILE_ACCEPT, AI_FILE_LIMIT, AI_FILE_TIP, aiEnabled, aiForm } from '../ai'
 
 const props = defineProps({

@@ -108,15 +108,11 @@
     </el-form-item>
     <el-form-item v-if="!isRecord" label="志愿者联络群二维码" required>
       <div v-file-drop="{ disabled: qrUploading }" class="contacts-box">
-        <el-upload :show-file-list="false" :http-request="uploadQr"
+        <el-upload :show-file-list="false" :http-request="uploadQr" :disabled="qrUploading"
                    accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
-          <el-button type="primary" plain :loading="qrUploading">
-            <el-icon><Upload /></el-icon>&nbsp;上传二维码图片
-          </el-button>
+          <UploadBox what="二维码图片" tip="png/jpg/webp，不超过 2MB" :loading="qrUploading" />
         </el-upload>
-        <div class="dim">
-          png/jpg/webp，不超过 2MB。志愿者报名成功后加入联络群
-        </div>
+        <div class="dim">志愿者报名成功后加入联络群</div>
         <div v-if="f.contact_group_qr" class="qr-preview">
           <img v-if="qrSrc" :src="qrSrc" alt="志愿者联络群二维码" />
           <el-button link type="danger" size="small" @click="f.contact_group_qr = ''">移除图片</el-button>
@@ -154,6 +150,7 @@ import { useCloseGuard } from '../composables/closeGuard'
 import DateTimeField from './DateTimeField.vue'
 import PeriodEditor from './PeriodEditor.vue'
 import GeoPicker from './GeoPicker.vue'
+import UploadBox from './UploadBox.vue'
 
 // 示例名称带上年份与学期周次，提醒管理者把时间写进活动名称
 const today = new Date()

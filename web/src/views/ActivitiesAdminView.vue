@@ -186,10 +186,10 @@
         <el-form-item label="志愿者联络群二维码" required>
           <div v-file-drop="{ paste: 'dialog', disabled: copyDlg.uploading }">
             <el-upload :show-file-list="false" :http-request="uploadCopyQr"
+                       :disabled="copyDlg.uploading"
                        accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
-              <el-button type="primary" plain :loading="copyDlg.uploading">
-                上传图片
-              </el-button>
+              <UploadBox what="二维码图片" tip="png/jpg/webp，不超过 2MB"
+                         :loading="copyDlg.uploading" />
             </el-upload>
             <img v-if="copyQrSrc" :src="copyQrSrc" class="copy-qr" />
           </div>
@@ -220,6 +220,7 @@ import ActivityForm from '../components/ActivityForm.vue'
 import AiActivityAssist from '../components/AiActivityAssist.vue'
 import DataCards from '../components/DataCards.vue'
 import Pager from '../components/Pager.vue'
+import UploadBox from '../components/UploadBox.vue'
 
 const router = useRouter()
 const narrow = useNarrow()

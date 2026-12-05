@@ -102,11 +102,9 @@
                      :limit="MAX_FILES" accept="image/png,image/jpeg,image/webp,application/pdf"
                      :on-change="f => onPick(f, 'proofs')"
                      :on-exceed="() => onExceed('证明材料')">
-            <el-button>{{ t('选择文件') }}</el-button>
+            <UploadBox small :what="t('证明材料')"
+                       :tip="t('主办方出具的证明、盖章文件或服务记录，支持图片或 PDF，最多 {0} 份，每份不超过 {1}MB', [MAX_FILES, MAX_MB])" />
           </el-upload>
-          <div class="dim">
-            {{ t('主办方出具的证明、盖章文件或服务记录，支持图片或 PDF，最多 {0} 份，每份不超过 {1}MB', [MAX_FILES, MAX_MB]) }}
-          </div>
         </el-form-item>
         <el-form-item v-file-drop :label="t('活动照片')" required>
           <el-upload v-model:file-list="form.photos" list-type="picture-card"
@@ -114,7 +112,7 @@
                      accept="image/png,image/jpeg,image/webp"
                      :on-change="f => onPick(f, 'photos')"
                      :on-exceed="() => onExceed('活动照片')">
-            <el-icon><Plus /></el-icon>
+            <UploadBox card />
           </el-upload>
           <div class="dim">
             {{ t('本人在活动现场的照片，最多 {0} 张，每张不超过 {1}MB', [MAX_FILES, MAX_MB]) }}
@@ -136,12 +134,12 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus } from '@element-plus/icons-vue'
 import { api } from '../api'
 import { useCloseGuard } from '../composables/closeGuard'
 import { auth } from '../store'
 import { useNarrow } from '../composables/useNarrow'
 import DataCards from './DataCards.vue'
+import UploadBox from './UploadBox.vue'
 import { t } from '../i18n'
 
 const emit = defineEmits(['total'])
