@@ -7,6 +7,14 @@ const GALA = '校庆文艺晚会·当日保障'     // 共管名单里只有张�
 const MGR_PLACEHOLDER = '选择、输入学工号/教工号，或输入姓名搜索'
 
 let admin
+
+// Element Plus 2.9 的下拉框把提示文字画在输入框外的一层，按 placeholder 找不到
+// 输入框：按提示文字找到整个下拉框，点开后用键盘打字
+async function typeInMgrSelect(page, text) {
+  const select = page.locator('.el-select').filter({ hasText: MGR_PLACEHOLDER })
+  await select.click()
+  await page.keyboard.type(text)
+}
 test.beforeAll(async () => { admin = await login(ADMIN_ID) })
 
 test('按岗位看：组之间按岗位名排，组内按时间', async ({ asUser }) => {
@@ -43,7 +51,7 @@ test('管理者按姓名搜：列出匹配的人，选中后按学号加进名�
   const page = await asUser(ADMIN_ID, 'admin')
   await page.goto(`/manage/${id}?tab=managers`)
   // 远程搜索的框：点开后往里面打字，remote-method 才被叫到
-  await page.getByPlaceholder(MGR_PLACEHOLDER).fill(pick.name)
+  await typeInMgrSelect(page, pick.name)
   // 候选里带学号，重名也分得清；选中这一条就是选这个人
   const item = page.locator('.el-select-dropdown:visible .el-select-dropdown__item')
     .filter({ hasText: pick.student_id })
@@ -61,7 +69,7 @@ test('管理者搜索：输了姓名没选人，提示去候选里选，不报�
   const id = await activityId(admin, GALA)
   const page = await asUser(ADMIN_ID, 'admin')
   await page.goto(`/manage/${id}?tab=managers`)
-  await page.getByPlaceholder(MGR_PLACEHOLDER).fill('林骁')
+  await typeInMgrSelect(page, '林骁')
   await page.getByRole('button', { name: '添加管理者' }).click()
   // 没选人就点添加：提示去候选里选一个人（或输入学工号），
   // 不是把名字当学号去查之后回一句「学号 林骁 不存在」

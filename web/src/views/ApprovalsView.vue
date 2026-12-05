@@ -545,8 +545,8 @@ async function load() {
     depts.value = await api.get('/api/staff/departments')
     duties.value = (await api.get('/api/staff/duty')).map(withForm)
     // 模板那块在待审批列表上方，等它一起回来再交卷：它晚一步插入会把下面
-    // 的内容整体顶下去（定位见 focusOnApproval）
-    await loadTemplates()
+    // 的内容整体顶下去（定位见 focusOnApproval）。模板出错不拦整页加载和定位
+    await loadTemplates().catch(() => {})
   } finally { loading.value = false }
 }
 // 从活动管理页「去审批」跳来（?activity=活动 id）：滚到那一条并标出来，
