@@ -79,6 +79,35 @@ test.describe.serial('新建活动到审批通过', () => {
     expect(d.pairs.length).toBe(1)
   })
 
+  test('批量操作：勾一个「签到咨询」、选中同名，一次改两个时段的地点', async ({ asUser }) => {
+    expect(actId, '上一步没建出活动').toBeTruthy()
+    // 同名的另一个时段：同一份安排分两个时段招人
+    await api(admin, 'POST', `/api/staff/activities/${actId}/posts`, {
+      name: '签到咨询', location: '世纪馆南门', quota: 3, service_task: '咨询答疑',
+      periods: [{ start_time: localTime(5 * 24 * 60), end_time: localTime(5 * 24 * 60 + 180) }],
+    }, 'admin')
+    const page = await asUser(ADMIN_ID, 'admin')
+    await page.goto(`/manage/${actId}?tab=tree`)
+    await page.locator('.el-table__row').filter({ hasText: '签到咨询' }).first()
+      .locator('.el-checkbox').first().click()
+    await expect(page.getByRole('button', { name: '批量操作（1）' })).toBeVisible()
+    await page.getByRole('button', { name: '选中同名' }).click()
+    await page.getByRole('button', { name: '批量操作（2）' }).click()
+    const dlg = page.locator('.el-dialog:visible').filter({ hasText: '批量修改 2 个岗位' })
+    await expect(dlg).toBeVisible()
+    const item = dlg.locator('.batch-item').filter({ hasText: '服务地点' })
+    await item.locator('.el-checkbox').click()
+    await item.locator('.batch-input input').fill('明德楼')
+    await dlg.getByRole('button', { name: /修改 2 个岗位的 1 项/ }).click()
+    await toast(page, '已修改 2 个岗位')
+    const d = await api(admin, 'GET', `/api/activities/${actId}`, undefined, 'admin')
+    const same = d.shifts.flatMap(g => g.positions).filter(p => p.name === '签到咨询')
+    expect(same.map(p => p.location)).toEqual(['明德楼', '明德楼'])
+    // 别的岗位没动
+    const other = d.shifts.flatMap(g => g.positions).find(p => p.name === '现场引导')
+    expect(other.location).toBe('世纪馆北门')
+  })
+
   test('审批：在「活动审批」页通过', async ({ asUser }) => {
     expect(actId, '上一步没建出活动').toBeTruthy()
     const page = await asUser(ADMIN_ID, 'admin')

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session as OrmSession
 from .. import ai, ai_files, config, locks
 from ..database import db_session
 from ..deps import require_manager
-from ..models import Activity, User
+from ..models import Activity, Position, User
 from ..perm import ensure_activity_manager
 from .screening import EDITABLE_FORM_STATUSES
 
@@ -93,3 +93,28 @@ def form_draft(activity_id: str, text: str = Form(""),
         raise HTTPException(409, "活动已公开，报名问卷不能再改")
     full, ex = _prepare(user, text, files, min_len=0)
     return _run(ai.form_draft, ex, act, full)
+
+
+@router.post("/activities/{activity_id}/posts-revise")
+def posts_revise(activity_id: str, text: str = Form(""), ids: str = Form(""),
+                 files: list[UploadFile] = File(default=[]),
+                 db: OrmSession = Depends(db_session),
+                 user: User = Depends(require_manager)):
+    """让 AI 改选中的岗位（ids 逗号分隔，空 = 全部岗位）。只回「原值 → 新值」的对比，
+    管理者逐条勾选后走批量修改接口保存。"""
+    act = _activity(db, user, activity_id)
+    if act.is_record():
+        raise HTTPException(409, "补记录活动不设岗位")
+    pool = [p for g in act.main_shifts() for p in g.real_positions()]
+    wanted = [x for x in ids.split(",") if x.strip()]
+    if wanted:
+        by_id = {p.id: p for p in pool}
+        if any(x not in by_id for x in wanted):
+            raise HTTPException(404, "选中的岗位不存在，请刷新后重试")
+        positions = [by_id[x] for x in dict.fromkeys(wanted)]
+    else:
+        positions = pool
+    if not positions:
+        raise HTTPException(400, "这个活动还没有岗位")
+    full, ex = _prepare(user, text, files, min_len=2)
+    return _run(ai.posts_revise, ex, act, positions, full)

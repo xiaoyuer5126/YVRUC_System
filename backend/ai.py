@@ -245,7 +245,7 @@ STRUCTURE_PROMPT = """你帮中国人民大学的志愿服务管理平台起草�
     "periods": [{{"start_time": "开始时间", "end_time": "结束时间"}}],
     "lock_hours": 开场前多少小时锁定名单（0～{lock_max} 的整数，按第一个时段算）。原文说了「提前多久确定名单 / 之后不能退出」就按原文换算成小时，如「活动前一天」写 24；没说写 {lock_default},
     "quota": 名额（正整数，原文没写就按分工合理估一个）,
-    "group_name": "岗位组（几个岗位同属一组时写，如「场内组」），没有就空",
+    "group_name": "岗位组：岗位组是共用一名组长的几个岗位。只有原文明确说这几个岗位归同一个组长管、或明确分了组（如「场内组」）时才写；分工相近、名字相似不算一组，拿不准就空",
     "location": "岗位地点，和活动地点一样就空",
     "service_task": "服务任务：到岗做什么，一两句话，必须写",
     "position_requirement": "岗位特有的要求（身高、外语、经验等），没有就空",
@@ -427,6 +427,156 @@ def structure_draft(act: Activity, text: str, images: list[str] = ()) -> dict:
     notes = _notes(data.get("notes"), _structure_missing(posts, trainings))
     notes += [f"「{n}」要参加的岗位没对上，先按全体参加放，请核对" for n in lost]
     return {"posts": posts, "trainings": trainings, "notes": notes}
+
+
+# ======================= 改已有的岗位 =======================
+
+REVISE_PROMPT = """你帮中国人民大学的志愿服务管理平台修改一场活动里已有的「岗位」。
+用户会用一句话说要怎么改（如「通州校区的岗位都限男生」「岗位名后面加上时段」），
+也可能贴来一份更新后的通知，让你对照着改。下面列出的是用户选中的岗位，只能改这些，
+不能新建、不能删除；用户没要求改的字段不要动，原值合适的也不要动。
+每个岗位可以给不同的新值，比如按各自的时段改名。今天是 {today}。
+
+活动信息：
+{activity}
+
+选中的岗位（json，no 是序号，time 是服务时段，只读；其余是当前值）：
+{posts}
+
+能改的字段和写法：
+- name：岗位名，不超过 128 字
+- location：岗位地点，空 = 用活动地点
+- waitlist_quota：候补名额，0～999 的整数
+- requirement_tags：硬性条件，写全这三项的新值：{{"性别": ["男" 或 "女"], "校区": [从 {campuses} 里选], "学段": [从 {stages} 里选]}}，不限的给空数组
+- service_task：服务任务（不能为空）；position_requirement：岗位要求；training_note：培训内容
+- needs_leader：true / false；leader_task：组长任务，needs_leader 为 true 时必须有
+- group_name：岗位组，共用一名组长的几个岗位写同一个组名；不分组给空
+- attire：none / issued / own（无要求 / 统一发放 / 自备）；attire_note：服装说明，attire 不为 none 时必须有
+- pay_optional：true / false（可选劳务）；pay_note：劳务标准，pay_optional 为 true 时必须有
+- note、hours_mode（fixed / checkin / none）、lock_hours（开场前几小时锁定名单，0～{lock_max}）：只有当前值里列了这几项的岗位才能改
+
+只输出一个 json 对象：
+{{
+  "changes": [{{"no": 岗位序号, "fields": {{"要改的字段": 新值}}}}],
+  "notes": ["没法照办、拿不准、需要用户自己确认的事，每条一句，最多 5 条"]
+}}
+没有要改的岗位就给空数组。"""
+
+REVISE_TEXT = {"name": 128, "location": 128, "group_name": 64, "leader_task": 256,
+               "attire_note": 256, "pay_note": 256, "service_task": 1000,
+               "position_requirement": 1000, "training_note": 1000, "note": 512}
+REVISE_BOOL = ("needs_leader", "pay_optional")
+# 挂在场次上的几项：只有普通岗位（一个岗位一场）能单独改；统一分配里分好的岗位，
+# 这几项是整批共用的，不交给模型
+REVISE_SHIFT_KEYS = ("note", "hours_mode", "lock_hours")
+
+
+def _revise_current(p) -> dict:
+    cur = {k: getattr(p, k) for k in
+           ("name", "location", "waitlist_quota", "service_task", "position_requirement",
+            "training_note", "needs_leader", "leader_task", "group_name", "attire",
+            "attire_note", "pay_optional", "pay_note")}
+    cur = {k: ("" if v is None else v) for k, v in cur.items()}
+    cur["requirement_tags"] = dict(p.requirement_tags or {})
+    if not p.shift.needs_assign():
+        g = p.shift
+        cur.update(note=g.note or "", hours_mode=g.hours_mode, lock_hours=g.lock_hours)
+    return cur
+
+
+def _revise_value(key: str, v, cur: dict):
+    """模型给的一个新值：收拾成能直接交给批量接口的样子；不认得的给 None（丢掉）。"""
+    if key in REVISE_TEXT:
+        if not isinstance(v, str):
+            return None
+        v = v.strip()[:REVISE_TEXT[key]]
+        return None if key in ("name", "service_task") and not v else v
+    if key in REVISE_BOOL:
+        return v if isinstance(v, bool) else None
+    if key == "waitlist_quota":
+        if isinstance(v, bool):
+            return None
+        try:
+            n = int(v)
+        except (TypeError, ValueError):
+            return None
+        return n if 0 <= n <= 999 else None
+    if key == "attire":
+        return v if v in ATTIRES else None
+    if key == "hours_mode":
+        return v if v in ATTACHED_HOURS else None
+    if key == "lock_hours":
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or int(v) != v:
+            return None
+        return int(v) if 0 <= v <= rules.LOCK_HOURS_MAX else None
+    if key == "requirement_tags":
+        if not isinstance(v, dict):
+            return None
+        # 只换性别、校区、学段；学院这类模型不管的条件原样留着
+        kept = {k: x for k, x in cur["requirement_tags"].items() if k not in POSITION_TAGS}
+        return {**kept, **_tags(v, POSITION_TAGS)}
+    return None
+
+
+def _same_tags(a: dict, b: dict) -> bool:
+    norm = lambda d: {k: sorted(v if isinstance(v, list) else [v])
+                      for k, v in (d or {}).items() if v}
+    return norm(a) == norm(b)
+
+
+def posts_revise(act: Activity, positions: list, text: str, images: list[str] = ()) -> dict:
+    """对照用户的要求，给选中的岗位出「原值 → 新值」。只出对比、不落库，
+    人逐条勾选后走批量修改接口保存。"""
+    rows, currents = [], []
+    for i, p in enumerate(positions, 1):
+        cur = _revise_current(p)
+        currents.append(cur)
+        row = {"no": i, "time": p.time_text(), **cur}
+        if p.shift.needs_assign():
+            row["batch"] = f"报名后统一分配「{p.shift.name}」里分好的岗位"
+        rows.append(row)
+    data = _chat(REVISE_PROMPT.format(today=_today(), activity=_activity_brief(act),
+                                      posts=json.dumps(rows, ensure_ascii=False),
+                                      campuses="、".join(config.CAMPUSES),
+                                      stages="、".join(config.STAGES),
+                                      lock_max=rules.LOCK_HOURS_MAX),
+                 text, images)
+    changes, seen = [], set()
+    for c in _list(data.get("changes"))[:300]:
+        if not isinstance(c, dict):
+            continue
+        no = _ref(c.get("no"))
+        if not no.isdigit() or not 1 <= int(no) <= len(positions) or no in seen:
+            continue
+        seen.add(no)
+        p, cur = positions[int(no) - 1], currents[int(no) - 1]
+        raw = c.get("fields") if isinstance(c.get("fields"), dict) else {}
+        fields, before = {}, {}
+        for key, v in raw.items():
+            if key not in cur:      # 不在能改的范围里（含统一分配岗位的场次项）
+                continue
+            new = _revise_value(key, v, cur)
+            if new is None:
+                continue
+            same = (_same_tags(new, cur[key]) if key == "requirement_tags"
+                    else new == cur[key])
+            if not same:
+                fields[key], before[key] = new, cur[key]
+        if fields:
+            changes.append({"id": p.id, "name": p.name, "time_text": p.time_text(),
+                            "batch": p.shift.name if p.shift.needs_assign() else "",
+                            "fields": fields, "before": before})
+    notes = _notes(data.get("notes"))
+    renamed = [x for x in changes if "name" in x["fields"]]
+    if renamed:
+        all_names = [q.name for g in act.main_shifts() for q in g.real_positions()]
+        if any(all_names.count(x["name"]) > 1 for x in renamed):
+            notes.insert(0, "改了同名岗位的名字：名字不再相同的岗位，在「按岗位看」和活动概览里"
+                            "会分开显示")
+        if any(x["batch"] for x in renamed):
+            notes.insert(0, "改了报名后统一分配里的岗位名：导入排班按岗位名对应，"
+                            "已导出的排班表要按新名字改")
+    return {"changes": changes, "notes": notes}
 
 
 # ======================= 报名问卷 =======================

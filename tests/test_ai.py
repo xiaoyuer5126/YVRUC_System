@@ -567,3 +567,56 @@ def test_pdf_页数上限(client, admin, model, monkeypatch):
                     files=[("files", ("长文.pdf", buf.getvalue(), "application/pdf"))])
     assert r.status_code == 400 and "超过 2 页" in r.json()["detail"], r.text
     assert not calls
+
+
+def test_岗位草稿_提示词要求岗位组默认留空(client, admin, model):
+    calls, replies = model
+    aid = make_draft(client, admin)
+    replies.append((200, json.dumps({"posts": [], "notes": []})))
+    r = client.post(f"/api/staff/ai/activities/{aid}/structure-draft", headers=admin,
+                    data={"text": TEXT})
+    assert r.status_code == 200, r.text
+    prompt = calls[0]["body"]["messages"][0]["content"]
+    assert "同一个组长管" in prompt and "拿不准就空" in prompt
+
+
+def test_让AI改_只出对比_只改选中的_不认得的丢掉(client, admin, db, model):
+    calls, replies = model
+    aid = make_draft(client, admin)                     # 已有一个「引导」
+    second = mk_post(client, admin, aid, name="引导", days=10).json()["id"]
+    third = mk_post(client, admin, aid, name="检录", days=11).json()["id"]
+    act = db.get(Activity, aid)
+    first = next(p.id for g in act.main_shifts() for p in g.real_positions()
+                 if p.id not in (second, third))
+    replies.append((200, json.dumps({"changes": [
+        {"no": 1, "fields": {"name": "引导（上午）", "location": "北门",   # 地点没变：不出
+                             "quota": 99,                                 # 名额不归它改
+                             "requirement_tags": {"性别": ["男"]},
+                             "lock_hours": 500}},                         # 超范围：丢掉
+        {"no": 2, "fields": {"name": "引导（下午）", "needs_leader": "yes"}},
+        {"no": 9, "fields": {"name": "不存在"}},
+    ], "notes": ["原文没说检录要不要改"]}, ensure_ascii=False)))
+    r = client.post(f"/api/staff/ai/activities/{aid}/posts-revise", headers=admin,
+                    data={"text": "岗位名后面加上时段，限男生", "ids": f"{first},{second}"})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    c1, c2 = d["changes"]
+    assert c1["id"] == first and c1["fields"] == {
+        "name": "引导（上午）", "requirement_tags": {"性别": ["男"]}}
+    assert c1["before"]["name"] == "引导"
+    assert c2["id"] == second and c2["fields"] == {"name": "引导（下午）"}
+    assert "分开显示" in d["notes"][0]
+    # 只把选中的两个岗位给了模型，检录不在里面
+    prompt = calls[0]["body"]["messages"][0]["content"]
+    assert prompt.count('"time":') == 2
+    # 只出对比，不落库
+    db.expire_all()
+    assert db.get(Activity, aid) and {p.name for g in db.get(Activity, aid).main_shifts()
+                                      for p in g.real_positions()} == {"引导", "检录"}
+
+
+def test_让AI改_选中的岗位不在本活动(client, admin, model):
+    aid = make_draft(client, admin)
+    r = client.post(f"/api/staff/ai/activities/{aid}/posts-revise", headers=admin,
+                    data={"text": "都限男生", "ids": "s_不存在"})
+    assert r.status_code == 404

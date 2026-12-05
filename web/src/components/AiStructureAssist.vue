@@ -1,4 +1,5 @@
-<!-- 智能起草岗位：草稿放在可改的预览里，管理者改好、点「按草稿新建」才逐条调
+<!-- 智能起草岗位：从岗位设置的「新建 → 智能起草」打开（show()），不放悬浮按钮——
+     那个按钮留给「让 AI 改」。草稿放在可改的预览里，管理者改好、点「按草稿新建」才逐条调
      新建岗位的接口——校验、审计和手建的一样。一条岗位一张卡，各带各的服务
      时段与自动锁定。
      培训、彩排挂在整个活动上，等岗位都建好了再建，好把要来的岗位对上：草稿里
@@ -6,7 +7,7 @@
      只新建、不碰已有的岗位。中途某一条被后端拦下就停在那儿：已建好的从预览里
      划掉，改好剩下的再点一次接着建。 -->
 <template>
-  <AiAssist ref="assist" title="智能起草岗位" :run="run"
+  <AiAssist ref="assist" title="智能起草岗位" :run="run" :fab="false"
             placeholder="把排班安排、立项书里的人员分工贴在这里，如：10 月 18 日 7:30-12:00，检录引导 6 人、颁奖礼仪 4 人（女生）；10 月 16 日晚 7 点全体彩排……"
             hint="根据材料起草岗位：一条岗位带自己的时段（可以多段）、名额与分工；培训、彩排挂到对应岗位上。增量新建，不改已有的岗位。">
     <template #preview>
@@ -73,6 +74,7 @@ const props = defineProps({ activityId: { type: String, required: true } })
 const emit = defineEmits(['created'])
 
 const assist = ref(null)
+defineExpose({ show: () => assist.value?.show() })
 // 可改的草稿：起草结果拷一份进来，预览里直接改它
 const posts = ref([])          // 岗位，每条带 key（只在这份草稿里用）
 const trainings = ref([])      // 培训/彩排，keys 是要来的岗位的 key

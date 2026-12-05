@@ -1,10 +1,11 @@
 <!-- 智能起草的入口：页面右侧偏上一个悬浮的圆按钮，点开右侧抽屉；调用方也可以用 show() 直接打开。
+     fab=false 时不放悬浮按钮，只能由调用方 show()：同一页上悬浮按钮只留一个。
      抽屉里贴原文 → 起草 → 看草稿（调用方的 #preview 插槽画）→ 调用方的 #footer
      按钮决定怎么用。平台只把草稿拿给人看：填进表单、建岗位都要管理者自己点。
      后端没配 AI 的 key（/api/auth/constants 的 ai_enabled）时整个不出现。 -->
 <template>
   <template v-if="enabled">
-    <el-tooltip :content="title" placement="left">
+    <el-tooltip v-if="fab" :content="fabTip || title" placement="left">
       <button type="button" class="ai-fab" :class="{ grabbing: isDragging }"
               :style="fabStyle" :aria-label="title"
               @pointerdown="onDown" @pointermove="onMove"
@@ -58,6 +59,8 @@ const props = defineProps({
   hint: { type: String, default: '' },
   placeholder: { type: String, default: '' },
   run: { type: Function, required: true },     // async (原文, 附件 File[]) => { …草稿, notes }
+  fab: { type: Boolean, default: true },
+  fabTip: { type: String, default: '' },       // 悬浮按钮上的提示，不给就用 title
 })
 
 const narrow = useNarrow()
