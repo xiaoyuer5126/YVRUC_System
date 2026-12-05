@@ -544,11 +544,15 @@ async function load() {
     vbConfirms.value = await api.get('/api/staff/vb-confirms')
     depts.value = await api.get('/api/staff/departments')
     duties.value = (await api.get('/api/staff/duty')).map(withForm)
+    // 模板那块在待审批列表上方，等它一起回来再交卷：它晚一步插入会把下面
+    // 的内容整体顶下去（定位见 focusOnApproval）。模板出错不拦整页加载和定位
+    await loadTemplates().catch(() => {})
   } finally { loading.value = false }
-  loadTemplates()
 }
 // 从活动管理页「去审批」跳来（?activity=活动 id）：滚到那一条并标出来，
-// 通过、驳回就在那张卡片上点
+// 通过、驳回就在那张卡片上点。这是唯一一个带定位的入口；侧栏「活动审批」、
+// 通知点开（值班、日报、时长、外联、补登，各自的落点见 msgcenter.page_for）
+// 都只打开这一页，不定位——那些卡片在别的板块里，没有可锚定的目标。
 const route = useRoute()
 const focusId = ref(String(route.query.activity || ''))
 // 早先的「新的志愿者反馈」通知点开是 ?tab=feedback：那个页签已挪到「意见反馈」
@@ -558,9 +562,48 @@ onMounted(async () => {
   if (!focusId.value) return
   await nextTick()
   const el = document.getElementById('approval-' + focusId.value)
-  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  if (el) focusOnApproval(el)
   else ElMessage.info('该活动已不在待审批列表中')
 })
+
+/** 把某一条审批滚到屏幕中间，并盯住它的位置直到稳定。
+ *
+ * 这条卡片上方还有值班卡片和「立项书、结项书模板」，两块都会晚一步插入，一
+ * 插入就把目标往下顶一截——只等接口回来滚一次，停下来的位置就是偏的。所以滚完
+ * 再盯一会儿：目标的纵向位置一变就重滚一次，连续稳住半秒就收手。
+ * 量的是目标在容器内容里的纵向位置（含 scrollTop），自己滚出来的位移不会算成
+ * 「上面又长了内容」。以后上面再加会异步加载的板块，这里也不用改。
+ */
+function focusOnApproval(el) {
+  const box = document.querySelector('.app-main') || document.scrollingElement
+  let lastTop = null
+  let lastChangeAt = performance.now()
+  let raf = 0
+  const startedAt = lastChangeAt
+  const stop = () => {
+    cancelAnimationFrame(raf)
+    document.removeEventListener('wheel', stop, true)
+    document.removeEventListener('touchstart', stop, true)
+  }
+  const tick = () => {
+    const top = el.getBoundingClientRect().top
+      - box.getBoundingClientRect().top + box.scrollTop
+    if (lastTop === null || Math.abs(top - lastTop) > 1) {
+      // 位置动了（多半是上面插进了内容）：重新对准，从这一刻重新计时
+      lastTop = top
+      lastChangeAt = performance.now()
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    } else if (performance.now() - lastChangeAt > 500
+               || performance.now() - startedAt > 5000) {
+      // 稳住半秒就停；盯满 5 秒也停，免得某个还在动的块把它无限拖住
+      return stop()
+    }
+    raf = requestAnimationFrame(tick)
+  }
+  document.addEventListener('wheel', stop, { capture: true, passive: true })
+  document.addEventListener('touchstart', stop, { capture: true, passive: true })
+  tick()
+}
 
 const docTemplates = ref(null)
 async function loadTemplates() {

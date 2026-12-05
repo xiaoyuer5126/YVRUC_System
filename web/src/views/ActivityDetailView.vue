@@ -632,7 +632,8 @@ const items = computed(() => {
                             || a.name.localeCompare(b.name, 'zh'))
 })
 
-/** 按岗位看：同名的普通岗位合成一组（可以分别报的几个时段），统一分配各自一组 */
+/** 按岗位看：同名的普通岗位合成一组（可以分别报的几个时段），统一分配各自一组。
+ * 组之间按组名排（统一分配的按它的叫法），组内各时段仍按时间。 */
 const roles = computed(() => {  // vuecheck: script-only（表格行与卡片由它排出）
   const by = new Map()
   for (const it of items.value) {
@@ -640,7 +641,11 @@ const roles = computed(() => {  // vuecheck: script-only（表格行与卡片由
     if (!by.has(k)) by.set(k, { key: k, name: it.name, slots: [] })
     by.get(k).slots.push(it)
   }
-  return [...by.values()]
+  const out = [...by.values()]
+  for (const r of out) {
+    r.slots.sort((a, b) => a.g.start_time.localeCompare(b.g.start_time))
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name, 'zh'))
 })
 
 /** 培训/彩排：活动上的那份没有「我要不要去、请没请假」，这些在各场次的
