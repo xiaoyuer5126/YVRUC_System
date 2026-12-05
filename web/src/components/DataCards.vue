@@ -101,6 +101,13 @@ watch(picked, (rows, old) => {
   emit('selection-change', rows)
 })
 
+/** 调用方直接设勾选（「选中同名」、保存后清空）；只认能勾的行 */
+function setPicked(list) {
+  const ok = new Set(pickableRows.value.map(keyOf))
+  keys.value = list.filter(k => ok.has(k))
+}
+defineExpose({ setPicked })
+
 function valueOf(row, key) {
   return key.split('.').reduce((o, k) => (o == null ? o : o[k]), row)
 }

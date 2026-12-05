@@ -158,9 +158,26 @@
           </div>
         </el-alert>
 
+        <!-- 勾选岗位后批量修改，或交给 AI 改。统一分配那一行本身不能勾（它是一批，
+             不是岗位），它下面分好的岗位可以勾 -->
+        <div v-if="postRows.length" class="toolbar">
+          <el-button type="primary" plain :disabled="!pickedRows.length || structureLocked"
+                     @click="batchDlg = true">批量操作（{{ pickedRows.length }}）</el-button>
+          <el-tooltip content="把和已勾岗位同名的其他时段一起勾上" placement="top">
+            <el-button :disabled="!pickedRows.length" @click="pickSameName">选中同名</el-button>
+          </el-tooltip>
+          <el-button v-if="aiOn" :disabled="structureLocked || isRecord || isOver"
+                     @click="aiRevise?.show()">让 AI 改</el-button>
+          <span v-if="structureLocked && !isOver" class="dim">批量修改要先进入调整状态</span>
+        </div>
+        <PostBatchDialog v-model="batchDlg" :activity-id="activityId" :rows="pickedRows"
+                         :campuses="campuses" :stages="stages" :colleges="colleges"
+                         @saved="afterBatch" />
         <!-- 一张岗位表，按开始时间排：普通岗位一行；报名后统一分配一行，截止后分好的
              岗位缩进列在它下面。窄屏同一份行数据铺成卡片 -->
-        <DataCards v-if="narrow && postRows.length" :rows="postRows" title-key="name"
+        <DataCards v-if="narrow && postRows.length" ref="postCards" :rows="postRows"
+                   title-key="name" row-key="key" :selectable="pickable"
+                   @selection-change="onPick"
                    :fields="[{ key: 'typeText', label: '类型' },
                              { key: 'timeText', label: '时段', hideEmpty: true },
                              { key: 'place', label: '地点' },
@@ -221,8 +238,10 @@
             </div>
           </template>
         </DataCards>
-        <el-table v-else-if="postRows.length" :data="postRows" row-key="key" size="small"
+        <el-table v-else-if="postRows.length" ref="postTable" :data="postRows" row-key="key"
+                  size="small" @selection-change="onPick"
                   :row-class-name="({ row }) => (row.kind === 'slot' ? 'sub-row' : '')">
+          <el-table-column type="selection" width="40" reserve-selection :selectable="pickable" />
           <el-table-column label="岗位组" width="110">
             <template #default="{ row }">
               <el-tag v-if="row.p?.group_name" size="small" effect="plain" type="warning">
@@ -335,7 +354,20 @@
         </el-table>
         <el-empty v-else :image-size="60"
                   description="暂无岗位，请点击下方「新建」添加（岗位自带服务时段）" />
-        <el-button style="width:100%;margin-top:12px" plain dashed
+        <!-- 配了 AI 时新建分两条路，和新建活动一样：手动创建 / 智能起草 -->
+        <el-dropdown v-if="aiOn && !structureLocked" trigger="click" class="new-post"
+                     @command="c => (c === 'ai' ? aiDraft?.show() : openPost(null))">
+          <el-button style="width:100%" plain dashed>
+            <el-icon><Plus /></el-icon>&nbsp;新建<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="manual">手动创建</el-dropdown-item>
+              <el-dropdown-item command="ai">智能起草</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <el-button v-else style="width:100%;margin-top:12px" plain dashed
                    :disabled="structureLocked" @click="openPost(null)">
           <el-icon><Plus /></el-icon>&nbsp;新建
         </el-button>
@@ -1591,13 +1623,6 @@
                            :items="positionDlg.editing?.attachments || []"
                            @changed="onMaterialChanged" />
         </el-form-item>
-        <!-- 同名的几条岗位是同一份安排的几个时段：改一处，别的跟着改；名额与时段各管各的 -->
-        <el-form-item v-if="positionDlg.editing && sameNameOthers.length" label="同名岗位">
-          <el-checkbox v-model="positionDlg.syncSame">
-            同时修改同名的其他「{{ positionDlg.editing.name }}」（{{ sameNameOthers.length }}
-            条，名额与时段各自保留）
-          </el-checkbox>
-        </el-form-item>
         </div>
       </el-form>
       <template #footer>
@@ -1904,9 +1929,13 @@
       </template>
     </el-dialog>
 
-    <!-- 智能起草场次岗位：只在「岗位设置」页签、能改结构的时候出现（草稿或调整中） -->
-    <AiStructureAssist v-if="tab === 'tree' && !isRecord && !isOver && !structureLocked"
-                       :activity-id="activityId" @created="loadAll" />
+    <!-- 智能起草岗位（新建 → 智能起草）与让 AI 改岗位（悬浮按钮）：只在「岗位设置」页签、
+         能改结构的时候出现（草稿或调整中） -->
+    <template v-if="tab === 'tree' && !isRecord && !isOver && !structureLocked">
+      <AiStructureAssist ref="aiDraft" :activity-id="activityId" @created="loadAll" />
+      <AiPostsRevise ref="aiRevise" :activity-id="activityId" :rows="pickedRows"
+                     :total="postRows.filter(pickable).length" @saved="afterBatch" />
+    </template>
 
     <!-- 基本信息编辑 -->
     <el-dialog v-model="editBase" title="编辑活动基本信息" width="620"
@@ -1930,6 +1959,8 @@ import { ElMessage, ElMessageBox, ElTag } from 'element-plus'
 import { api, download as dl, downloadExport, fmtDT, pageUrl, qrBase,
          uploadFile, withConflictConfirm } from '../api'
 import AiStructureAssist from '../components/AiStructureAssist.vue'
+import AiPostsRevise from '../components/AiPostsRevise.vue'
+import PostBatchDialog from '../components/PostBatchDialog.vue'
 import { loadRules, rules } from '../composables/platformRules'
 import AssignPanel from '../components/AssignPanel.vue'
 import CheckinPanel from '../components/CheckinPanel.vue'
@@ -2159,7 +2190,7 @@ const baseRange = ref([])
 const guardAttached = useCloseGuard(() => attForm.value)
 // 新建时切过类型也算改动：两份表单连同类型一起比
 const guardPosition = useCloseGuard(() => [positionDlg.value.kind, stationForm.value,
-  groupForm.value, positionDlg.value.copyFrom, positionDlg.value.syncSame])
+  groupForm.value, positionDlg.value.copyFrom])
 const guardNotify = useCloseGuard(() => notifyForm.value)
 const guardMove = useCloseGuard(() => moveForm.value)
 const guardWalkin = useCloseGuard(() => walkinForm.value)
@@ -2428,6 +2459,31 @@ const postRows = computed(() => {
   }
   return rows
 })
+// —— 勾选与批量修改 ——
+// 记 key 不记行：刷新后行是新对象，批量弹窗要拿到的是最新的岗位
+const pickedKeys = ref([])  // vuecheck: script-only（模板只通过 pickedRows 读）
+const pickedRows = computed(() => postRows.value.filter(r => pickedKeys.value.includes(r.key)))
+const pickable = row => row.kind !== 'assign'
+const batchDlg = ref(false)
+const aiOn = ref(false)
+const aiDraft = ref(null)
+const aiRevise = ref(null)
+const postTable = ref(null)
+const postCards = ref(null)
+function onPick(rows) { pickedKeys.value = rows.filter(pickable).map(r => r.key) }
+/** 已勾的岗位，把同名的其他时段也勾上：同名岗位一般是同一份安排分几个时段招人 */
+function pickSameName() {
+  const names = new Set(pickedRows.value.map(r => r.name))
+  const targets = postRows.value.filter(r => pickable(r) && names.has(r.name))
+  if (postCards.value) postCards.value.setPicked(targets.map(r => r.key))
+  for (const r of targets) postTable.value?.toggleRowSelection(r, true)
+}
+function afterBatch() {
+  postTable.value?.clearSelection()
+  postCards.value?.setPicked([])
+  pickedKeys.value = []
+  loadAll()
+}
 function trainingText(p) {
   const parts = []
   if (p.training_note) parts.push(p.training_note)
@@ -2547,15 +2603,6 @@ const attachedOf = p => (act.value?.trainings || [])
   .filter(t => !t.applies_to_positions.length
     || t.applies_to_positions.includes(p.id))
 
-// 同名的其他岗位：改一条时可以顺手改它们（名额与时段各自保留）。
-// 普通岗位与分配岗位各在各自的池子里找，两边走的不是同一组接口
-const sameNameOthers = computed(() => {
-  const ed = positionDlg.value.editing
-  if (!ed || isAssign.value) return []
-  const pool = isPost.value ? posts.value.map(x => x.p)
-    : assignShifts.value.flatMap(g => g.positions)
-  return pool.filter(p => !p.is_placeholder && p.name === ed.name && p.id !== ed.id)
-})
 // 有人候补转正待本人确认：页签上挂个叹号，看的是整个活动，不随筛选变
 const promoPending = computed(
   () => (roster.value.waitlist || []).some(w => w.status === 'pending_confirm'))
@@ -2592,7 +2639,7 @@ const emptyGroup = () => ({
 /** 编辑一批「统一分配」。新建走 openPost(null) 再在弹窗顶部切类型。 */
 function openShift(g) {
   positionDlg.value = { visible: true, editing: g, kind: 'assign', groupId: '',
-                        copyFrom: '', syncSame: false }
+                        copyFrom: '' }
   stationForm.value = emptyStation()
   groupForm.value = {
     name: g.name,
@@ -2955,7 +3002,7 @@ function switchKind(v) {
 }
 function openPost(st) {
   positionDlg.value = { visible: true, editing: st, kind: 'post', groupId: '',
-                        copyFrom: '', syncSame: false }
+                        copyFrom: '' }
   stationForm.value = st ? stationOf(st) : emptyStation()
   groupForm.value = emptyGroup()
 }
@@ -2963,7 +3010,7 @@ function openPost(st) {
 /** 新建 / 编辑统一分配下的一个分配岗位：时段是整批的，不在这里填。 */
 function openStation(st, g) {
   positionDlg.value = { visible: true, editing: st, kind: 'slot', groupId: g.id,
-                        copyFrom: '', syncSame: false }
+                        copyFrom: '' }
   stationForm.value = st ? stationOf(st) : emptyStation()
 }
 /** 复制一个分配岗位：把字段预填进「添加分配岗位」弹窗，改完再保存。
@@ -3020,17 +3067,7 @@ async function saveStation() {
     const ed = positionDlg.value.editing
     if (ed) {
       const d = await api.patch(`/api/staff/${group}/${ed.id}`, body)
-      if (positionDlg.value.syncSame) {
-        const shared = { ...body }        // 名额、候补与时段是各条岗位自己的
-        delete shared.quota
-        delete shared.waitlist_quota
-        delete shared.periods
-        for (const o of sameNameOthers.value) {
-          await api.patch(`/api/staff/${group}/${o.id}`, shared)
-        }
-      }
-      ElMessage.success(positionDlg.value.syncSame
-        ? `已保存，同名的其他 ${sameNameOthers.value.length} 条岗位一并修改` : '已保存')
+      ElMessage.success('已保存')
       // 同组岗位时段不一致：保存照常，提醒一句组长可能顾不全
       if (d.warning) ElMessage.warning(d.warning)
       positionDlg.value.visible = false
@@ -3090,6 +3127,7 @@ onMounted(async () => {
   const [c, cl] = await Promise.all([api.get('/api/auth/constants'),
                                      api.get('/api/staff/colleges')])
   modes.value = c.recruit_modes
+  aiOn.value = !!c.ai_enabled
   colleges.value = cl.colleges || []
   campuses.value = c.campuses || []
   stages.value = c.stages || []
@@ -3850,6 +3888,8 @@ function toISO(v) {
 </script>
 
 <style scoped>
+/* 新建按钮在下拉里：下拉本身是行内的，撑满一行才和没配 AI 时那个按钮一样宽 */
+.new-post { display: flex; width: 100%; margin-top: 12px; }
 .walkin-sum { margin: 0 0 8px; }
 .walkin-opts { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
 .conflict-note { margin: 0 0 12px; line-height: 1.6; }
