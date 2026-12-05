@@ -15,16 +15,14 @@
     <el-input v-else-if="q.kind === 'text'" v-model="answers[q.id]"
               type="textarea" :rows="2" maxlength="2000" show-word-limit />
     <div v-else v-file-drop="{ disabled: uploading === q.id }" class="file-row">
-      <el-upload :show-file-list="false" :http-request="uploader(q)" :accept="accept">
-        <el-button size="small" plain :loading="uploading === q.id">
-          {{ t(files[q.id] ? '重新上传' : '上传文件') }}
-        </el-button>
+      <el-upload :show-file-list="false" :http-request="uploader(q)" :accept="accept"
+                 :disabled="uploading === q.id" class="file-up">
+        <UploadBox small :loading="uploading === q.id"
+                   :what="files[q.id] ? t('（替换已传的文件）') : ''"
+                   :tip="rules ? t('单个不超过 {0}MB，本活动最多传 {1} 个、合计 {2}MB；可传 {3}',
+                                   [rules.max_mb, rules.max_count, rules.total_mb, rules.exts.join(' / ')]) : ''" />
       </el-upload>
-      <span v-if="files[q.id]" class="dim">{{ files[q.id] }}</span>
-      <div v-if="rules" class="dim file-tip">
-        {{ t('单个不超过 {0}MB，本活动最多传 {1} 个、合计 {2}MB；可传 {3}',
-             [rules.max_mb, rules.max_count, rules.total_mb, rules.exts.join(' / ')]) }}
-      </div>
+      <span v-if="files[q.id]" class="dim">{{ t('已上传：{0}', [files[q.id]]) }}</span>
     </div>
   </el-form-item>
 </template>
@@ -35,6 +33,7 @@ import { ElMessage } from 'element-plus'
 import { acceptOf, answerFileRules } from '../composables/answerFile'
 import { uploadTo } from '../composables/uploadImage'
 import { t } from '../i18n'
+import UploadBox from './UploadBox.vue'
 
 const props = defineProps({
   questions: { type: Array, default: () => [] },
@@ -108,7 +107,6 @@ defineExpose({ collect })
 </script>
 
 <style scoped>
-.file-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.file-tip { width: 100%; line-height: 1.5; }
+.file-row { display: flex; flex-direction: column; gap: 4px; width: 100%; }
 .reused-note { margin-bottom: 12px; }
 </style>

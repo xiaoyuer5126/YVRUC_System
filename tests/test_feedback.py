@@ -21,7 +21,7 @@ def test_提交成功且本人看得到(client, take_student, db):
                        ("files", ("b.jpg", JPG, "image/jpeg"))])
     assert r.status_code == 200, r.text
     fb = r.json()
-    assert fb["status"] == "open" and len(fb["images"]) == 2
+    assert fb["status"] == "open" and len(fb["files"]) == 2
 
     mine = client.get("/api/feedback/mine", headers=me).json()
     assert [x["id"] for x in mine] == [fb["id"]]
@@ -126,7 +126,7 @@ def test_截图下载权限(client, take_student, admin, db):
     me = login(client, take_student())
     other = login(client, take_student())
     fb = _submit(client, me, files=[("files", ("s.png", PNG, "image/png"))]).json()
-    path = fb["images"][0]["url"]
+    path = fb["files"][0]["url"]
 
     # 本人：带头与换票直链都能看
     r = client.get(path, headers=me)

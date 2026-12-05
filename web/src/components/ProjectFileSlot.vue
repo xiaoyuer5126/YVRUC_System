@@ -22,9 +22,9 @@
     <div v-if="hint" class="dim">{{ hint }}</div>
     <!-- 拖进来、粘进来的全是 png/jpg 图片而这一格收 PDF 时，走「多张图片合成 PDF」 -->
     <div v-if="canUpload" v-file-drop="{ input: dropTarget, disabled: busy }" class="pf-btns">
-      <el-upload :show-file-list="false" :before-upload="upload"
-                 :accept="exts.map(e => '.' + e).join(',')">
-        <el-button size="small" :loading="busy">{{ file ? '更换' : '上传' }}{{ label }}</el-button>
+      <el-upload :show-file-list="false" :before-upload="upload" :disabled="busy"
+                 :accept="exts.map(e => '.' + e).join(',')" class="pf-up">
+        <UploadBox small :what="(file ? '（替换）' : '') + label" :tip="typeHint" :loading="busy" />
       </el-upload>
       <!-- 收 PDF 的格子：拍了好几页照片的，挑好顺序在这里合成一份 PDF -->
       <template v-if="canMerge">
@@ -33,8 +33,7 @@
                @change="onPicked" />
       </template>
     </div>
-    <div v-if="canUpload" class="dim">{{ typeHint }}</div>
-    <div v-else-if="block" class="dim">{{ block }}</div>
+    <div v-if="!canUpload && block" class="dim">{{ block }}</div>
 
     <el-dialog v-model="merge.visible" :title="`多张图片合成${label}`"
                :width="narrow ? '94%' : '520'" append-to-body
@@ -68,6 +67,7 @@ import { download, fmtDT, uploadFile } from '../api'
 import { imagesToPdf } from '../composables/imagesToPdf'
 import { useNarrow } from '../composables/useNarrow'
 import { useCloseGuard } from '../composables/closeGuard'
+import UploadBox from './UploadBox.vue'
 
 const props = defineProps({
   activityId: { type: String, default: '' },
@@ -89,7 +89,8 @@ const LIMIT_MB = 50
 // 上传按钮下面直接写清收什么、多大：类型由后端给，大小与这里拦的一致
 const typeHint = computed(() => {
   const types = props.exts.length ? props.exts.join('/') + '，' : ''
-  return `${types}单份不超过 ${LIMIT_MB}MB`
+  // 收 PDF 也收图片的格子：拖进来的全是图片就走合成 PDF（见 dropTarget）
+  return `${types}单份不超过 ${LIMIT_MB}MB` + (canMerge.value ? '；拖入多张照片自动合成 PDF' : '')
 })
 
 const narrow = useNarrow()
@@ -187,7 +188,8 @@ function sizeText(bytes) {
 .pf-slot { display: flex; flex-direction: column; gap: 8px; padding: 8px 0; }
 .pf-head { display: flex; align-items: center; gap: 8px; }
 .pf-file { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.pf-btns { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pf-btns { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.pf-up { width: 100%; }
 .pf-page { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .pf-thumb { width: 48px; height: 48px; object-fit: cover; border-radius: 4px;
             border: 1px solid #eceef1; flex: none; }

@@ -45,7 +45,7 @@
         </div>
         <div v-if="f.contact" class="meta"><span class="dim">联系方式：</span>{{ f.contact }}</div>
         <div class="text">{{ f.content }}</div>
-        <FeedbackShots :images="f.images" />
+        <FeedbackFiles :files="f.files" />
         <div v-if="f.status === 'handled'" class="reply">
           <div class="dim">{{ f.handled_by_name || '处理人' }} 回复于 {{ fmtDT(f.handled_at) }}</div>
           <div class="text">{{ f.reply }}</div>
@@ -73,7 +73,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, fmtDT } from '../api'
 import { useNarrow } from '../composables/useNarrow'
 import { useCloseGuard } from '../composables/closeGuard'
-import FeedbackShots from './FeedbackShots.vue'
+import FeedbackFiles from './FeedbackFiles.vue'
 import Pager from './Pager.vue'
 
 const SIZE = 20

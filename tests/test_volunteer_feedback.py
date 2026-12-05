@@ -361,7 +361,7 @@ def test_截图下载权限覆盖外联部(client, admin, take_student, liaison)
     vol = _submit(client, me, files=[("files", ("v.png", PNG, "image/png"))]).json()
     plat = client.post("/api/feedback", headers=me, data={"content": "平台"},
                        files=[("files", ("p.png", PNG, "image/png"))]).json()
-    vpath, ppath = vol["images"][0]["url"], plat["images"][0]["url"]
+    vpath, ppath = vol["files"][0]["url"], plat["files"][0]["url"]
     core = login(client, LIAISON_CORE)
     assert client.get(dl_url(client, core, vpath)).status_code == 200
     assert client.get(dl_url(client, me, vpath)).status_code == 200
@@ -371,6 +371,44 @@ def test_截图下载权限覆盖外联部(client, admin, take_student, liaison)
     assert client.get(ppath, headers=core).status_code == 404
     assert client.get(vpath, headers=login(client, LIAISON_MEMBER)).status_code == 404
     assert client.get(vpath, headers=login(client, take_student())).status_code == 404
+
+
+DOCX = b"PK\x03\x04" + b"\x00" * 64
+PDF = b"%PDF-1.4\n" + b"\x00" * 64
+
+
+def test_志愿反馈附件收图片PDF与Word_Excel(client, take_student, liaison):
+    me = login(client, take_student())
+    r = _submit(client, me, files=[
+        ("files", ("安排.docx", DOCX, "application/octet-stream")),
+        ("files", ("名单.xlsx", DOCX, "application/octet-stream")),
+        ("files", ("说明.pdf", PDF, "application/pdf"))])
+    assert r.status_code == 200, r.text
+    got = r.json()["files"]
+    assert [f["title"] for f in got] == ["安排.docx", "名单.xlsx", "说明.pdf"]
+    # 文档当下载发，不在浏览器里内联打开
+    resp = client.get(dl_url(client, me, got[0]["url"]))
+    assert resp.status_code == 200
+    assert resp.headers["content-disposition"].startswith("attachment")
+
+
+def test_志愿反馈附件的格式份数与大小(client, take_student, liaison):
+    me = login(client, take_student())
+    # 老格式 .doc 不收；改了后缀的不是 Word
+    assert _submit(client, me, files=[("files", ("a.doc", DOCX, "application/msword"))]
+                   ).status_code == 400
+    assert _submit(client, me, files=[("files", ("a.docx", b"<html>", "application/octet-stream"))]
+                   ).status_code == 400
+    assert _submit(client, me, files=[("files", (f"{i}.pdf", PDF, "application/pdf"))
+                                      for i in range(config.FEEDBACK_MAX_IMAGES + 1)]
+                   ).status_code == 400
+    big = PDF + b"\x00" * config.FEEDBACK_MAX_FILE_BYTES
+    assert _submit(client, me, files=[("files", ("big.pdf", big, "application/pdf"))]
+                   ).status_code == 400
+    # 比截图上限大、没过附件上限的收
+    mid = PDF + b"\x00" * config.FEEDBACK_MAX_IMAGE_BYTES
+    assert _submit(client, me, files=[("files", ("mid.pdf", mid, "application/pdf"))]
+                   ).status_code == 200
 
 
 # ======================= 关联活动 =======================

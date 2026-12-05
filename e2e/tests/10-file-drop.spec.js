@@ -1,7 +1,7 @@
 // 上传位的拖拽、粘贴（v-file-drop）：截图粘进意见反馈正文框就成了截图附件；剪贴板里带文字时
 // 照常粘文字不当附件；文件拖到上传位上松手即上传，格式不收的提示、不进列表。
 // 校外时长补登里截图粘进服务描述框归到证明材料，照片拖到「活动照片」那一格。
-// 都只放进待提交列表，不点提交，不改数据。
+// 鼠标停在哪个上传框上，Ctrl+V 就粘进哪个框。都只放进待提交列表，不点提交，不改数据。
 import { test, expect, api, login, ADMIN_ID, dialog, toast, PNG } from '../lib.js'
 
 let studentId
@@ -74,6 +74,26 @@ test('意见反馈：截图粘进正文框成为附件，带文字的照常粘�
   await expect(shots).toHaveCount(2)
 })
 
+test('志愿问题：附件收 PDF 和截图，切回平台问题只留截图', async ({ asUser }) => {
+  const page = await asUser(studentId)
+  await page.goto('/square')
+  await page.getByTitle('意见反馈').first().click()
+  const box = dialog(page, '意见反馈')
+  await box.getByText('反馈志愿问题').click()
+  await expect(box.getByText('附件（可选')).toBeVisible()
+  const text = box.locator('textarea').first()
+  const items = box.locator('.el-upload-list__item')
+
+  await drop(text, [['活动安排.pdf', 'application/pdf']])
+  expect(await paste(text, [['image.png', 'image/png']])).toBe(true)
+  await expect(items).toHaveCount(2)
+  await expect(items.first()).toContainText('活动安排.pdf')
+
+  await box.getByText('反馈平台问题').click()
+  await toast(page, '平台问题只能附截图')
+  await expect(items).toHaveCount(1)
+})
+
 test('校外时长补登：截图粘进服务描述归证明材料，照片拖到活动照片那一格', async ({ asUser }) => {
   const page = await asUser(studentId)
   await page.goto('/hours')
@@ -89,5 +109,14 @@ test('校外时长补登：截图粘进服务描述归证明材料，照片拖�
 
   await drop(item('活动照片'), [['现场.png', 'image/png'], ['合影.png', 'image/png']])
   await expect(item('活动照片').locator('.el-upload-list__item')).toHaveCount(2)
+  await expect(item('证明材料').locator('.el-upload-list__item')).toHaveCount(1)
+
+  // 鼠标指着哪个框就粘进哪个框：焦点还在服务描述框里（那里粘本该归证明材料），
+  // 鼠标停在活动照片的加号卡片上，就归活动照片
+  const photoCard = item('活动照片').locator('.el-upload--picture-card')
+  await photoCard.hover()
+  await expect(photoCard).toContainText('粘贴到这里')
+  expect(await paste(item('服务描述').locator('textarea'), [['image.png', 'image/png']])).toBe(true)
+  await expect(item('活动照片').locator('.el-upload-list__item')).toHaveCount(3)
   await expect(item('证明材料').locator('.el-upload-list__item')).toHaveCount(1)
 })

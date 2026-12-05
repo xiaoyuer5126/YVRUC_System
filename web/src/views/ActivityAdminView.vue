@@ -464,12 +464,15 @@
                          :disabled="isOver" @click="startAssign('preview')">
                 <el-icon><MagicStick /></el-icon>&nbsp;一键分配岗位
               </el-button>
-              <!-- 排班表直接拖到按钮上也能导入 -->
-              <el-button v-file-drop="{ onFiles: dropImport, accept: '.xlsx', paste: false,
-                                        disabled: isOver }"
-                         plain :disabled="isOver" @click="startAssign('import')">
-                导入排班
-              </el-button>
+              <!-- 排班表直接拖到按钮上也能导入；这一排都是按钮，不换成上传框 -->
+              <el-tooltip content="也可以把排班表直接拖到这个按钮上" placement="top"
+                          :disabled="narrow">
+                <el-button v-file-drop="{ onFiles: dropImport, accept: '.xlsx', paste: false,
+                                          disabled: isOver }"
+                           plain :disabled="isOver" @click="startAssign('import')">
+                  导入排班
+                </el-button>
+              </el-tooltip>
             </template>
             <RefreshBar :load="refreshRoster" :at="rosterAt" />
             <el-button type="success" plain :disabled="hoursFrozen"
@@ -1892,10 +1895,10 @@
                          @click="notifyForm.files.splice(i, 1)">移除</el-button>
             </div>
             <el-upload v-if="notifyForm.files.length < NOTIFY_FILE_LIMIT" :show-file-list="false"
-                       :http-request="uploadNotifyFile">
-              <el-button size="small" :loading="notifyDlg.uploading">上传附件</el-button>
+                       :http-request="uploadNotifyFile" :disabled="notifyDlg.uploading">
+              <UploadBox small what="附件" :loading="notifyDlg.uploading"
+                         :tip="`最多 ${NOTIFY_FILE_LIMIT} 个，志愿者在平台「消息通知」里下载`" />
             </el-upload>
-            <div class="dim">最多 {{ NOTIFY_FILE_LIMIT }} 个，志愿者在平台「消息通知」里下载</div>
           </div>
         </el-form-item>
         <el-form-item label="">
@@ -1968,6 +1971,7 @@ import AiPostsRevise from '../components/AiPostsRevise.vue'
 import PostBatchDialog from '../components/PostBatchDialog.vue'
 import { loadRules, rules } from '../composables/platformRules'
 import AssignPanel from '../components/AssignPanel.vue'
+import UploadBox from '../components/UploadBox.vue'
 import CheckinPanel from '../components/CheckinPanel.vue'
 import RefreshBar from '../components/RefreshBar.vue'
 import AttirePanel from '../components/AttirePanel.vue'

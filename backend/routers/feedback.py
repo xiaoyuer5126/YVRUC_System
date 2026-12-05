@@ -6,7 +6,8 @@
   会长团（scheduled.remind_stale_feedback）；列进部长的每晚日报。可以匿名：处理方
   的接口一律不返回提交人，通知与通知记录里也不出现（见 _notify_vb_handlers）。
 
-截图跟学习材料存在同一个目录、同一张 Attachment 表（owner_type="feedback"），
+平台问题收截图，志愿反馈收附件（图片、PDF、Word、Excel），都最多 3 份。
+截图和附件跟学习材料存在同一个目录、同一张 Attachment 表（owner_type="feedback"），
 下载单独一个接口：材料的下载接口按活动判权，反馈不属于任何活动，塞进去只会
 让那边的判断多一条岔路。
 """
@@ -27,7 +28,7 @@ from ..deps import current_user, current_user_download, require_admin
 from ..models import (Activity, Application, Attachment, Enrollment, Feedback, User,
                       iso, like_pattern, now, uid)
 from ..notify import notify
-from ..uploads import IMAGE_TYPES
+from ..uploads import DOC_TYPES, IMAGE_TYPES
 
 router = APIRouter(prefix="/api", tags=["feedback"])
 log = logging.getLogger(__name__)
@@ -37,7 +38,7 @@ RATE_WINDOW_SECONDS = 3600
 MATERIAL_DIR = config.MATERIAL_DIR
 
 
-def _shots(db: OrmSession, ids: list[str]) -> dict[str, list[dict]]:
+def _files(db: OrmSession, ids: list[str]) -> dict[str, list[dict]]:
     out: dict[str, list[dict]] = {i: [] for i in ids}
     if not ids:
         return out
@@ -58,7 +59,7 @@ def _activity_brief(db: OrmSession, activity_id: str | None) -> dict | None:
     return {"id": act.id, "title": act.title} if act is not None else None
 
 
-def _out(db: OrmSession, fb: Feedback, shots: list[dict], *,
+def _out(db: OrmSession, fb: Feedback, attached: list[dict], *,
          submitter: User | None = None, handler: User | None = None) -> dict:
     """一条反馈摊成前端要的字段。
 
@@ -68,7 +69,7 @@ def _out(db: OrmSession, fb: Feedback, shots: list[dict], *,
     d = {"id": fb.id, "category": fb.category, "content": fb.content,
          "status": fb.status, "status_label": fb.status_label(),
          "reply": fb.reply or "", "handled_at": iso(fb.handled_at),
-         "created_at": iso(fb.created_at), "images": shots}
+         "created_at": iso(fb.created_at), "files": attached}
     if fb.category == "volunteer":
         d.update(kind=fb.kind, kind_label=fb.kind_label(), anonymous=fb.anonymous,
                  contact=fb.contact or "",
@@ -117,7 +118,7 @@ async def submit_feedback(content: str = Form(""),
                           files: list[UploadFile] = File(default=[]),
                           db: OrmSession = Depends(db_session),
                           user: User = Depends(current_user)):
-    """提交一条反馈，可附最多 3 张截图（一次表单提交，要么全进要么全不进）。
+    """提交一条反馈，平台问题可附最多 3 张截图，志愿反馈可附最多 3 份附件（一次表单提交，要么全进要么全不进）。
 
     category=platform 是平台问题；volunteer 是志愿反馈，意见类型必选，关联活动、
     联系方式、匿名选填。两类走同一个接口：操作日志只记接口不记正文，分不出
@@ -152,17 +153,22 @@ async def submit_feedback(content: str = Form(""),
         raise HTTPException(429, f"每小时最多提交 {rules.FEEDBACK_PER_HOUR} 条反馈，"
                                  f"请稍后再试")
 
-    images = await uploads.read_files(files, label="截图", exts=IMAGE_TYPES,
-                                     max_count=config.FEEDBACK_MAX_IMAGES,
-                                     max_bytes=config.FEEDBACK_MAX_IMAGE_BYTES)
+    if volunteer:
+        picked = await uploads.read_files(files, label="附件", exts=DOC_TYPES,
+                                         max_count=config.FEEDBACK_MAX_IMAGES,
+                                         max_bytes=config.FEEDBACK_MAX_FILE_BYTES)
+    else:
+        picked = await uploads.read_files(files, label="截图", exts=IMAGE_TYPES,
+                                         max_count=config.FEEDBACK_MAX_IMAGES,
+                                         max_bytes=config.FEEDBACK_MAX_IMAGE_BYTES)
 
     fb = Feedback(id=uid("fb"), user_id=user.id, content=text, category=category)
     if volunteer:
         fb.kind, fb.contact, fb.anonymous = kind, contact, anonymous
         fb.activity_id = act.id if act is not None else None
     db.add(fb)
-    # activity_id 留空：截图不属于任何活动，挂上活动会被活动的材料清理和权限判断带走
-    uploads.save_files(db, images, owner_type=OWNER, owner_id=fb.id,
+    # activity_id 留空：截图和附件不属于任何活动，挂上活动会被活动的材料清理和权限判断带走
+    uploads.save_files(db, picked, owner_type=OWNER, owner_id=fb.id,
                        uploaded_by=user.id)
     if not fb.anonymous:
         # 匿名的不留审计：审计的操作人就是提交人，会长团在审计日志里看得到。
@@ -171,9 +177,9 @@ async def submit_feedback(content: str = Form(""),
         audit_log(db, actor=user, action="feedback", target_type="feedback",
                   target_id=fb.id,
                   target_label=fb.kind_label() if volunteer else text[:40],
-                  summary=(f"提交志愿反馈（{fb.kind_label()}，截图 {len(images)} 张）"
+                  summary=(f"提交志愿反馈（{fb.kind_label()}，附件 {len(picked)} 份）"
                            if volunteer else
-                           f"提交意见反馈（{len(text)} 字，截图 {len(images)} 张）"))
+                           f"提交意见反馈（{len(text)} 字，截图 {len(picked)} 张）"))
     db.commit()
     # 提交之后的推送是同步外呼（一条最多等 8 秒），放到线程池里做：
     # 这是 async 处理函数，直接调会把整个事件循环卡住，同一进程的请求全跟着等
@@ -181,7 +187,7 @@ async def submit_feedback(content: str = Form(""),
         await run_in_threadpool(_notify_vb_handlers, db, fb, user)
     else:
         await run_in_threadpool(_notify_admins, db, fb, user)
-    return _out(db, fb, _shots(db, [fb.id])[fb.id])
+    return _out(db, fb, _files(db, [fb.id])[fb.id])
 
 
 def _pickable(db: OrmSession, act: Activity, user: User) -> bool:
@@ -282,15 +288,15 @@ def my_feedback(db: OrmSession = Depends(db_session),
     """我提交过的反馈与回复（两类都在），最新的在前。"""
     rows = (db.query(Feedback).filter(Feedback.user_id == user.id)
             .order_by(Feedback.created_at.desc()).limit(50).all())
-    shots = _shots(db, [r.id for r in rows])
-    return [_out(db, r, shots[r.id]) for r in rows]
+    attached = _files(db, [r.id for r in rows])
+    return [_out(db, r, attached[r.id]) for r in rows]
 
 
 @router.get("/feedback/files/{attachment_id}")
 def feedback_file(attachment_id: str, db: OrmSession = Depends(db_session),
                   user: User = Depends(current_user_download)):
-    """看截图：提交人本人、管理员；志愿反馈的截图另加对外联络部骨干、部长。
-    别人一律 404，不透露这张图存不存在。"""
+    """看截图、附件：提交人本人、管理员；志愿反馈的附件另加对外联络部骨干、部长。
+    别人一律 404，不透露这份文件存不存在。"""
     row = db.get(Attachment, attachment_id)
     if row is None or row.owner_type != OWNER:
         raise HTTPException(404, "文件不存在")
@@ -303,10 +309,10 @@ def feedback_file(attachment_id: str, db: OrmSession = Depends(db_session),
     if not path.is_file():
         raise HTTPException(404, "文件已丢失")
     ext = row.stored_name.rsplit(".", 1)[-1]
-    # 内联返回：前端直接当图片显示，不弹下载
+    # 图片内联返回，前端直接当缩略图显示；PDF、Word、Excel 当下载
     return downloads.file_response(
-        path, row.title, kind="inline",
-        media_type=IMAGE_TYPES.get(ext, "application/octet-stream"))
+        path, row.title, kind="inline" if ext in IMAGE_TYPES else "attachment",
+        media_type=DOC_TYPES.get(ext, "application/octet-stream"))
 
 
 # ======================= 管理员：平台问题 =======================
@@ -332,10 +338,10 @@ def list_feedback(status: str = "", page: int = 1, size: int = 20,
     total = q.count()
     rows = (q.order_by(Feedback.created_at.desc())
             .offset((page - 1) * size).limit(size).all())
-    shots = _shots(db, [r.id for r in rows])
+    attached = _files(db, [r.id for r in rows])
     people = {u.id: u for u in db.query(User).filter(User.id.in_(
         {r.user_id for r in rows} | {r.handled_by for r in rows if r.handled_by}))}
-    items = [_out(db, r, shots[r.id], submitter=people.get(r.user_id),
+    items = [_out(db, r, attached[r.id], submitter=people.get(r.user_id),
                   handler=people.get(r.handled_by or "")) for r in rows]
     open_count = db.query(Feedback).filter(Feedback.category == "platform",
                                            Feedback.status == "open").count()
@@ -373,8 +379,8 @@ def handle_feedback(feedback_id: str, body: HandleBody,
               summary=("修改反馈回复" if again else "处理意见反馈")
               + (f"（：{reply[:200]}）" if reply else ""))
     db.commit()
-    shots = _shots(db, [fb.id])
-    return _out(db, fb, shots[fb.id], submitter=submitter, handler=user)
+    attached = _files(db, [fb.id])
+    return _out(db, fb, attached[fb.id], submitter=submitter, handler=user)
 
 
 # ======================= 对外联络部、会长团与管理员：志愿反馈 =======================
@@ -410,14 +416,14 @@ def list_volunteer_feedback(status: str = "", kind: str = "", activity_id: str =
     total = q.count()
     rows = (q.order_by(Feedback.created_at.desc())
             .offset((page - 1) * size).limit(size).all())
-    shots = _shots(db, [r.id for r in rows])
+    attached = _files(db, [r.id for r in rows])
     # 匿名的提交人不查：查都不查，就不会有哪条路径把他带出去
     want = ({r.user_id for r in rows if not r.anonymous}
             | {r.handled_by for r in rows if r.handled_by})
     people = {u.id: u for u in db.query(User).filter(User.id.in_(want or ["__none__"]))}
     items = []
     for r in rows:
-        d = _out(db, r, shots[r.id],
+        d = _out(db, r, attached[r.id],
                  submitter=people.get(r.user_id) if not r.anonymous else None,
                  handler=people.get(r.handled_by or ""))
         if r.anonymous:
@@ -467,8 +473,8 @@ def reply_volunteer_feedback(feedback_id: str, body: HandleBody,
               target_id=fb.id, target_label=fb.kind_label(),
               summary="修改志愿反馈回复" if again else "回复志愿反馈")
     db.commit()
-    shots = _shots(db, [fb.id])
-    d = _out(db, fb, shots[fb.id], handler=user,
+    attached = _files(db, [fb.id])
+    d = _out(db, fb, attached[fb.id], handler=user,
              submitter=None if fb.anonymous else submitter)
     if fb.anonymous:
         d["user"] = None

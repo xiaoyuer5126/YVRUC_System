@@ -11,7 +11,9 @@ import { t } from '../i18n'
  * 点按钮时系统选文件框已经按 accept 筛过，拖拽和粘贴没有这一道，不筛就会把不收的格式送进去。
  *
  * 值（都可省，直接写 v-file-drop 即可）：
- *   paste    粘贴在哪里生效。true（默认）：焦点在这个元素里面时（含里面的输入框）；
+ *   paste    粘贴在哪里生效。鼠标停在这个元素上时总是归它（指着哪个框就粘进哪个框，
+ *            不用先点一下；人粘贴时会下意识把鼠标挪到要放的地方）。此外 true（默认）：
+ *            焦点在这个元素里面时（含里面的输入框）；
  *            'dialog'：焦点在所在弹窗/抽屉里任意位置时，给只有一个上传位、没有专门输入框的弹窗用；
  *            false：不接粘贴。
  *   input    往哪个文件框里塞：选择器，或 files => 元素（返回空就用默认）。默认是元素里第一个文件框。
@@ -25,6 +27,8 @@ import { t } from '../i18n'
  */
 
 const OPTS = Symbol('fileDrop')
+/** 鼠标正停在上面的那个上传位；粘贴先归它 */
+let hovered = null
 
 function optsOf(el) {
   const v = el[OPTS].value
@@ -152,6 +156,8 @@ export const vFileDrop = {
     s.paste = e => {
       const mode = optsOf(el).paste ?? true
       if (mode === false) return
+      if (hovered === el) return onPaste(el, e)
+      if (hovered && (optsOf(hovered).paste ?? true) !== false) return
       if (mode === 'dialog') {
         const box = el.closest('.el-overlay, .el-dialog, .el-drawer')
         if (!box || !box.contains(e.target)) return
@@ -161,6 +167,10 @@ export const vFileDrop = {
       } else if (!el.contains(e.target)) return
       onPaste(el, e)
     }
+    s.mouseIn = () => { hovered = el }
+    s.mouseOut = () => { if (hovered === el) hovered = null }
+    el.addEventListener('mouseenter', s.mouseIn)
+    el.addEventListener('mouseleave', s.mouseOut)
     el.addEventListener('dragenter', s.enter)
     el.addEventListener('dragover', s.over)
     el.addEventListener('dragleave', s.leave)
@@ -174,6 +184,9 @@ export const vFileDrop = {
   },
   beforeUnmount(el) {
     const s = el[OPTS]
+    if (hovered === el) hovered = null
+    el.removeEventListener('mouseenter', s.mouseIn)
+    el.removeEventListener('mouseleave', s.mouseOut)
     el.removeEventListener('dragenter', s.enter)
     el.removeEventListener('dragover', s.over)
     el.removeEventListener('dragleave', s.leave)
