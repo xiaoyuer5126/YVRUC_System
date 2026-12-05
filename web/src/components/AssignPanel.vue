@@ -169,7 +169,7 @@ const preview = ref(null)
 const rows = ref([])
 
 // 父级的名单那一行触发试算与导入
-defineExpose({ runPreview, openImport, solving })
+defineExpose({ runPreview, openImport, importFile, solving })
 
 const stationOpts = computed(() =>    // vuecheck: script-only，模板经 targetOpts 读它
   props.shift.positions.map(s => ({
@@ -270,9 +270,16 @@ function openImport() {
   fileInput.value.value = ''
   fileInput.value.click()
 }
-async function onImportFile(e) {
+function onImportFile(e) {
   const file = e.target.files?.[0]
-  if (!file) return
+  if (file) doImport(file)
+}
+/** 拖到「导入排班」按钮上的表格：和点按钮选文件一样先查这一批要不要排班。 */
+function importFile(file) {
+  if (notNeeded(true)) return
+  doImport(file)
+}
+async function doImport(file) {
   solving.value = true
   try {
     const d = await uploadFile(`/api/staff/shifts/${props.shift.id}/assign/import`, file)

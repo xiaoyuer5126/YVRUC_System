@@ -107,7 +107,7 @@
                 placeholder="提供什么，如：志愿时长、午餐与饮水、纪念证书、意外险" />
     </el-form-item>
     <el-form-item v-if="!isRecord" label="志愿者联络群二维码" required>
-      <div class="contacts-box">
+      <div v-file-drop="{ disabled: qrUploading }" class="contacts-box">
         <el-upload :show-file-list="false" :http-request="uploadQr"
                    accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
           <el-button type="primary" plain :loading="qrUploading">

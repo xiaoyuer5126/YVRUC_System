@@ -20,7 +20,8 @@
       <span class="dim">{{ sizeText(file.size) }} · {{ fmtDT(file.uploaded_at) }}</span>
     </div>
     <div v-if="hint" class="dim">{{ hint }}</div>
-    <div v-if="canUpload" class="pf-btns">
+    <!-- 拖进来、粘进来的全是 png/jpg 图片而这一格收 PDF 时，走「多张图片合成 PDF」 -->
+    <div v-if="canUpload" v-file-drop="{ input: dropTarget, disabled: busy }" class="pf-btns">
       <el-upload :show-file-list="false" :before-upload="upload"
                  :accept="exts.map(e => '.' + e).join(',')">
         <el-button size="small" :loading="busy">{{ file ? '更换' : '上传' }}{{ label }}</el-button>
@@ -95,6 +96,8 @@ const narrow = useNarrow()
 const canMerge = computed(() => props.exts.includes('pdf')
   && (props.exts.includes('jpg') || props.exts.includes('png')))
 const picker = ref(null)
+const dropTarget = files => (canMerge.value && files.length
+  && files.every(f => /^image\/(png|jpeg)$/.test(f.type)) ? picker.value : null)
 const merge = ref({ visible: false, items: [] })
 const guardMerge = useCloseGuard(() => merge.value.items.map(it => it.key))
 let seq = 0

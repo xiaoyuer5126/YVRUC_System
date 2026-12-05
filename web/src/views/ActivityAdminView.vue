@@ -464,7 +464,10 @@
                          :disabled="isOver" @click="startAssign('preview')">
                 <el-icon><MagicStick /></el-icon>&nbsp;一键分配岗位
               </el-button>
-              <el-button plain :disabled="isOver" @click="startAssign('import')">
+              <!-- 排班表直接拖到按钮上也能导入 -->
+              <el-button v-file-drop="{ onFiles: dropImport, accept: '.xlsx', paste: false,
+                                        disabled: isOver }"
+                         plain :disabled="isOver" @click="startAssign('import')">
                 导入排班
               </el-button>
             </template>
@@ -1856,7 +1859,8 @@
     <!-- 发送通知 -->
     <el-dialog v-model="notifyDlg.visible" title="发送通知" width="540"
                :before-close="guardNotify" @opened="guardNotify.snap">
-      <el-form label-width="90px">
+      <!-- 文件拖进弹窗、或截图粘进标题/内容框，都当附件；附件满了就不接 -->
+      <el-form v-file-drop="{ disabled: notifyDlg.uploading }" label-width="90px">
         <el-form-item label="发送范围" required>
           <el-radio-group v-model="notifyForm.scope">
             <el-radio-button value="all">全部志愿者</el-radio-button>
@@ -3614,8 +3618,12 @@ const assignShift = computed(() => filterShift.value || pickedShift.value)
 const assignEntry = computed(() => !!filterShift.value
   || (!rosterPositions.value.length && assignShifts.value.length > 0))
 const assignPickDlg = ref({ visible: false, mode: 'preview' })
+// 拖到「导入排班」上的那份表：先选好批次再交给分配方案，不再弹选文件框
+let importFile = null
+function dropImport(files) { startAssign('import', files[0]) }
 /** 点一键分配 / 导入排班：批次已定就直接做；看全部岗位且不止一批时先问是哪一批。 */
-function startAssign(mode) {
+function startAssign(mode, file = null) {
+  importFile = file
   if (filterShift.value) return runAssign(mode)
   if (assignShifts.value.length === 1) return pickAssign(assignShifts.value[0], mode)
   assignPickDlg.value = { visible: true, mode }
@@ -3627,7 +3635,8 @@ async function pickAssign(g, mode) {
   runAssign(mode)
 }
 function runAssign(mode) {
-  if (mode === 'import') assignPanel.value.openImport()
+  if (mode === 'import' && importFile) assignPanel.value.importFile(importFile)
+  else if (mode === 'import') assignPanel.value.openImport()
   else assignPanel.value.runPreview()
 }
 /** 候补此刻为什么不自动顶上：只说筛选到的那几个岗位。 */

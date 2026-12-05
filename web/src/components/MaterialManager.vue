@@ -15,7 +15,7 @@
       <el-button link type="danger" size="small" @click="pending.splice(i, 1)">移除</el-button>
     </div>
 
-    <div class="actions">
+    <div v-file-drop="{ disabled: uploading }" class="actions">
       <el-upload :show-file-list="false" :before-upload="upload" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.png,.jpg,.jpeg,.txt">
         <el-button size="small" :loading="uploading">上传文档</el-button>
       </el-upload>

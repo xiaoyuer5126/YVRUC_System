@@ -14,7 +14,7 @@
     </el-checkbox-group>
     <el-input v-else-if="q.kind === 'text'" v-model="answers[q.id]"
               type="textarea" :rows="2" maxlength="2000" show-word-limit />
-    <div v-else class="file-row">
+    <div v-else v-file-drop="{ disabled: uploading === q.id }" class="file-row">
       <el-upload :show-file-list="false" :http-request="uploader(q)" :accept="accept">
         <el-button size="small" plain :loading="uploading === q.id">
           {{ t(files[q.id] ? '重新上传' : '上传文件') }}
