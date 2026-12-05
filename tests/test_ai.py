@@ -608,7 +608,7 @@ def test_让AI改_只出对比_只改选中的_不认得的丢掉(client, admin,
     assert "分开显示" in d["notes"][0]
     # 只把选中的两个岗位给了模型，检录不在里面
     prompt = calls[0]["body"]["messages"][0]["content"]
-    assert prompt.count('"no"') == 2
+    assert prompt.count('"time":') == 2
     # 只出对比，不落库
     db.expire_all()
     assert db.get(Activity, aid) and {p.name for g in db.get(Activity, aid).main_shifts()
