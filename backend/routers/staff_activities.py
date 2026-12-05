@@ -2672,6 +2672,127 @@ def update_post(position_id: str, body: dict, bg: BackgroundTasks,
             "warning": logic.group_time_warning(db, s)}
 
 
+# ======================= 批量修改岗位 =======================
+
+# 批量能改的岗位级字段：名额各岗位各不一样，逐个改
+BATCH_POSITION_KEYS = [k for k in POSITION_FIELDS if k != "quota"]
+# 挂在场次上的那几项。普通岗位的场次就是它自己；统一分配里分好的岗位，这几项
+# 是整批共用的，改一个岗位等于改整批
+BATCH_SHIFT_KEYS = {"note": "备注", "hours_mode": "时长认定",
+                    "lock_hours": "开场前自动锁定（小时）"}
+
+
+class BatchItem(BaseModel):
+    id: str
+    fields: dict
+
+
+class BatchBody(BaseModel):
+    items: list[BatchItem] = Field(min_length=1, max_length=300)
+
+
+def _batch_label(s: Position) -> str:
+    return f"「{s.name}」（{s.time_text()}）"
+
+
+@router.post("/activities/{activity_id}/positions/batch")
+def batch_update_positions(activity_id: str, body: BatchBody,
+                           db: OrmSession = Depends(db_session),
+                           user: User = Depends(require_manager)):
+    """一次改几个岗位：同一个事务，任何一个被拦下就一个都不改。
+
+    每项各给各的字段：批量弹窗给每个岗位同一份值，「让 AI 改」每个岗位可以不同。
+    名额、时段不在这里改。统一分配里分好的岗位，备注、计时、自动锁定落到它
+    那一批上；同一批里选中的几个岗位给了不同的值，就分不清该听哪个，直接拦下。
+    逐个改要是中途失败，前面几个已经落库，安排就停在改了一半的样子。
+    """
+    ensure_activity_manager(db, user, activity_id)
+    act = _ensure_editing(db, activity_id)
+    ids = [it.id for it in body.items]
+    if len(set(ids)) != len(ids):
+        raise HTTPException(400, "同一个岗位在这次修改里出现了两次")
+    plans = []
+    batch_shift: dict[str, tuple[Shift, dict]] = {}
+    for it in body.items:
+        s = db.get(Position, it.id)
+        if s is None or s.is_placeholder or s.shift.activity_id != act.id:
+            raise HTTPException(404, "要改的岗位不存在，请刷新后重试")
+        g = s.shift
+        if not g.needs_assign() and not is_post_shift(g):
+            raise HTTPException(400, f"{_batch_label(s)}不能批量修改")
+        unknown = [k for k in it.fields
+                   if k not in BATCH_POSITION_KEYS and k not in BATCH_SHIFT_KEYS]
+        if unknown:
+            raise HTTPException(400, "名额、时段等请逐个岗位修改，批量修改不改："
+                                     + "、".join(POSITION_FIELDS.get(k, k) for k in unknown))
+        pos_part = {k: v for k, v in it.fields.items() if k in BATCH_POSITION_KEYS}
+        shift_part = {k: v for k, v in it.fields.items() if k in BATCH_SHIFT_KEYS}
+        if g.needs_assign() and shift_part:
+            _, prev = batch_shift.setdefault(g.id, (g, {}))
+            for k, v in shift_part.items():
+                if k in prev and prev[k] != v:
+                    raise HTTPException(
+                        400, f"「{g.name}」这一批的{BATCH_SHIFT_KEYS[k]}是整批共用的，"
+                             "选中的几个岗位给了不同的值")
+                prev[k] = v
+            shift_part = {}
+        plans.append((s, g, pos_part, shift_part))
+
+    for g, vals in batch_shift.values():
+        try:
+            changes = _apply_shift_body(db, g, vals,
+                                        {k: BATCH_SHIFT_KEYS[k] for k in vals})
+        except HTTPException as e:
+            raise HTTPException(e.status_code, f"「{g.name}」：{e.detail}")
+        if changes:
+            audit_log(db, actor=user, action="update", target_type="group",
+                      target_id=g.id, target_label=f"{act.title}·{g.name}",
+                      activity_id=act.id,
+                      summary=f"批量修改{_shift_word(g)}「{g.name}」："
+                              f"{'、'.join(c['label'] for c in changes)}",
+                      changes=changes, visible=True)
+
+    touched, warnings = [], []
+    for s, g, pos_part, shift_part in plans:
+        try:
+            shift_changes = (_apply_shift_body(db, g, shift_part,
+                                               {k: BATCH_SHIFT_KEYS[k] for k in shift_part})
+                             if shift_part else [])
+            changes, synced, before_quota = _apply_position_body(db, g, s, pos_part)
+        except HTTPException as e:
+            detail = str(e.detail)
+            raise HTTPException(e.status_code, detail if s.name in detail
+                                else f"{_batch_label(s)}：{detail}")
+        if not g.needs_assign():
+            g.name = s.name     # 场次名跟着岗位名：签到面板、导出表按场次名找它
+        changes = changes + shift_changes
+        if changes:
+            audit_log(db, actor=user, action="update", target_type="position",
+                      target_id=s.id, target_label=f"{act.title}·{g.name}·{s.name}"
+                      if g.needs_assign() else f"{act.title}·{s.name}",
+                      activity_id=act.id,
+                      summary=f"批量修改岗位「{s.name}」："
+                              f"{'、'.join(c['label'] for c in changes)}"
+                              + (f"（组长任务已同步到同组另 {synced} 个岗位）"
+                                 if synced else ""),
+                      changes=changes,
+                      # 口径同 update_post：组长可能在兄弟岗位上，记进 affected 才收得到
+                      affected=([lead.user_id]
+                                if synced and (lead := logic.group_leader(db, s)) else None),
+                      visible=True)
+        touched.append((g, s, before_quota))
+    db.flush()
+    for _g, s, _q in touched:
+        w = logic.group_time_warning(db, s)
+        if w and w not in warnings:
+            warnings.append(w)
+    db.commit()
+    for g, s, before_quota in touched:
+        if (s.quota, s.waitlist_quota) != before_quota:
+            invalidate_gates(g.id, s.id)
+    return {"ok": True, "updated": len(touched), "warnings": warnings}
+
+
 @router.delete("/posts/{position_id}")
 def delete_post(position_id: str, force: int = 0,
                 db: OrmSession = Depends(db_session),
