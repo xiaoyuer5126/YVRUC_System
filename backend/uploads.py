@@ -1,6 +1,6 @@
 """附件上传：校验格式与大小，落盘并写一条 Attachment。
 
-意见反馈的截图、时长补登的证明材料与活动照片共用这一份。文件头判断各抄一套
+意见反馈的截图与附件、时长补登的证明材料与活动照片共用这一份。文件头判断各抄一套
 的话，迟早只有一处会被改到——而且改的往往是后写的那份。
 
 读与写分成两步：先全部读完、校验完再落盘。第三份不合格时，前两份不该已经
@@ -20,6 +20,13 @@ from .models import Attachment, uid
 IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg",
                "jpeg": "image/jpeg", "webp": "image/webp"}
 EXT_TYPES = {**IMAGE_TYPES, "pdf": "application/pdf"}
+# Word、Excel 只收新格式：它们是 zip 包，认得出文件头；老的 .doc/.xls 认不出，
+# 改个后缀的任意文件都能混进来
+OFFICE_TYPES = {
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+DOC_TYPES = {**EXT_TYPES, **OFFICE_TYPES}
 
 
 def is_image(ext: str, data: bytes) -> bool:
@@ -57,6 +64,8 @@ async def read_files(files: list[UploadFile], *, label: str, exts: dict,
             raise HTTPException(400, f"{label}里有一份不是图片（改后缀也不行）")
         if ext == "pdf" and not is_pdf(data):
             raise HTTPException(400, f"{label}里有一份不是 PDF")
+        if ext in OFFICE_TYPES and not data.startswith(b"PK\x03\x04"):
+            raise HTTPException(400, f"{label}里有一份不是 Word / Excel 文件")
         out.append((ext, _title(f.filename or f"{label}.{ext}"), data))
     return out
 

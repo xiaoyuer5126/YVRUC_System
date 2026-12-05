@@ -34,21 +34,34 @@
           </el-form-item>
         </el-form>
 
-        <!-- 正文框和截图一起接拖拽、粘贴：截完图直接粘进正文框 -->
+        <!-- 正文框和截图/附件一起接拖拽、粘贴：截完图直接粘进正文框 -->
         <div v-file-drop>
           <el-input v-model="content" type="textarea" :rows="6"
                     :maxlength="MAX_CHARS" show-word-limit
                     :placeholder="kind === 'platform'
                       ? t('请描述遇到的问题：在哪个页面、做了什么、看到了什么，可附截图。')
                       : t('请填写您的意见或问题')" />
-          <div class="shots-cap dim">{{ t('截图（可选，最多 {0} 张，单张不超过 {1} MB）', [MAX_IMAGES, MAX_MB]) }}</div>
-          <el-upload v-model:file-list="files" list-type="picture-card"
-                     :auto-upload="false" :limit="MAX_IMAGES" multiple
-                     accept="image/png,image/jpeg,image/webp"
-                     :on-change="onPick" :on-exceed="onExceed"
-                     :class="{ full: files.length >= MAX_IMAGES }">
-            <el-icon><Plus /></el-icon>
-          </el-upload>
+          <!-- 志愿问题收附件（图片、PDF、Word、Excel），平台问题只收截图 -->
+          <template v-if="kind === 'volunteer'">
+            <div class="shots-cap dim">
+              {{ t('附件（可选，图片、PDF、Word、Excel，最多 {0} 份，每份不超过 {1} MB）', [MAX_IMAGES, FILE_MB]) }}
+            </div>
+            <el-upload key="files" v-model:file-list="files" :auto-upload="false"
+                       :limit="MAX_IMAGES" multiple :accept="FILE_ACCEPT"
+                       :on-change="onPick" :on-exceed="onExceed">
+              <el-button size="small">{{ t('选择文件') }}</el-button>
+            </el-upload>
+          </template>
+          <template v-else>
+            <div class="shots-cap dim">{{ t('截图（可选，最多 {0} 张，单张不超过 {1} MB）', [MAX_IMAGES, MAX_MB]) }}</div>
+            <el-upload key="shots" v-model:file-list="files" list-type="picture-card"
+                       :auto-upload="false" :limit="MAX_IMAGES" multiple
+                       accept="image/png,image/jpeg,image/webp"
+                       :on-change="onPick" :on-exceed="onExceed"
+                       :class="{ full: files.length >= MAX_IMAGES }">
+              <el-icon><Plus /></el-icon>
+            </el-upload>
+          </template>
         </div>
 
         <template v-if="kind === 'volunteer'">
@@ -83,7 +96,7 @@
             </div>
             <div v-if="f.activity" class="dim">{{ t('关联活动：{0}', [f.activity.title]) }}</div>
             <div class="text">{{ f.content }}</div>
-            <FeedbackShots :images="f.images" />
+            <FeedbackFiles :files="f.files" />
             <div v-if="f.status === 'handled'" class="reply">
               <div class="dim">
                 {{ f.category === 'volunteer' ? t('青协回复（{0}）', [fmtDT(f.handled_at)])
@@ -99,19 +112,24 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { api, authHeaders, fmtDT } from '../api'
 import { useNarrow } from '../composables/useNarrow'
 import { useCloseGuard } from '../composables/closeGuard'
-import FeedbackShots from './FeedbackShots.vue'
+import FeedbackFiles from './FeedbackFiles.vue'
 import { t } from '../i18n'
 
 // 与后端 config.FEEDBACK_* 一致；以后端校验为准，这里只是提前拦一下
 const MAX_CHARS = 2000
 const MAX_IMAGES = 3
 const MAX_MB = 5
+const FILE_MB = 10
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp']
+const FILE_ACCEPT = '.png,.jpg,.jpeg,.webp,.pdf,.docx,.xlsx'
+// 与后端 uploads.DOC_TYPES 一致；Word、Excel 只收新格式，老的 .doc/.xls 后端认不出
+const FILE_EXT = /\.(png|jpe?g|webp|pdf|docx|xlsx)$/i
 // 校青协的匿名反馈表单：完全不想留下身份的人用它
 const VOLUNTEER_URL = 'http://ruczyzfeedback.mikecrm.com/RYUXyfs'
 // 存中文原句，模板里再 t()：要是在这里就翻好，切换语言后这两项不会跟着换
@@ -184,17 +202,35 @@ async function loadMine() {
 }
 
 function onPick(file) {
-  const okType = ['image/png', 'image/jpeg', 'image/webp'].includes(file.raw?.type)
+  const drop = msg => {
+    ElMessage.warning(msg)
+    files.value = files.value.filter(f => f.uid !== file.uid)
+  }
+  if (kind.value === 'volunteer') {
+    if (!FILE_EXT.test(file.name)) return drop(t('附件仅支持图片、PDF、Word（.docx）、Excel（.xlsx）'))
+    if (file.size > FILE_MB * 1024 * 1024) return drop(t('单份附件不得超过 {0} MB', [FILE_MB]))
+    return
+  }
+  const okType = IMAGE_TYPES.includes(file.raw?.type)
   const okSize = file.size <= MAX_MB * 1024 * 1024
   if (!okType || !okSize) {
-    ElMessage.warning(okType ? t('单张截图不得超过 {0} MB', [MAX_MB]) : t('截图仅支持 PNG、JPG、WebP 格式'))
-    files.value = files.value.filter(f => f.uid !== file.uid)
+    drop(okType ? t('单张截图不得超过 {0} MB', [MAX_MB]) : t('截图仅支持 PNG、JPG、WebP 格式'))
   }
 }
 
 function onExceed() {
-  ElMessage.warning(t('截图最多 {0} 张', [MAX_IMAGES]))
+  ElMessage.warning(kind.value === 'volunteer' ? t('附件最多 {0} 份', [MAX_IMAGES])
+                                              : t('截图最多 {0} 张', [MAX_IMAGES]))
 }
+
+// 从志愿问题切回平台问题：平台问题只收截图，选好的文档留着也交不上去
+watch(kind, k => {
+  if (k !== 'platform') return
+  const keep = files.value.filter(f => IMAGE_TYPES.includes(f.raw?.type))
+  if (keep.length === files.value.length) return
+  files.value = keep
+  ElMessage.info(t('平台问题只能附截图，已移除其他附件'))
+})
 
 async function submit() {
   const text = content.value.trim()

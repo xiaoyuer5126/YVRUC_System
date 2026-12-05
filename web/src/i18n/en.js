@@ -995,5 +995,11 @@ export default {
   '转接完成，旧账号的记录已转入当前账号': 'Done. Records from the old student ID are now on this account',
   '暂无平台公告': 'No platform announcement',
   '截图': 'Screenshot',
+  '附件（可选，图片、PDF、Word、Excel，最多 {0} 份，每份不超过 {1} MB）':
+    'Attachments (optional): images, PDF, Word or Excel, up to {0} files, {1} MB each',
+  '附件仅支持图片、PDF、Word（.docx）、Excel（.xlsx）': 'Attachments must be images, PDF, Word (.docx) or Excel (.xlsx).',
+  '单份附件不得超过 {0} MB': 'Each attachment must be under {0} MB.',
+  '附件最多 {0} 份': 'Up to {0} attachments.',
+  '平台问题只能附截图，已移除其他附件': 'Platform issues accept screenshots only; other attachments were removed.',
   '不支持这种格式：{0}': 'Unsupported file type: {0}',
 }

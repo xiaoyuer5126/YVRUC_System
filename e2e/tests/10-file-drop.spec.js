@@ -74,6 +74,26 @@ test('意见反馈：截图粘进正文框成为附件，带文字的照常粘�
   await expect(shots).toHaveCount(2)
 })
 
+test('志愿问题：附件收 PDF 和截图，切回平台问题只留截图', async ({ asUser }) => {
+  const page = await asUser(studentId)
+  await page.goto('/square')
+  await page.getByTitle('意见反馈').first().click()
+  const box = dialog(page, '意见反馈')
+  await box.getByText('反馈志愿问题').click()
+  await expect(box.getByText('附件（可选')).toBeVisible()
+  const text = box.locator('textarea').first()
+  const items = box.locator('.el-upload-list__item')
+
+  await drop(text, [['活动安排.pdf', 'application/pdf']])
+  expect(await paste(text, [['image.png', 'image/png']])).toBe(true)
+  await expect(items).toHaveCount(2)
+  await expect(items.first()).toContainText('活动安排.pdf')
+
+  await box.getByText('反馈平台问题').click()
+  await toast(page, '平台问题只能附截图')
+  await expect(items).toHaveCount(1)
+})
+
 test('校外时长补登：截图粘进服务描述归证明材料，照片拖到活动照片那一格', async ({ asUser }) => {
   const page = await asUser(studentId)
   await page.goto('/hours')

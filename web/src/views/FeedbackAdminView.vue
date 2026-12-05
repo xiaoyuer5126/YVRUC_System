@@ -41,7 +41,7 @@
             </el-button>
           </div>
           <div class="text">{{ f.content }}</div>
-          <FeedbackShots :images="f.images" />
+          <FeedbackFiles :files="f.files" />
           <div v-if="f.status === 'handled'" class="reply">
             <div class="dim">{{ f.handled_by_name || '管理员' }} 回复于 {{ fmtDT(f.handled_at) }}</div>
             <div class="text">{{ f.reply || '（未填写回复）' }}</div>
@@ -77,7 +77,7 @@ import { ElMessage } from 'element-plus'
 import { api, fmtDT } from '../api'
 import { useNarrow } from '../composables/useNarrow'
 import { useCloseGuard } from '../composables/closeGuard'
-import FeedbackShots from '../components/FeedbackShots.vue'
+import FeedbackFiles from '../components/FeedbackFiles.vue'
 import Pager from '../components/Pager.vue'
 import VolunteerFeedbackPanel from '../components/VolunteerFeedbackPanel.vue'
 import { feedbackReplies } from '../replyTemplates'
