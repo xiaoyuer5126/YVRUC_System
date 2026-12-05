@@ -97,7 +97,7 @@ test.describe.serial('新建活动到审批通过', () => {
     await expect(dlg).toBeVisible()
     const item = dlg.locator('.batch-item').filter({ hasText: '服务地点' })
     await item.locator('.el-checkbox').click()
-    await item.locator('input').fill('明德楼')
+    await item.locator('.batch-input input').fill('明德楼')
     await dlg.getByRole('button', { name: /修改 2 个岗位的 1 项/ }).click()
     await toast(page, '已修改 2 个岗位')
     const d = await api(admin, 'GET', `/api/activities/${actId}`, undefined, 'admin')
