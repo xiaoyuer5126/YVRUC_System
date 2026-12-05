@@ -987,12 +987,18 @@
         </el-alert>
         <el-card shadow="never">
           <div class="toolbar">
-            <!-- 常加的就那几个人：会长团、部长、自己手下的骨干与成员。
-                 名单里没有的直接敲学工号，同一个框都能用 -->
-            <el-select v-model="newMgrSid" filterable allow-create default-first-option
-                       placeholder="选择或输入学工号/教工号" style="width:300px"
-                       @input="onMgrInput"
-                       @change="mgrTyped = ''"
+            <!-- 常加的就那几个人：会长团、部长、自己手下的骨干与成员，空着时列这几组。
+                 名单里没有的直接敲学工号；只记得名字就输姓名，下面列出匹配的人（带学号，
+                 重名也分得清），选中再添加。 -->
+            <!-- 输学号时允许直接当学号用；输姓名时不许，只能从候选里选人 -->
+            <el-select v-model="newMgrSid" filterable remote
+                       :allow-create="mgrQuery === '' || mgrIsSid"
+                       default-first-option
+                       placeholder="选择、输入学工号/教工号，或输入姓名搜索"
+                       style="width:300px"
+                       :remote-method="searchManagerCandidates" :loading="mgrSearching"
+                       :no-data-text="mgrNoData"
+                       @change="onMgrPicked"
                        @visible-change="onMgrVisible">
               <el-option-group v-for="g in mgrCandidates" :key="g.label" :label="g.label">
                 <el-option v-for="u in g.users" :key="u.id" :value="u.student_id"
@@ -2016,8 +2022,9 @@ const savingStation = ref(false)
 const savingBase = ref(false)
 const managers = ref([])
 const newMgrSid = ref('')
-const mgrTyped = ref('')
+const mgrQuery = ref('')
 const mgrCandidates = ref([])
+const mgrSearching = ref(false)
 
 // —— 调岗 / 补招 ——
 const moveDlg = ref({ visible: false, saving: false, row: null })
@@ -3737,8 +3744,7 @@ async function loadManagers() {
   const d = await api.get(`/api/staff/activities/${activityId}/managers`)
   managers.value = d.items
   dutyOptions.value = d.duties
-  mgrCandidates.value = (await api.get(
-    `/api/staff/activities/${activityId}/manager-candidates`)).groups
+  await loadMgrCandidates('')
 }
 
 // 分工只影响通知发给谁，改了立刻生效，不用另点保存
@@ -3749,25 +3755,66 @@ async function saveDuties(row, duties) {
   ElMessage.success(duties.length ? '已更新通知分工' : '已改为接收全部通知')
 }
 
-function onMgrInput(e) {
-  if (e?.target?.value !== undefined) mgrTyped.value = e.target.value.trim()
+/** 候选池：q 为空列原来的分层候选，非空则按姓名/学号模糊搜（结果里带学号）。
+ *  搜索范围与候选池一样，只含有活动发起方/青协身份的人。 */
+async function loadMgrCandidates(q) {
+  const suffix = q ? `?q=${encodeURIComponent(q)}` : ''
+  mgrCandidates.value = (await api.get(
+    `/api/staff/activities/${activityId}/manager-candidates${suffix}`,
+    { silent: true })).groups
+}
+// 输入里全是数字 = 当学号用（照着敲一个学号直接加）；否则当姓名去搜
+const mgrIsSid = computed(() => /^\d+$/.test(mgrQuery.value))
+// 下拉里没候选时说什么：输的是学号就说明「照学号加」，别写成「没匹配的人」
+const mgrNoData = computed(() => {
+  if (!mgrQuery.value) return '暂无候选人'
+  return mgrIsSid.value
+    ? '按学号添加' : '没有匹配的人（只查有活动发起方/青协身份的人）'
+})
+function searchManagerCandidates(q) {
+  mgrQuery.value = (q || '').trim()
+  if (!mgrQuery.value) return loadMgrCandidates('')
+  // 全是数字时当学号用：不必去搜，添加时按学号加
+  if (mgrIsSid.value) {
+    mgrCandidates.value = []
+    return
+  }
+  mgrSearching.value = true
+  loadMgrCandidates(mgrQuery.value).finally(() => { mgrSearching.value = false })
 }
 function onMgrVisible(v) {
-  if (!v && mgrTyped.value) {
-    newMgrSid.value = mgrTyped.value
-    mgrTyped.value = ''
-  }
+  if (v) return
+  // 输入的是学号：面板收起时把它留在框里，接着点「添加管理者」就能加。
+  // 远程搜索的框不会自己把输入值交给 v-model，得在这里收一下
+  if (/^\d+$/.test(mgrQuery.value)) newMgrSid.value = mgrQuery.value
+  // 搜索词清掉，回到原来的分层候选
+  mgrQuery.value = ''
+  loadMgrCandidates('')
+}
+// 选中一个候选人后也把搜索状态复位，下次打开是原来的分层候选
+function onMgrPicked() {
+  mgrQuery.value = ''
+  loadMgrCandidates('')
 }
 
 async function addManager() {
-  const sid = (mgrTyped.value || newMgrSid.value).trim()
-  if (sid) newMgrSid.value = sid
-  mgrTyped.value = ''
+  const sid = newMgrSid.value.trim()
+  if (!sid) {
+    return ElMessage.warning(mgrQuery.value
+      ? '请从下拉候选里选择要添加的人' : '请输入学工号或选择候选人')
+  }
+  // 非数字不是学号：可能是没选中就点添加的姓名，别拿它当学号去查
+  if (!/^\d+$/.test(sid)) {
+    return ElMessage.warning(mgrQuery.value
+      ? '候选里没有这个人，或姓名对不上；请从下拉里直接选一个人'
+      : '请输入学工号，或输入姓名后从候选里选择')
+  }
   try {
     await api.post(`/api/staff/activities/${activityId}/managers`,
                    { student_id: sid })
     ElMessage.success('已添加')
     newMgrSid.value = ''
+    mgrQuery.value = ''
     await loadManagers()
   } catch { /* toast by api */ }
 }

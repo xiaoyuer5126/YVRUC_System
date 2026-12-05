@@ -19,7 +19,7 @@ from datetime import datetime
 from fastapi import (APIRouter, BackgroundTasks, Depends, File, HTTPException,
                      UploadFile)
 from pydantic import BaseModel, Field
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session as OrmSession
 
 from ..account_merge import resolve_student_id
@@ -39,7 +39,8 @@ from ..perm import (activity_manager_ids, add_manager,
                      managed_activity_ids, remove_manager)
 from ..integrations import msgcenter
 from .materials import drop_orphan_materials
-from ..models import (Activity, ActivityManager, ActivitySubscription,
+from ..models import (MANAGER_ROLES,
+                      Activity, ActivityManager, ActivitySubscription,
                       Application,
                       ApprovalEvent, Attachment, AttireRecord, AttireTask,
                       AuditLog, CheckinRecord, CheckinTask, Department,
@@ -2774,29 +2775,53 @@ def list_managers(activity_id: str, db: OrmSession = Depends(db_session),
 
 
 @router.get("/activities/{activity_id}/manager-candidates")
-def manager_candidates(activity_id: str, db: OrmSession = Depends(db_session),
+def manager_candidates(activity_id: str, q: str = "",
+                       db: OrmSession = Depends(db_session),
                        user: User = Depends(require_manager)):
-    """能被加进共管名单的人，按层级分组。
+    """能被加进共管名单的人，按层级分组；给了 q 就按姓名或学号模糊搜。
 
     共管名单十有八九加的是同一批人：会长团、各部门部长、活动归口部门的骨干、
     自己手下的骨干与成员。
     每次都去问学工号再手输一遍太笨。名单只列**已经有 活动发起方/青协 身份**
     的人——列出来点了才被后端拒，等于白列。
+
+    搜索也只在这批有资格的人里找：姓名会重名，结果里带上学号，选中仍按学号加。
     """
     ensure_activity_manager(db, user, activity_id)
     act = _act(db, activity_id)
     already = set(activity_manager_ids(db, activity_id))
     groups: list[dict] = []
 
-    def add(label: str, rows: list[User]) -> None:
-        picked = [u for u in rows
-                  if u.id not in already and u.is_manager_identity(real=True)]
-        if picked:
-            groups.append({"label": label, "users": [{
-                "id": u.id, "name": u.name, "student_id": u.student_id,
+    def brief(u: User) -> dict:
+        return {"id": u.id, "name": u.name, "student_id": u.student_id,
                 "college": u.college,
-                "post_label": u.post_label() if u.post(real=True) else "",
-            } for u in sorted(picked, key=lambda x: x.student_id)]})
+                "post_label": u.post_label() if u.post(real=True) else ""}
+
+    def eligible(rows: list[User]) -> list[User]:
+        return [u for u in rows
+                if u.id not in already and u.is_manager_identity(real=True)]
+
+    if q.strip():
+        # 按姓名或学号模糊搜，只在有资格的人里找。roles 是 JSONB，用包含运算符
+        # 走 GIN 索引：把 roles 转成文本再 LIKE 的话要扫完整张用户表。
+        # 名单里已经有的人在这里就排掉，免得占满 limit 那 50 个名额。
+        holds = or_(*[User.roles.contains([r]) for r in (*MANAGER_ROLES, "admin")])
+        like = like_pattern(q.strip())
+        rows = (db.query(User)
+                .filter(holds, User.id.notin_(list(already)),
+                        (User.name.ilike(like, escape="\\"))
+                        | (User.student_id.ilike(like, escape="\\")))
+                .order_by(User.student_id).limit(50).all())
+        # 姓名会重名，结果必须带学号；选中仍按学号加
+        return {"groups": ([{"label": "搜索结果", "users": [brief(u) for u in rows]}]
+                           if rows else [])}
+
+    def add(label: str, rows: list[User]) -> None:
+        picked = eligible(rows)
+        if picked:
+            groups.append({"label": label,
+                           "users": [brief(u) for u in
+                                     sorted(picked, key=lambda x: x.student_id)]})
 
     # 候选人按真实身份；「我是部长还是骨干」（下面的 user.post()）跟当前身份。
     # 只查持青协身份的人：用户表只增不减，整表读出来再筛会随办学年份越来越慢
