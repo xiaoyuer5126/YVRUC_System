@@ -15,7 +15,9 @@
       时长核准后再改名单会撤销本轮核准，须到「时长管理」重新核准并通知志愿者。
     </el-alert>
 
-    <el-card v-if="state.editable" shadow="never" style="margin-top:12px">
+    <!-- 名单框里粘文字照常是文字；粘的是从文件夹复制的表格文件才当上传 -->
+    <el-card v-if="state.editable" v-file-drop="{ disabled: busy }" shadow="never"
+             style="margin-top:12px">
       <el-input v-model="text" type="textarea" :rows="6"
                 placeholder="2023200001 3&#10;2023200002 2.5 场外支援" />
       <div class="toolbar" style="margin-top:8px">

@@ -34,19 +34,22 @@
           </el-form-item>
         </el-form>
 
-        <el-input v-model="content" type="textarea" :rows="6"
-                  :maxlength="MAX_CHARS" show-word-limit
-                  :placeholder="kind === 'platform'
-                    ? t('请描述遇到的问题：在哪个页面、做了什么、看到了什么，可附截图。')
-                    : t('请填写您的意见或问题')" />
-        <div class="shots-cap dim">{{ t('截图（可选，最多 {0} 张，单张不超过 {1} MB）', [MAX_IMAGES, MAX_MB]) }}</div>
-        <el-upload v-model:file-list="files" list-type="picture-card"
-                   :auto-upload="false" :limit="MAX_IMAGES" multiple
-                   accept="image/png,image/jpeg,image/webp"
-                   :on-change="onPick" :on-exceed="onExceed"
-                   :class="{ full: files.length >= MAX_IMAGES }">
-          <el-icon><Plus /></el-icon>
-        </el-upload>
+        <!-- 正文框和截图一起接拖拽、粘贴：截完图直接粘进正文框 -->
+        <div v-file-drop>
+          <el-input v-model="content" type="textarea" :rows="6"
+                    :maxlength="MAX_CHARS" show-word-limit
+                    :placeholder="kind === 'platform'
+                      ? t('请描述遇到的问题：在哪个页面、做了什么、看到了什么，可附截图。')
+                      : t('请填写您的意见或问题')" />
+          <div class="shots-cap dim">{{ t('截图（可选，最多 {0} 张，单张不超过 {1} MB）', [MAX_IMAGES, MAX_MB]) }}</div>
+          <el-upload v-model:file-list="files" list-type="picture-card"
+                     :auto-upload="false" :limit="MAX_IMAGES" multiple
+                     accept="image/png,image/jpeg,image/webp"
+                     :on-change="onPick" :on-exceed="onExceed"
+                     :class="{ full: files.length >= MAX_IMAGES }">
+            <el-icon><Plus /></el-icon>
+          </el-upload>
+        </div>
 
         <template v-if="kind === 'volunteer'">
           <el-input v-model="contact" :maxlength="CONTACT_MAX" class="contact"

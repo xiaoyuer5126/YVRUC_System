@@ -7,6 +7,7 @@ import { elLocale } from './i18n'
 import { installErrorReport } from './errorReport'
 import { router } from './router'
 import { watchVersion } from './version'
+import { vFileDrop, guardStrayDrops } from './composables/fileDrop'
 import './styles.css'
 
 const app = createApp(App)
@@ -22,6 +23,9 @@ for (const [name, comp] of Object.entries(icons)) {
 // 配置；要是只在 App.vue 里包一层 el-config-provider，它们拿不到切换后的语言。
 app.use(ElementPlus, computed(() => ({ locale: elLocale.value })))
 app.use(router)
+// 所有上传位共用的拖拽、粘贴上传（composables/fileDrop.js）
+app.directive('file-drop', vFileDrop)
+guardStrayDrops()
 app.mount('#app')
 // 告诉首页里的兜底脚本主程序起来了，它就不再计时（web/boot/boot.js）
 window.__yvrucBoot?.mounted()

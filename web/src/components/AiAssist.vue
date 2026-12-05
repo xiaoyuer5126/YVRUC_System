@@ -15,16 +15,19 @@
     </el-tooltip>
     <el-drawer v-model="open" :title="title" :size="narrow ? '100%' : '560px'" append-to-body>
       <div class="dim">{{ hint }}</div>
-      <el-input v-model="text" type="textarea" :autosize="{ minRows: 6, maxRows: 14 }"
-                :placeholder="placeholder" :maxlength="30000" show-word-limit
-                style="margin-top:8px" />
-      <!-- 附件只在点「起草」时随请求发出去，后端转成文字或原样发图，不留存 -->
-      <el-upload v-model:file-list="files" :auto-upload="false" multiple
-                 :limit="AI_FILE_LIMIT" :accept="AI_FILE_ACCEPT" class="ai-files"
-                 :on-exceed="() => ElMessage.warning(`最多传 ${AI_FILE_LIMIT} 个文件`)">
-        <el-button size="small">上传文件</el-button>
-        <template #tip><div class="dim">{{ AI_FILE_TIP }}</div></template>
-      </el-upload>
+      <!-- 原文框和附件一起接拖拽、粘贴：通知截图直接粘进原文框就成了附件 -->
+      <div v-file-drop>
+        <el-input v-model="text" type="textarea" :autosize="{ minRows: 6, maxRows: 14 }"
+                  :placeholder="placeholder" :maxlength="30000" show-word-limit
+                  style="margin-top:8px" />
+        <!-- 附件只在点「起草」时随请求发出去，后端转成文字或原样发图，不留存 -->
+        <el-upload v-model:file-list="files" :auto-upload="false" multiple
+                   :limit="AI_FILE_LIMIT" :accept="AI_FILE_ACCEPT" class="ai-files"
+                   :on-exceed="() => ElMessage.warning(`最多传 ${AI_FILE_LIMIT} 个文件`)">
+          <el-button size="small">上传文件</el-button>
+          <template #tip><div class="dim">{{ AI_FILE_TIP }}</div></template>
+        </el-upload>
+      </div>
       <el-alert type="warning" :closable="false" show-icon
                 title="原文和附件会发给 AI，不要上传身份证号、志愿者名单等个人信息。AI 可能出错，请逐项核对。" />
       <div class="toolbar">

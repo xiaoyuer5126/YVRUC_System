@@ -462,3 +462,11 @@ html.vt-nav .vt-frame-side { view-transition-name: vt-frame-side; }
 .md-doc .md-callout-warning, .md-doc .md-callout-caution { border-left-color: var(--el-color-warning); background: var(--el-color-warning-light-9); }
 .md-doc .md-callout-tip { border-left-color: var(--el-color-success); background: var(--el-color-success-light-9); }
 .md-doc a { color: var(--el-color-primary); }
+
+/* 文件拖到上传位上（v-file-drop）：虚线框加浅底，松手即上传 */
+[data-file-drop=active] {
+  outline: 2px dashed var(--el-color-primary);
+  outline-offset: 4px;
+  border-radius: 4px;
+  background: var(--el-color-primary-light-9);
+}

@@ -100,14 +100,16 @@
       <div class="dim">
         AI会自动读取活动简介和岗位设置。此外想重点了解什么可以写在下面，也可留空。
       </div>
-      <el-input v-model="aiText" type="textarea" :autosize="{ minRows: 2, maxRows: 6 }"
-                maxlength="2000" show-word-limit
-                placeholder="如：翻译岗要会英语或日语，想看相关经历；要统计服装尺码" />
-      <el-upload v-model:file-list="aiFiles" :auto-upload="false" multiple
-                 :limit="AI_FILE_LIMIT" :accept="AI_FILE_ACCEPT">
-        <el-button size="small">上传文件（岗位要求等）</el-button>
-        <template #tip><div class="dim">{{ AI_FILE_TIP }}</div></template>
-      </el-upload>
+      <div v-file-drop>
+        <el-input v-model="aiText" type="textarea" :autosize="{ minRows: 2, maxRows: 6 }"
+                  maxlength="2000" show-word-limit
+                  placeholder="如：翻译岗要会英语或日语，想看相关经历；要统计服装尺码" />
+        <el-upload v-model:file-list="aiFiles" :auto-upload="false" multiple
+                   :limit="AI_FILE_LIMIT" :accept="AI_FILE_ACCEPT">
+          <el-button size="small">上传文件（岗位要求等）</el-button>
+          <template #tip><div class="dim">{{ AI_FILE_TIP }}</div></template>
+        </el-upload>
+      </div>
       <el-alert type="warning" :closable="false" show-icon
                 title="活动信息、这里写的话和附件会发给 AI，不要上传身份证号、志愿者名单等个人信息。AI 可能出错，请逐项核对。" />
       <div class="fb-add">

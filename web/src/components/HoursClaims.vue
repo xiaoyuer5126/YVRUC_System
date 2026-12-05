@@ -91,12 +91,13 @@
           <el-input-number v-model="form.hours" :min="0.5" :max="MAX_HOURS" :step="0.5" />
           <span class="dim" style="margin-left:12px">{{ t('小时，按 0.5 小时填') }}</span>
         </el-form-item>
-        <el-form-item :label="t('服务描述')" required>
+        <!-- 截图粘进服务描述框，当作证明材料（截图多是聊天记录、证明这一类） -->
+        <el-form-item v-file-drop="{ input: proofInput }" :label="t('服务描述')" required>
           <el-input v-model="form.desc" type="textarea" :rows="4" maxlength="1000"
                     show-word-limit
                     :placeholder="t('服务内容、服务对象及大致过程（不少于 20 字）')" />
         </el-form-item>
-        <el-form-item :label="t('证明材料')" required>
+        <el-form-item ref="proofsItem" v-file-drop :label="t('证明材料')" required>
           <el-upload v-model:file-list="form.proofs" :auto-upload="false" multiple
                      :limit="MAX_FILES" accept="image/png,image/jpeg,image/webp,application/pdf"
                      :on-change="f => onPick(f, 'proofs')"
@@ -107,7 +108,7 @@
             {{ t('主办方出具的证明、盖章文件或服务记录，支持图片或 PDF，最多 {0} 份，每份不超过 {1}MB', [MAX_FILES, MAX_MB]) }}
           </div>
         </el-form-item>
-        <el-form-item :label="t('活动照片')" required>
+        <el-form-item v-file-drop :label="t('活动照片')" required>
           <el-upload v-model:file-list="form.photos" list-type="picture-card"
                      :auto-upload="false" multiple :limit="MAX_FILES"
                      accept="image/png,image/jpeg,image/webp"
@@ -157,6 +158,8 @@ const items = ref([])
 // 没拿到结果之前当关闭处理：关闭受理时不该先闪出登记按钮
 const enabled = ref(false)
 const form = ref(empty())
+const proofsItem = ref(null)
+const proofInput = () => proofsItem.value?.$el?.querySelector('input[type=file]')
 
 function empty() {
   return { visible: false, title: '', day: '', hours: 2, desc: '',

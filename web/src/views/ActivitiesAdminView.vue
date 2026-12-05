@@ -184,7 +184,7 @@
         </el-form-item>
         <!-- 新活动新群：二维码不随复制带过来，在这里就要传新图 -->
         <el-form-item label="志愿者联络群二维码" required>
-          <div>
+          <div v-file-drop="{ paste: 'dialog', disabled: copyDlg.uploading }">
             <el-upload :show-file-list="false" :http-request="uploadCopyQr"
                        accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
               <el-button type="primary" plain :loading="copyDlg.uploading">
