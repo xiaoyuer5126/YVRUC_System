@@ -49,6 +49,8 @@ const props = defineProps({
 const emit = defineEmits(['saved'])
 
 const assist = ref(null)
+// 页面上「让 AI 改」按钮靠它打开抽屉；不暴露的话按钮点了只会报 show is not a function
+defineExpose({ show: () => assist.value?.show() })
 const items = ref([])          // 对比，每条带 pick：字段 → 勾没勾
 const saving = ref(false)
 

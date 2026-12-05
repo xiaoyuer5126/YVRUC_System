@@ -126,13 +126,26 @@
           <el-button plain data-test="conflict-btn" @click="openConflicts">
             岗位冲突{{ conflictCount ? `（${conflictCount}）` : '' }}
           </el-button>
+          <!-- 勾选岗位后批量修改，或交给 AI 改；批量操作、选中同名勾了岗位才出现。
+               统一分配那一行本身不能勾（它是一批，不是岗位），它下面分好的岗位可以勾 -->
+          <template v-if="pickedRows.length">
+            <el-button type="primary" plain :disabled="structureLocked"
+                       @click="batchDlg = true">批量操作（{{ pickedRows.length }}）</el-button>
+            <el-tooltip content="把和已勾岗位同名的其他时段一起勾上" placement="top">
+              <el-button @click="pickSameName">选中同名</el-button>
+            </el-tooltip>
+          </template>
+          <el-button v-if="aiOn && postRows.length" data-test="ai-revise-btn"
+                     :disabled="structureLocked || isRecord || isOver"
+                     @click="aiRevise?.show()">让 AI 改</el-button>
+          <span v-if="pickedRows.length && structureLocked && !isOver" class="dim">
+            批量修改要先进入调整状态
+          </span>
           <!-- 筛选活动没有问卷也能发，但筛的时候只剩档案可看：提醒，不拦 -->
           <el-text v-if="screened && !formCount && !isPublic" type="warning" size="small">
             报名后筛选的活动建议设置报名问卷，否则筛选时仅能查看志愿者档案
           </el-text>
-          <span v-else class="dim">
-            {{ screened ? '志愿者申请时填写' : '选填，志愿者报名时填写' }}
-          </span>
+          <span v-else-if="screened" class="dim">志愿者申请时填写</span>
         </div>
         <!-- 结束之后是终态：时长按当时的岗位与名单结的账，再改就对不上，
              连「调整岗位」的入口都不给 -->
@@ -158,18 +171,6 @@
           </div>
         </el-alert>
 
-        <!-- 勾选岗位后批量修改，或交给 AI 改。统一分配那一行本身不能勾（它是一批，
-             不是岗位），它下面分好的岗位可以勾 -->
-        <div v-if="postRows.length" class="toolbar">
-          <el-button type="primary" plain :disabled="!pickedRows.length || structureLocked"
-                     @click="batchDlg = true">批量操作（{{ pickedRows.length }}）</el-button>
-          <el-tooltip content="把和已勾岗位同名的其他时段一起勾上" placement="top">
-            <el-button :disabled="!pickedRows.length" @click="pickSameName">选中同名</el-button>
-          </el-tooltip>
-          <el-button v-if="aiOn" :disabled="structureLocked || isRecord || isOver"
-                     @click="aiRevise?.show()">让 AI 改</el-button>
-          <span v-if="structureLocked && !isOver" class="dim">批量修改要先进入调整状态</span>
-        </div>
         <PostBatchDialog v-model="batchDlg" :activity-id="activityId" :rows="pickedRows"
                          :campuses="campuses" :stages="stages" :colleges="colleges"
                          @saved="afterBatch" />
