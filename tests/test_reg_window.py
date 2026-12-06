@@ -393,13 +393,12 @@ def test_培训彩排不算最后一个岗位(client, admin, db, two_shifts):
     assert r.status_code == 400 and r.json()["detail"] == REG_END_MSG
 
 
-def test_保存并发布时也查(client, admin, db, two_shifts):
-    _publish_and_edit(client, admin, db, two_shifts)
+def test_原本就越界的老数据改别的不拦(client, admin, db, two_shifts):
+    """只拦这次把最后一个岗位提前的改动；早就越界的活动改名额照常保存。"""
     act = db.get(Activity, two_shifts)
-    act.reg_end = now() + timedelta(days=20)     # 绕过接口直接写坏
+    act.reg_end = now() + timedelta(days=20)
     db.commit()
-    r = client.post(f"/api/staff/activities/{two_shifts}/publish-changes",
-                    headers=admin)
-    assert r.status_code == 400 and r.json()["detail"] == REG_END_MSG
-    db.expire_all()
-    assert db.get(Activity, two_shifts).editing_since is not None
+    _publish_and_edit(client, admin, db, two_shifts)
+    pid = _posts_of(db, two_shifts)["第 9 天"]
+    r = client.patch(f"/api/staff/posts/{pid}", headers=admin, json={"quota": 5})
+    assert r.status_code == 200, r.text
