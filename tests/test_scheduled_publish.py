@@ -176,3 +176,58 @@ def test_定时之前点立即发布_到点不再发(client, db, admin):
     _due(db, aid)
     assert scheduled.publish_due_activities(db) == 0
     assert inbox(db, ADMIN, PUBLISHED + db.get(Activity, aid).title) == []
+
+
+def test_到点时报名截止已过_不发布_改手动并通知(client, db, admin):
+    aid = _draft(client, admin)
+    assert _submit(client, admin, aid,
+                   _ts(now() + timedelta(days=1))).status_code == 200
+    _decide(client, admin, aid)
+    _due(db, aid)
+    act = db.get(Activity, aid)
+    act.reg_start = now() - timedelta(days=1)
+    act.reg_end = now() - timedelta(minutes=5)       # 截止已过，发出去没人报得上
+    db.commit()
+    at_text = f"{act.publish_at:%Y-%m-%d}"
+
+    assert scheduled.publish_due_activities(db) == 1
+    db.expire_all()
+    act = db.get(Activity, aid)
+    assert act.status == "approved"
+    assert act.publish_mode == "manual" and act.publish_at is None
+    [note] = inbox(db, ADMIN, MISSED + act.title)
+    assert at_text in note.content
+    assert note.content.endswith(
+        "发布，因报名截止时间已过，未自动发布，已改为通过后手动发布。"
+        "请到管理页检查活动安排后再发布。")
+    assert note.content.startswith(f"「{act.title}」原定于 ")
+
+    # 已改成手动，下一分钟不再通知
+    assert scheduled.publish_due_activities(db) == 0
+    assert len(inbox(db, ADMIN, MISSED + act.title)) == 1
+
+
+def test_不够格的原因按实际写(db, open_group):
+    from backend.routers.staff_activities import unpublishable_reason
+
+    act, g = open_group(3)
+    act.reg_start = now() + timedelta(minutes=30)
+    act.reg_end = g.periods[0].start_time - timedelta(hours=1)
+    db.commit()
+    assert unpublishable_reason(act) == "因活动安排不满足发布条件"
+    act.reg_end = g.periods[0].start_time + timedelta(hours=1)
+    assert unpublishable_reason(act) == "因报名截止时间晚于最后一个岗位的开始时间"
+    act.reg_end = act.reg_start - timedelta(hours=1)
+    assert unpublishable_reason(act) == "因报名截止时间早于报名开始时间"
+    act.contact_group_qr = ""
+    assert unpublishable_reason(act) == "因未上传志愿者联络群二维码"
+    db.rollback()
+
+
+def test_不够格的原因_场次下没有岗位():
+    from backend.models import Activity, Shift
+    from backend.routers.staff_activities import unpublishable_reason
+
+    act = Activity(contact_group_qr="x")
+    act.shifts = [Shift(name="上午场", kind="service", mode="pick", positions=[])]
+    assert unpublishable_reason(act) == "因「上午场」下还没有设置岗位"
