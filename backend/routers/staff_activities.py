@@ -1081,6 +1081,28 @@ def ensure_ready_to_publish(act: Activity) -> None:
     ensure_reg_end_in_range(act)
 
 
+def unpublishable_reason(act: Activity) -> str:
+    """ensure_ready_to_publish 拦下时，给管理者的通知里说原因的半句
+    （「因……，未自动发布」）。判断次序与 ensure_ready_to_publish 一致。"""
+    if not act.contact_group_qr:
+        return "因未上传志愿者联络群二维码"
+    if not act.main_shifts():
+        return "因活动还没有岗位"
+    empty = [g.name for g in act.main_shifts()
+             if not g.needs_assign() and not g.positions]
+    if empty:
+        return f"因「{'、'.join(empty)}」还没有岗位"
+    if act.reg_end is not None and act.reg_start is not None \
+            and act.reg_end <= act.reg_start:
+        return "因报名截止时间早于报名开始时间"
+    if act.reg_end is not None and act.reg_end <= now():
+        return "因报名截止时间已过"
+    last = act.last_shift_start()
+    if act.reg_end and last and act.reg_end > last:
+        return "因报名截止时间晚于最后一个岗位的开始时间"
+    return "因活动安排不满足发布条件"
+
+
 def ensure_reg_end_in_range(act: Activity) -> None:
     """报名截止不能晚于最后一个场次的开始时间。
 

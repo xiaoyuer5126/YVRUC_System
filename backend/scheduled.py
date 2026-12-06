@@ -83,7 +83,7 @@ def publish_due_activities(db: OrmSession) -> int:
       上广场、留痕、发上新提醒），再通知活动管理者已按时发布。正在调整中也照发。
     · 还在审批中的，改成「通过后立即发布」，通知活动管理者。
     · 审批通过后结构不够格公开（比如报名截止已过），不发，改成「通过后手动
-      发布」并留痕，免得每分钟重试一遍。
+      发布」、留痕并通知活动管理者，免得每分钟重试一遍。
 
     每个活动先抢行锁再复核状态：「立即发布」或审批同时到时，只有一边做成，
     提醒只发一轮。
@@ -91,7 +91,8 @@ def publish_due_activities(db: OrmSession) -> int:
     from fastapi import HTTPException
 
     from . import watch
-    from .routers.staff_activities import publish_approved, publish_at_text
+    from .routers.staff_activities import (publish_approved, publish_at_text,
+                                           unpublishable_reason)
 
     t = now()
     ids = [r[0] for r in db.query(Activity.id).filter(
@@ -131,7 +132,12 @@ def publish_due_activities(db: OrmSession) -> int:
                       target_id=act.id, target_label=act.title, activity_id=act.id,
                       summary=f"定时发布时间（{at_text}）已到，未能发布：{e.detail}；"
                               f"发布方式改为「通过后手动发布」")
+            notify_managers(db, act.id, f"定时发布未执行｜{act.title}",
+                            f"「{act.title}」原定于 {at_text} 发布，"
+                            f"{unpublishable_reason(act)}，未自动发布，"
+                            f"已改为通过后手动发布。请到管理页检查活动安排后再发布。")
             db.commit()
+            done += 1
             continue
         reg = act.reg_start
         reg_text = (f"报名将于 {publish_at_text(reg)} 开始" if reg > t
