@@ -105,6 +105,7 @@
         <el-descriptions-item label="提交人">{{ a.creator }}</el-descriptions-item>
         <el-descriptions-item label="活动时间">{{ a.time_text }}</el-descriptions-item>
         <el-descriptions-item label="地点">{{ a.location || '待定' }}</el-descriptions-item>
+        <el-descriptions-item v-if="a.publish_at" label="定时发布">{{ fmtShortDT(a.publish_at) }}</el-descriptions-item>
         <el-descriptions-item v-if="a.record_only" label="说明">
           线下已办的时长补录活动：不公开、不报名，通过后由发起方导入名单补录时长
         </el-descriptions-item>
@@ -396,7 +397,7 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { api, download, fmtDT } from '../api'
+import { api, download, fmtDT, fmtShortDT } from '../api'
 import ApprovalCommentDialog from '../components/ApprovalCommentDialog.vue'
 import DataCards from '../components/DataCards.vue'
 import HoursClaimQueue from '../components/HoursClaimQueue.vue'

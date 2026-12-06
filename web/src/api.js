@@ -179,6 +179,16 @@ function dayText(y, mo, d) {
   return `${y}-${mo}-${d}${sep[0]}${weekdayOf(y, mo, d)}${sep[1]}`
 }
 
+/** 不带年份的时刻：「12-08（周二）20:00」；week=false 时是「12-08 20:00」。
+ *  用在近几天之内的时刻上（定时发布），年份写出来是多余的。 */
+export function fmtShortDT(iso, week = true) {
+  const p = iso ? splitDT(iso) : null
+  if (!p || p[3] == null) return '—'
+  const sep = isEn.value ? [' (', ') '] : ['（', '）']
+  const w = week ? `${sep[0]}${weekdayOf(p[0], p[1], p[2])}${sep[1]}` : ' '
+  return `${p[1]}-${p[2]}${w}${p[3]}:${p[4]}`
+}
+
 /** 带时间的日期：「2026-10-16（周五）14:00」；只给日期就是「2026-10-16（周五）」。 */
 export function fmtDT(iso) {
   if (!iso) return '—'
