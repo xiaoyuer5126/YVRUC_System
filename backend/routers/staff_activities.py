@@ -46,7 +46,7 @@ from ..models import (MANAGER_ROLES,
                       AuditLog, CheckinRecord, CheckinTask, Department,
                       Enrollment, FormQuestion, HoursSegment, Notification,
                       Position, Shift, ShiftConflict,
-                      ShiftPeriod, User, VbConfirm, iso, like_pattern, now,
+                      ShiftPeriod, User, VbConfirm, day_text, iso, like_pattern, now,
                       parse_local_dt, uid)
 from ..serializers import (activity_brief, admin_status_of, answer_attachments,
                            applies_text, load_trees, published_hint)
@@ -216,6 +216,10 @@ def list_all(q: str = "", status: str = "", page: int = 1, size: int = 20,
         item["display_status"], item["display_label"] = admin_status_of(
             by_id[aid].status, by_id[aid].reg_start, by_id[aid].reg_end,
             spans.get(aid, (None, None))[0], spans.get(aid, (None, None))[1])
+        # 待发布且定了时的，标签写上几点自动发布
+        a = by_id[aid]
+        item["publish_at"] = (iso(a.publish_at) if a.status == "approved"
+                              and a.publish_mode == "scheduled" else None)
         out.append(item)
     return {"items": out, "total": total, "page": page, "size": size}
 
@@ -548,6 +552,8 @@ def update_activity(activity_id: str, body: dict, bg: BackgroundTasks,
         ensure_reg_times(act, future=act.reg_end != before["reg_end"])
     if "reg_end" in body and not act.is_record():
         ensure_reg_end_in_range(act)
+    if "reg_start" in body and not act.is_record():
+        ensure_publish_before_reg(act)
     if act.is_record() and ("held_periods" in body or "recruit_mode" in body):
         _check_held_periods(act.held_periods)
     if any(k in body for k in ("recruit_campuses", "recruit_stages",
@@ -934,9 +940,11 @@ def copy_positions_route(shift_id: str, body: CopyPositionsBody,
 def publish(activity_id: str, bg: BackgroundTasks,
             db: OrmSession = Depends(db_session),
             user: User = Depends(require_manager)):
-    """手动发布。只有提交审批时关掉了「通过即发布」的活动才会走到这里。"""
+    """手动发布（「立即发布」）。审批通过后停在「待发布」的活动走这里，
+    定了时的也可以提前点。"""
     ensure_activity_manager(db, user, activity_id)
-    act = _act(db, activity_id)
+    # 行锁读：和定时任务到点发布撞在同一刻时，只有一边读到 approved
+    act = _locked_act(db, activity_id)
     # 所有活动发布前都要过校青协：草稿要先提交审批，通过后才轮到这一步
     if act.is_record():
         raise HTTPException(409, "补记录活动不公开发布，审批通过后直接导入名单")
@@ -952,9 +960,91 @@ def publish(activity_id: str, bg: BackgroundTasks,
     return {"ok": True, "hint": published_hint(act.reg_start)}
 
 
-def publish_approved(db: OrmSession, act: Activity, user: User) -> bool:
-    """把审批通过的活动放到广场上。审批人拍板时自动走这里，
-    关掉了「通过即发布」的则由发起方点按钮走这里。不提交事务，交给调用方。
+def _locked_act(db: OrmSession, activity_id: str) -> Activity:
+    act = (db.query(Activity).filter(Activity.id == activity_id)
+           .populate_existing().with_for_update().one_or_none())
+    if act is None:
+        raise HTTPException(404, "活动不存在")
+    return act
+
+
+# 发布方式：通过后立即发布 / 定时发布 / 通过后手动发布（见 Activity.publish_mode）
+PUBLISH_MODES = ("auto", "scheduled", "manual")
+PUBLISH_MODE_LABELS = {"auto": "通过后立即发布", "scheduled": "定时发布",
+                       "manual": "通过后手动发布"}
+
+
+def publish_at_text(t: datetime) -> str:
+    """通知、留痕里的定时发布时刻：「2026-12-08（周二）20:00」。"""
+    return f"{day_text(t)} {t:%H:%M}"
+
+
+def ensure_publish_at(act: Activity, at: datetime) -> None:
+    """定时发布的时刻要在将来，并且不晚于报名开始：晚于它就会出现报名
+    已经开了、广场上却看不到活动的一段。"""
+    if at <= now():
+        raise HTTPException(400, "发布时间需晚于当前时间")
+    ensure_publish_before_reg(act, at)
+
+
+def ensure_publish_before_reg(act: Activity, at: datetime | None = None) -> None:
+    """发布时间不能晚于报名开始。改报名开始时间时也走这一道：
+    定了时、还没发布的活动，新的报名开始不能早于定好的发布时间。"""
+    if at is None:
+        if act.publish_mode != "scheduled" or act.publish_at is None \
+                or act.status not in ("pending", "approved"):
+            return
+        at = act.publish_at
+    if act.reg_start is not None and at > act.reg_start:
+        raise HTTPException(
+            400, f"发布时间不能晚于报名开始时间（{act.reg_start:%m-%d %H:%M}）")
+
+
+def set_publish_mode(act: Activity, mode: str, raw_at: str | None) -> None:
+    """按提交审批弹窗或活动页顶上的按钮设发布方式。不提交事务。"""
+    if mode not in PUBLISH_MODES:
+        raise HTTPException(400, "发布方式不合法")
+    if mode != "scheduled":
+        act.publish_mode, act.publish_at = mode, None
+        return
+    at = _parse_dt(raw_at)
+    if at is None:
+        raise HTTPException(400, "请选择发布时间")
+    at = at.replace(second=0, microsecond=0)
+    ensure_publish_at(act, at)
+    act.publish_mode, act.publish_at = "scheduled", at
+
+
+class PublishModeBody(BaseModel):
+    publish_mode: str
+    publish_at: str | None = None
+
+
+@router.post("/activities/{activity_id}/publish-mode")
+def change_publish_mode(activity_id: str, body: PublishModeBody,
+                        db: OrmSession = Depends(db_session),
+                        user: User = Depends(require_manager)):
+    """改发布方式：审批中可以改，审批通过、还没发布时定时、改时间、取消定时。"""
+    ensure_activity_manager(db, user, activity_id)
+    act = _locked_act(db, activity_id)
+    if act.is_record():
+        raise HTTPException(409, "补记录活动不公开发布")
+    if act.status not in ("pending", "approved"):
+        raise HTTPException(409, f"当前状态为「{act.label_status()}」，不能修改发布方式")
+    set_publish_mode(act, body.publish_mode, body.publish_at)
+    summary = f"发布方式改为「{PUBLISH_MODE_LABELS[act.publish_mode]}」" + (
+        f"，{publish_at_text(act.publish_at)} 发布" if act.publish_at else "")
+    audit_log(db, actor=user, action="update", target_type="activity",
+              target_id=act.id, target_label=act.title, activity_id=act.id,
+              summary=summary)
+    db.commit()
+    return {"ok": True, "publish_mode": act.publish_mode,
+            "publish_at": iso(act.publish_at)}
+
+
+def publish_approved(db: OrmSession, act: Activity, user: User | None) -> bool:
+    """把审批通过的活动放到广场上。审批人拍板时（通过后立即发布）、管理者点
+    「立即发布」、定时任务到点（user 为空）都走这里。不提交事务，交给调用方。
 
     返回要不要发活动上新提醒：True 时调用方提交之后用 watch.queue 交给后台。
     """
@@ -964,7 +1054,8 @@ def publish_approved(db: OrmSession, act: Activity, user: User) -> bool:
         act.reg_start = now()
     audit_log(db, actor=user, action="publish", target_type="activity",
               target_id=act.id, target_label=act.title, activity_id=act.id,
-              summary="发布活动，开始报名")
+              summary="发布活动，开始报名" if user is not None
+              else f"按设定时间（{publish_at_text(act.publish_at)}）发布活动")
     return watch.claim(act)
 
 

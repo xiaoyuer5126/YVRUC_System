@@ -204,7 +204,7 @@ def test_审批通过即发布时提醒_停在待发布的以点发布为准(cli
     assert len(notes) == 1 and "现在已可报名" in notes[0].content
 
     manual = make_draft(client, admin)
-    approve(client, admin, manual, auto_publish=False)
+    approve(client, admin, manual, publish_mode="manual")
     db.expire_all()
     title = db.get(Activity, manual).title
     assert inbox(db, sid, TITLE + title) == []

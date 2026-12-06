@@ -48,7 +48,7 @@
                            { key: 'location', label: '地点' }]"
                  empty="暂无活动">
         <template #extra="{ row }">
-          <el-tag size="small" :type="statusType(row.display_status)">{{ row.display_label }}</el-tag>
+          <el-tag size="small" :type="statusType(row.display_status)">{{ statusText(row) }}</el-tag>
         </template>
         <template #body="{ row }">
           <div class="dim">
@@ -92,7 +92,7 @@
             <div class="act-head">
               <el-tag v-if="row.urgent" size="small" type="danger" effect="dark">急招</el-tag>
               <b>{{ row.title }}</b>
-              <el-tag size="small" :type="statusType(row.display_status)">{{ row.display_label }}</el-tag>
+              <el-tag size="small" :type="statusType(row.display_status)">{{ statusText(row) }}</el-tag>
             </div>
             <div class="dim">{{ row.time_text }} · {{ row.location || '待定' }}</div>
           </template>
@@ -209,7 +209,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { api, download } from '../api'
+import { api, download, fmtShortDT } from '../api'
 import { MODE_COLORS, auth } from '../store'
 import { useNarrow } from '../composables/useNarrow'
 import { useCloseGuard } from '../composables/closeGuard'
@@ -266,6 +266,9 @@ const STATUS_TYPES = {
   vb_pending: 'warning', completed: 'success',
 }
 const statusType = s => STATUS_TYPES[s]
+// 待发布且定了时的写上几点自动发布：「待发布 · 12-08 20:00」
+const statusText = row => (row.publish_at
+  ? `${row.display_label} · ${fmtShortDT(row.publish_at, false)}` : row.display_label)
 const pct = r => Math.min(100, Math.round(r.total_enrolled / Math.max(1, r.total_capacity) * 100))
 
 function openCopy(row) {

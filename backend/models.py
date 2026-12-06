@@ -418,15 +418,17 @@ class Activity(Base):
     # 等志愿北京对接部门在志愿北京上核对管理者填的活动名称）/ completed 已完成
 
     # —— 审批 ——
-    # 所有活动发布前都要过校青协。默认通过即发布；提交时可以关掉这一项，
-    # 那就停在「待发布」，由发起方挑时候自己点。
+    # 所有活动发布前都要过校青协。提交审批时选发布方式，见 publish_mode。
     approval_dept_id: Mapped[str | None] = mapped_column(
         ForeignKey("departments.id"), nullable=True, index=True)
     approval_assignee_id: Mapped[str | None] = mapped_column(
         String(32), nullable=True, index=True)
     approval_comment: Mapped[str] = mapped_column(String(512), default="")
-    # 提交审批时勾的：通过即发布。不勾就停在「待发布」，由发起方自己点。
-    auto_publish: Mapped[bool] = mapped_column(Boolean, default=True)
+    # 发布方式：auto 通过后立即发布 / scheduled 定时发布（到 publish_at 由定时
+    # 任务发布，见 scheduled.publish_due_activities）/ manual 通过后停在「待发布」，
+    # 由管理者自己点。publish_at 只在 scheduled 时有值。
+    publish_mode: Mapped[str] = mapped_column(String(16), default="auto")
+    publish_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # 置顶（急招）：会长团/管理员点的，有值即置顶，广场上排最前并挂「急招」。
     # 只有报名中的活动能置顶；状态一离开「报名中」就清掉（见下面的
     # _drop_pin_off_published），恢复报名后要急招得再点一次。同时最多

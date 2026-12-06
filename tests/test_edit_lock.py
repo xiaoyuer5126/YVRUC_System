@@ -494,7 +494,7 @@ def test_待审批和待发布的活动也直接改(client, admin, db):
                     json={"department_id": depts[0]["id"]})
     assert r.status_code == 200, r.text
     approved = make_draft(client, admin, proposal=False)
-    approve(client, admin, approved, auto_publish=False)
+    approve(client, admin, approved, publish_mode="manual")
 
     for aid, status in ((pending, "pending"), (approved, "approved")):
         db.expire_all()

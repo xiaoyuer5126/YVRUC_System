@@ -1,4 +1,4 @@
-"""定时任务：候补清扫、活动状态自动流转、报名开始提醒、签到提醒、组长空缺提醒、人员变动日报、编辑解冻、
+"""定时任务：候补清扫、定时发布、活动状态自动流转、报名开始提醒、签到提醒、组长空缺提醒、人员变动日报、编辑解冻、
 值班日报、审批与志愿反馈超时催办、志愿北京外联确认催办与重提提醒。
 
 由 main.py 的协程每分钟驱动一次。几件事互不依赖，一件出错不影响其余——
@@ -35,6 +35,7 @@ def run_once(db: OrmSession) -> dict[str, int]:
                       ("waitlists", close_waitlists_at_start),
                       # 排在状态流转之前：停机再起来时，先给没处理的申请收口
                       ("undecided", expire_undecided_applications),
+                      ("scheduled_publish", publish_due_activities),
                       ("advanced", auto_advance_activities),
                       ("reminders", send_checkin_reminders),
                       ("reg_reminders", send_reg_open_reminders),
@@ -71,6 +72,78 @@ def expire_undecided_applications(db: OrmSession) -> int:
     """意向场次开始时仍没处理的申请自动落选，逻辑见 screening.expire_undecided。"""
     from .routers.screening import expire_undecided
     return expire_undecided(db)
+
+
+# ======================= 定时发布 =======================
+
+def publish_due_activities(db: OrmSession) -> int:
+    """定时发布的时刻到了：
+
+    · 审批已通过的，走和「立即发布」同一条路（staff_activities.publish_approved：
+      上广场、留痕、发上新提醒），再通知活动管理者已按时发布。正在调整中也照发。
+    · 还在审批中的，改成「通过后立即发布」，通知活动管理者。
+    · 审批通过后结构不够格公开（比如报名截止已过），不发，改成「通过后手动
+      发布」并留痕，免得每分钟重试一遍。
+
+    每个活动先抢行锁再复核状态：「立即发布」或审批同时到时，只有一边做成，
+    提醒只发一轮。
+    """
+    from fastapi import HTTPException
+
+    from . import watch
+    from .routers.staff_activities import publish_approved, publish_at_text
+
+    t = now()
+    ids = [r[0] for r in db.query(Activity.id).filter(
+        Activity.publish_mode == "scheduled", Activity.publish_at.isnot(None),
+        Activity.publish_at <= t,
+        Activity.status.in_(("pending", "approved"))).all()]
+    db.rollback()
+    done = 0
+    for aid in ids:
+        act = (db.query(Activity).filter(Activity.id == aid)
+               .populate_existing().with_for_update(skip_locked=True)
+               .one_or_none())
+        if act is None or act.publish_mode != "scheduled" \
+                or act.publish_at is None or act.publish_at > t \
+                or act.status not in ("pending", "approved"):
+            db.rollback()
+            continue
+        at_text = publish_at_text(act.publish_at)
+        if act.status == "pending":
+            act.publish_mode, act.publish_at = "auto", None
+            audit_log(db, actor=None, action="update", target_type="activity",
+                      target_id=act.id, target_label=act.title, activity_id=act.id,
+                      summary=f"定时发布时间（{at_text}）已到，活动仍在审批中，"
+                              f"发布方式改为「通过后立即发布」")
+            notify_managers(db, act.id, f"定时发布未执行｜{act.title}",
+                            f"「{act.title}」原定于 {at_text} 发布，目前仍在审批中，"
+                            f"已改为审批通过后立即发布，可到管理页修改发布方式。",
+                            tab="review")
+            db.commit()
+            done += 1
+            continue
+        try:
+            alert = publish_approved(db, act, None)
+        except HTTPException as e:
+            act.publish_mode, act.publish_at = "manual", None
+            audit_log(db, actor=None, action="update", target_type="activity",
+                      target_id=act.id, target_label=act.title, activity_id=act.id,
+                      summary=f"定时发布时间（{at_text}）已到，未能发布：{e.detail}；"
+                              f"发布方式改为「通过后手动发布」")
+            db.commit()
+            continue
+        reg = act.reg_start
+        reg_text = (f"报名将于 {publish_at_text(reg)} 开始" if reg > t
+                    else f"报名已于 {publish_at_text(reg)} 开始")
+        notify_managers(db, act.id, f"活动已按时发布｜{act.title}",
+                        f"「{act.title}」已于 {at_text} 按设定时间在活动广场发布，"
+                        f"{reg_text}。")
+        db.commit()
+        done += 1
+        if alert:
+            watch.send_bg(act.id)
+    return done
 
 
 # ======================= 活动状态自动流转 =======================

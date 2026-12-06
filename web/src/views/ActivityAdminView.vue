@@ -70,7 +70,7 @@
         <el-button v-if="act.editing" :loading="lockBusy" @click="discardChanges">
           放弃改动
         </el-button>
-        <!-- 草稿是首次发布，编辑态是发布改动，对管理者是同一件事：改完了，让学生看到 -->
+        <!-- 编辑态：改完了，让学生看到。待发布的「立即发布」在下面审批通过那一条里 -->
         <el-popconfirm v-if="canPublish" :title="publishConfirm"
                        @confirm="saveAndPublish">
           <template #reference>
@@ -86,11 +86,30 @@
                 ? approval.on_duty + '（值班）' : (approval?.assignee || '')} 处理`"
               :description="isRecord
                 ? '时长补录活动不公开发布：审批通过后在「名单导入」中导入学号与时长。'
-                : act.auto_publish
-                  ? '审批期间可以继续调整安排，审批通过后活动立即公开发布，到点准时开始报名。'
-                  : '审批期间可继续调整安排，审批通过后请点击「保存并发布」。'" />
-    <el-alert v-else-if="act.status === 'approved'" type="success" show-icon :closable="false" title="审批已通过，可以发布了"
-              :description="approval?.comment ? ('审批意见：' + approval.comment) : ''" />
+                : act.publish_mode === 'scheduled'
+                  ? `审批期间可以继续调整安排。审批通过后，活动将于 ${fmtShortDT(act.publish_at)} 公开发布。`
+                  : act.publish_mode === 'auto'
+                    ? '审批期间可以继续调整安排，审批通过后活动立即公开发布，到点准时开始报名。'
+                    : '审批期间可继续调整安排，审批通过后请点击「立即发布」。'" />
+    <!-- 待发布：立即发布，或者定个时刻让系统到点发布 -->
+    <el-alert v-else-if="act.status === 'approved'" type="success" show-icon :closable="false"
+              :title="act.publish_at
+                ? `审批已通过，将于 ${fmtShortDT(act.publish_at)} 自动发布`
+                : '审批已通过，可以发布了'">
+      <div v-if="approval?.comment">审批意见：{{ approval.comment }}</div>
+      <div class="btn-row publish-row">
+        <el-popconfirm :title="publishConfirm" @confirm="saveAndPublish">
+          <template #reference>
+            <el-button type="success" size="small" :loading="lockBusy">立即发布</el-button>
+          </template>
+        </el-popconfirm>
+        <el-button size="small" @click="openSchedule">
+          {{ act.publish_at ? '修改发布时间' : '定时发布' }}
+        </el-button>
+        <el-button v-if="act.publish_at" size="small" :loading="scheduleDlg.busy"
+                   @click="cancelSchedule">取消定时</el-button>
+      </div>
+    </el-alert>
     <el-alert v-else-if="act.status === 'draft' && approval?.comment" type="error" show-icon
               :closable="false" title="审批未通过"
               :description="'意见：' + approval.comment + '；修改后可重新提交。'" />
@@ -1328,12 +1347,15 @@
                     placeholder="选填" />
         </el-form-item>
         <!-- 补记录活动审批通过后直接「已结束」，不经过发布，这一项对它没有作用 -->
-        <el-form-item v-if="!isRecord" label="通过之后">
-          <div>
-            <el-radio-group v-model="submitDlg.autoPublish">
-              <el-radio :value="true">通过即发布</el-radio>
-              <el-radio :value="false">通过后管理者自行发布</el-radio>
+        <el-form-item v-if="!isRecord" label="发布方式">
+          <div style="width:100%">
+            <el-radio-group v-model="submitDlg.publishMode">
+              <el-radio value="auto">通过后立即发布</el-radio>
+              <el-radio value="scheduled">定时发布</el-radio>
+              <el-radio value="manual">通过后手动发布</el-radio>
             </el-radio-group>
+            <DateTimeField v-if="submitDlg.publishMode === 'scheduled'"
+                           v-model="submitDlg.publishAt" placeholder="选择发布时间" />
             <div class="dim">
               发布只是在活动广场面向志愿者公开，开放报名仍由「报名开始时间」决定。
             </div>
@@ -1343,6 +1365,21 @@
       <template #footer>
         <el-button @click="submitDlg.visible = false">取消</el-button>
         <el-button type="primary" :loading="submitDlg.busy" @click="doSubmit">提交</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 定时发布：到点由系统发布，和点「立即发布」效果一样 -->
+    <el-dialog v-model="scheduleDlg.visible" :title="act?.publish_at ? '修改发布时间' : '定时发布'"
+               width="460" append-to-body>
+      <el-form label-width="110px">
+        <el-form-item label="发布时间" required>
+          <DateTimeField v-model="scheduleDlg.at" placeholder="选择发布时间" />
+        </el-form-item>
+      </el-form>
+      <div class="dim">发布只是在活动广场面向志愿者公开，开放报名仍由「报名开始时间」决定。</div>
+      <template #footer>
+        <el-button @click="scheduleDlg.visible = false">取消</el-button>
+        <el-button type="primary" :loading="scheduleDlg.busy" @click="saveSchedule">确定</el-button>
       </template>
     </el-dialog>
 
@@ -1964,7 +2001,7 @@
 import { computed, h, nextTick, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox, ElTag } from 'element-plus'
-import { api, download as dl, downloadExport, fmtDT, pageUrl, qrBase,
+import { api, download as dl, downloadExport, fmtDT, fmtShortDT, pageUrl, qrBase,
          uploadFile, withConflictConfirm } from '../api'
 import AiStructureAssist from '../components/AiStructureAssist.vue'
 import AiPostsRevise from '../components/AiPostsRevise.vue'
@@ -2123,8 +2160,7 @@ async function startEditing() {
 
 // 草稿 → 首次发布；编辑态 → 发布这批改动。对管理者都是「改完了，让学生看到」
 // 草稿不能直接发布：要先过审批。approved 才轮到「保存并发布」
-const canPublish = computed(
-  () => !!act.value && (act.value.status === 'approved' || act.value.editing))
+const canPublish = computed(() => !!act.value?.editing)
 
 // 发布之后学生什么时候能报，由服务端按报名开始时间算好（act.publish_hint）；
 // 页面不自己写死「即可报名」，报名还没开始的那些活动会被说成现在就能报
@@ -2206,7 +2242,8 @@ const guardWalkin = useCloseGuard(() => walkinForm.value)
 const guardBase = useCloseGuard(() => [baseForm.value, baseRange.value])
 const guardApprove = useCloseGuard(() => approveDlg.value.deadline)
 const guardLock = useCloseGuard(() => [lockDlg.value.names, lockDlg.value.note])
-const guardSubmit = useCloseGuard(() => [submitDlg.value.deptId, submitDlg.value.note, submitDlg.value.autoPublish])
+const guardSubmit = useCloseGuard(() => [submitDlg.value.deptId, submitDlg.value.note,
+                                          submitDlg.value.publishMode, submitDlg.value.publishAt])
 const guardReopen = useCloseGuard(() => reopenDlg.value.regEnd)
 const guardResolve = useCloseGuard(() => [resolveDlg.value.hours, resolveDlg.value.reply])
 const guardCopy = useCloseGuard(() => [copyDlg.value.name, copyDlg.value.periods])
@@ -3296,7 +3333,7 @@ async function openSubmit() {
   await Promise.all([loadSubmitFiles(), loadDocTemplates()])
   // 青协的人建的活动已经按所在部门预填了归口，这里带出来，可以改
   submitDlg.value = { visible: true, deptId: act.value?.approval_dept_id || '',
-                      note: '', autoPublish: true, busy: false }
+                      note: '', publishMode: 'auto', publishAt: '', busy: false }
 }
 
 // 二级团体活动要立项书：选中归口开了「需交立项书/结项书」的部门时，在对话框里就地上传
@@ -3323,15 +3360,46 @@ async function doSubmit() {
     const dept = depts.value.find(x => x.id === d.deptId)?.name
     return ElMessage.warning(`提交「${dept}」审批须先上传立项书`)
   }
+  const scheduled = !isRecord.value && d.publishMode === 'scheduled'
+  if (scheduled && !d.publishAt) return ElMessage.warning('请选择发布时间')
   d.busy = true
   try {
     const r = await api.post(`/api/staff/activities/${activityId}/submit`,
                              { department_id: d.deptId, note: d.note,
-                               auto_publish: d.autoPublish })
+                               publish_mode: d.publishMode,
+                               publish_at: scheduled ? toISO(d.publishAt) : null })
     ElMessage.success(`已提交，等待 ${r.assignee} 审批`)
     d.visible = false
     loadAll()
   } finally { d.busy = false }
+}
+
+// —— 定时发布（审批通过、还没发布时）——
+const scheduleDlg = ref({ visible: false, at: '', busy: false })
+function openSchedule() {
+  scheduleDlg.value = { visible: true, at: act.value.publish_at || '', busy: false }
+}
+async function setPublishMode(body) {
+  scheduleDlg.value.busy = true
+  try {
+    await api.post(`/api/staff/activities/${activityId}/publish-mode`, body)
+    return true
+  } catch { return false } finally { scheduleDlg.value.busy = false }
+}
+async function saveSchedule() {
+  const d = scheduleDlg.value
+  if (!d.at) return ElMessage.warning('请选择发布时间')
+  if (!await setPublishMode({ publish_mode: 'scheduled', publish_at: toISO(d.at) })) return
+  d.visible = false
+  await loadAll()
+  ElMessage.success(`将于 ${fmtShortDT(act.value.publish_at)} 自动发布`)
+}
+async function cancelSchedule() {
+  try {
+    await ElMessageBox.confirm('取消后活动不会自动发布，需要手动点击「立即发布」。确定取消吗？',
+      '取消定时', { type: 'warning', confirmButtonText: '取消定时', cancelButtonText: '保留' })
+  } catch { return }
+  if (await setPublishMode({ publish_mode: 'manual' })) await loadAll()
 }
 
 // —— 恢复报名 ——
@@ -3902,6 +3970,7 @@ function toISO(v) {
 </script>
 
 <style scoped>
+.publish-row { margin-top: 8px; }
 /* 新建按钮在下拉里：下拉本身是行内的，撑满一行才和没配 AI 时那个按钮一样宽 */
 .new-post { display: flex; width: 100%; margin-top: 12px; }
 .walkin-sum { margin: 0 0 8px; }

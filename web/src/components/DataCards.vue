@@ -134,13 +134,18 @@ function visibleFields(row) {
 }
 .card.picked { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
 .pick-bar { display: flex; align-items: center; gap: 12px; padding: 0 2px; }
+/* 标签多、排不下时整组换到标题下面一行：标签不缩，标题要是跟着让位，
+   长岗位名会被挤成一列竖字 */
 .card-head {
   display: flex; align-items: flex-start; gap: 8px; justify-content: space-between;
+  flex-wrap: wrap;
 }
-/* flex:1 是给多选那一版留的：加了复选框之后卡片头有三样东西，
-   标题不占满剩余宽度就会被 space-between 推到中间去 */
-.card-title { flex: 1; min-width: 0; font-weight: 600; font-size: 14.5px; line-height: 1.45; }
-.card-extra { flex-shrink: 0; display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+/* flex-grow 是给多选那一版留的：加了复选框之后卡片头有三样东西，
+   标题不占满剩余宽度就会被 space-between 推到中间去。
+   flex-basis 是标题至少留的宽度，不够就让标签换行 */
+.card-title { flex: 1 1 8em; min-width: 0; font-weight: 600; font-size: 14.5px; line-height: 1.45; }
+.card-extra { max-width: 100%; display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.card-extra:empty { display: none; }
 .card-fields {
   margin-top: 8px; display: grid; grid-template-columns: auto 1fr;
   gap: 4px 12px; font-size: 13px;

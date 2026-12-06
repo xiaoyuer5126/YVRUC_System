@@ -1,4 +1,4 @@
-"""活动审批：发起方提交 → 校青协部长审批 → 通过即发布（可在提交时关掉）。
+"""活动审批：发起方提交 → 校青协部长审批 → 按提交时选的发布方式发布。
 
 状态流：
     草稿 →[提交]→ 待审批 →[通过]→ 待发布 →[发布]→ 报名中 …
@@ -339,7 +339,9 @@ def submit_check(activity_id: str, db: OrmSession = Depends(db_session),
 class SubmitBody(BaseModel):
     department_id: str = ""      # 留空 = 沿用活动的归口部门；council = 会长团
     note: str = ""
-    auto_publish: bool = True    # 通过即发布；不勾就停在「待发布」
+    # 发布方式（见 Activity.publish_mode）；定时发布时带 publish_at
+    publish_mode: str = "auto"
+    publish_at: str | None = None
 
 
 def _submit_council(db: OrmSession, act: Activity, user: User,
@@ -350,7 +352,6 @@ def _submit_council(db: OrmSession, act: Activity, user: User,
     if not contacts:
         raise HTTPException(400, "还没有会长团成员，不能提交会长团审批")
     act.status = "pending"
-    act.auto_publish = body.auto_publish
     act.approval_dept_id = None
     act.approval_assignee_id = None
     act.approval_comment = ""
@@ -384,8 +385,10 @@ def submit(activity_id: str, body: SubmitBody,
         raise HTTPException(404, "活动不存在")
     if act.status != "draft":
         raise HTTPException(409, f"当前状态为「{act.label_status()}」，不能提交审批")
-    from .staff_activities import ensure_ready_to_publish
+    from .staff_activities import ensure_ready_to_publish, set_publish_mode
     ensure_ready_to_publish(act)
+    if not act.is_record():
+        set_publish_mode(act, body.publish_mode, body.publish_at)
     # 归口部门：这活动归哪个部门，就由那个部门的部长审。青协的人建活动时
     # 已经按所在部门预填了，提交时可以改；发起方建的在这里选。
     dept_id = body.department_id.strip() or act.approval_dept_id or ""
@@ -409,7 +412,6 @@ def submit(activity_id: str, body: SubmitBody,
     via = f"，值班 {duty.name}" if duty is not None else ""
 
     act.status = "pending"
-    act.auto_publish = body.auto_publish
     act.approval_dept_id = dept.id
     act.approval_assignee_id = head.id
     act.approval_comment = ""
@@ -441,9 +443,9 @@ def decide(activity_id: str, body: DecideBody, bg: BackgroundTasks,
            user: User = Depends(require_manager)):
     """通过或驳回。
 
-    通过即发布：报名什么时候开放由「报名开始时间」决定，发布只是让活动出现在
-    广场上，多一步手动发布只是让发起方再登录一次点个按钮。提交审批时可以关掉
-    这一项，那就停在「待发布」等发起方自己点。
+    通过之后按提交时选的发布方式走：立即发布；定时发布的停在「待发布」等定时
+    任务到点发布（定好的时刻已经过了就立即发布）；手动发布的停在「待发布」
+    等管理者自己点。
     """
     # 行锁读：通过/驳回同时到，只有一次读到 pending 并处理，另一次等到状态已变后被下面挡下
     act = (db.query(Activity).filter(Activity.id == activity_id)
@@ -461,8 +463,12 @@ def decide(activity_id: str, body: DecideBody, bg: BackgroundTasks,
     if body.approve and liaison.is_external(db, act) \
             and liaison.project_file(db, act.id, "proposal") is None:
         raise HTTPException(400, "该二级团体活动尚未上传立项书，请驳回并通知发起方补传")
+    # 定时发布的时刻在审批期间就过了：通过即发布（定时任务到点时也会把它改成这样）
+    publish_now = act.publish_mode == "auto" or (
+        act.publish_mode == "scheduled"
+        and (act.publish_at is None or act.publish_at <= now()))
     # 通过即发布的活动截止已过：发出去就是「已截止」，没人报得上
-    if body.approve and act.auto_publish and not act.is_record() \
+    if body.approve and publish_now and not act.is_record() \
             and act.reg_end is not None and act.reg_end <= now():
         raise HTTPException(
             400, f"报名截止时间（{act.reg_end:%Y-%m-%d %H:%M}）已过，通过后无人可报名。"
@@ -497,18 +503,23 @@ def decide(activity_id: str, body: DecideBody, bg: BackgroundTasks,
         act.status = "approved"
         act.approved_at = now()
         _event(db, act, "approve", user, comment=comment)
+        from .staff_activities import publish_approved, publish_at_text
         published = False
-        if act.auto_publish:
-            from .staff_activities import publish_approved
+        if publish_now:
+            act.publish_mode, act.publish_at = "auto", None
             alert = publish_approved(db, act, user)
             published = True
         summary = (f"审批通过（{who}）" + ("并发布" if published else "")
                    + (f"：{comment}" if comment else ""))
+        if published:
+            after = f"并发布，{published_hint(act.reg_start)}。"
+        elif act.publish_mode == "scheduled":
+            after = f"，将于 {publish_at_text(act.publish_at)} 自动发布。"
+        else:
+            after = "，请在活动管理页点「立即发布」，学生即可看到活动。"
         title, body_text = (
             f"志愿活动审批通过｜{act.title}",
-            f"「{act.title}」已通过校青协审批"
-            + (f"并发布，{published_hint(act.reg_start)}。" if published
-               else "，请在活动管理页点「发布」，学生即可看到活动。")
+            f"「{act.title}」已通过校青协审批" + after
             + (f"\n审批意见：{comment}" if comment else ""))
     else:
         act.status = "draft"
@@ -694,6 +705,9 @@ def my_approvals(db: OrmSession = Depends(db_session),
             "shifts_count": len(act.main_shifts()),
             "record_only": act.is_record(),
             "submitted_at": iso(act.submitted_at),
+            # 定时发布：审批人看得到这个活动打算哪一刻公开
+            "publish_at": (iso(act.publish_at)
+                           if act.publish_mode == "scheduled" else None),
             "department": _dept_text(act, dept),
             "assignee": assignee_text(db, act),
             # 在我名下（会长团接管别人名下的那种不算）：前端据此标「当前审批人」。
