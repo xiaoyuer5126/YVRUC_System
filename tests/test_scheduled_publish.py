@@ -222,3 +222,12 @@ def test_不够格的原因按实际写(db, open_group):
     act.contact_group_qr = ""
     assert unpublishable_reason(act) == "因未上传志愿者联络群二维码"
     db.rollback()
+
+
+def test_不够格的原因_场次下没有岗位():
+    from backend.models import Activity, Shift
+    from backend.routers.staff_activities import unpublishable_reason
+
+    act = Activity(contact_group_qr="x")
+    act.shifts = [Shift(name="上午场", kind="service", mode="pick", positions=[])]
+    assert unpublishable_reason(act) == "因「上午场」下还没有设置岗位"

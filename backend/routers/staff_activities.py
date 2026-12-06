@@ -1091,7 +1091,7 @@ def unpublishable_reason(act: Activity) -> str:
     empty = [g.name for g in act.main_shifts()
              if not g.needs_assign() and not g.positions]
     if empty:
-        return f"因「{'、'.join(empty)}」还没有岗位"
+        return f"因「{'、'.join(empty)}」下还没有设置岗位"
     if act.reg_end is not None and act.reg_start is not None \
             and act.reg_end <= act.reg_start:
         return "因报名截止时间早于报名开始时间"
