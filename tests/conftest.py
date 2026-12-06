@@ -432,9 +432,9 @@ def import_roster_file(client, headers, activity_id, file):
                        data={"fingerprint": r.json()["fingerprint"]})
 
 
-def approve(client, headers, activity_id, auto_publish=True):
+def approve(client, headers, activity_id, publish_mode="auto", publish_at=None):
     """走一遍审批：提交给一个有部长的部门 → 通过。要发布活动就得先过这关。
-    默认「通过即发布」，回来活动就在报名中了。
+    默认「通过后立即发布」，回来活动就在报名中了。
 
     挑「有部长的」而不是第一个：部长可以被改到别的部门去，用例之间共用
     一个库，写死下标会被别的用例改出来的状态坑掉。
@@ -445,7 +445,8 @@ def approve(client, headers, activity_id, auto_publish=True):
     upload_proposal(client, headers, activity_id)
     r = client.post(f"/api/staff/activities/{activity_id}/submit", headers=headers,
                     json={"department_id": depts[0]["id"],
-                          "auto_publish": auto_publish})
+                          "publish_mode": publish_mode,
+                          "publish_at": publish_at})
     assert r.status_code == 200, r.text
     r = client.post(f"/api/staff/activities/{activity_id}/decide", headers=headers,
                     json={"approve": True})

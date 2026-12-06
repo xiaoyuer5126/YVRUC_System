@@ -721,7 +721,8 @@ def _detail_public(db: OrmSession, act: Activity) -> dict:
         "recruit_colleges": act.recruit_colleges or [],
         "recruit_scope_text": recruit_scope_text(act),
         "approval_dept_id": act.approval_dept_id or "",
-        "auto_publish": act.auto_publish,
+        "publish_mode": act.publish_mode,
+        "publish_at": iso_of(act.publish_at) if act.publish_mode == "scheduled" else None,
         "volunteer_benefit": act.volunteer_benefit,
         # 全部培训/彩排（挂在整个活动上）：管理端列一处，「按岗位看」按岗位挑；
         # 每个服务场次的 attached 里另有叫这一场的那几个

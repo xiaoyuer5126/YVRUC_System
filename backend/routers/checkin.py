@@ -370,7 +370,7 @@ def task_info(token: str, db: OrmSession = Depends(db_session),
         # 这张码属于哪一段：多时段的场次里，签到页要让人认得出今天这一场
         "period_text": period.text(), "period_id": period.id,
         "position": ({"name": position.name, "time_text": position.time_text(),
-                     "location": position.location} if position else None),
+                     "location": position.place()} if position else None),
         "mode": task.mode, "state": state,
         # 定位签到的场次现场没有码可扫。扫开了这个页面（老二维码打印件还在），
         # 得告诉人该怎么办，而不是等他点了按钮再报错

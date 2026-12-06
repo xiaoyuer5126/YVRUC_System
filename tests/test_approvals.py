@@ -119,7 +119,7 @@ def test_关掉通过即发布就停在待发布(client, admin, db, draft):
     """想踩着某个时刻自己放出去的，通过后活动还在发起方手里。"""
     head = login(client, QINGXIE_HEAD)
     client.post(f"/api/staff/activities/{draft}/submit", headers=admin,
-                json={"department_id": _liaison(db).id, "auto_publish": False})
+                json={"department_id": _liaison(db).id, "publish_mode": "manual"})
     r = client.post(f"/api/staff/activities/{draft}/decide", headers=head,
                     json={"approve": True})
     assert r.status_code == 200 and r.json()["status"] == "approved"
@@ -322,7 +322,7 @@ def test_批过之后仍能回看自己批的那条(client, admin, db, draft):
     head, core = login(client, QINGXIE_HEAD), login(client, CORE)
     assert client.post(f"/api/staff/activities/{draft}/submit", headers=admin,
                        json={"department_id": _liaison(db).id,
-                             "auto_publish": False}).status_code == 200
+                             "publish_mode": "manual"}).status_code == 200
     assert client.post(f"/api/staff/activities/{draft}/transfer-approval",
                        headers=head, json={"student_id": CORE, "reason": "请骨干定"}
                        ).status_code == 200
