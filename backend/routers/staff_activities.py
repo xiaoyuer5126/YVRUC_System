@@ -1097,10 +1097,43 @@ def unpublishable_reason(act: Activity) -> str:
         return "因报名截止时间早于报名开始时间"
     if act.reg_end is not None and act.reg_end <= now():
         return "因报名截止时间已过"
-    last = act.last_shift_start()
-    if act.reg_end and last and act.reg_end > last:
+    if reg_end_after_last_shift(act):
         return "因报名截止时间晚于最后一个岗位的开始时间"
     return "因活动安排不满足发布条件"
+
+
+def reg_end_after_last_shift(act: Activity) -> bool:
+    """报名截止晚于最后一个服务场次的开始时间（培训/彩排不算，见
+    last_shift_start）。发布前检查、定时发布的原因、改岗位时间都用这一个判断。"""
+    last = act.last_shift_start()
+    return bool(act.reg_end and last and act.reg_end > last)
+
+
+# 审批中、待发布（含定时）、报名中：都已经过了或还要过发布前检查。
+# 草稿不拦，发布前检查兜底；报名已截止的没有死窗口可言
+_REG_END_GUARDED = ("pending", "approved", "published")
+
+
+def ensure_reg_end_fits_shifts(db: OrmSession, act: Activity,
+                               last_before: datetime | None) -> None:
+    """改岗位时间、删岗位之后，报名截止不能晚于最后一个岗位的开始时间。
+
+    last_before 是改之前最后一个岗位的开始时间：只拦这次把它提前、提前到
+    报名截止之前的改动。原本就越界的老数据改名额、备注这类不受影响。
+    在调用方提交之前调；拦下时整个请求回滚。先 flush 再让活动重读场次：
+    刚删掉的场次还留在内存里的 act.shifts 上。"""
+    if act.is_record() or act.status not in _REG_END_GUARDED:
+        return
+    db.flush()
+    db.expire(act, ["shifts"])
+    if act.reg_end is not None and act.reg_end <= now():
+        return
+    last = act.last_shift_start()
+    if last_before is not None and last is not None and last >= last_before:
+        return
+    if reg_end_after_last_shift(act):
+        raise HTTPException(
+            400, "报名截止时间晚于最后一个岗位的开始时间，请先调整报名截止时间")
 
 
 def ensure_reg_end_in_range(act: Activity) -> None:
@@ -1109,8 +1142,8 @@ def ensure_reg_end_in_range(act: Activity) -> None:
     晚于它的那一段是死窗口：每个场次在自己开场时就停止收人，最后一场都开始了，
     活动却还挂着「报名中」，学生点进去每一场都是灰的。
     """
-    last = act.last_shift_start()
-    if act.reg_end and last and act.reg_end > last:
+    if reg_end_after_last_shift(act):
+        last = act.last_shift_start()
         raise HTTPException(
             400, f"报名截止时间（{act.reg_end:%Y-%m-%d %H:%M}）晚于最后一个场次的"
                  f"开始时间（{last:%Y-%m-%d %H:%M}），请将报名截止时间提前，"
@@ -1739,6 +1772,7 @@ def update_shift(shift_id: str, body: dict, bg: BackgroundTasks,
             400, "场次的岗位模式建好之后不改：排完班要让新来的人自己选岗，"
                  "请用「开放选岗」（POST /api/staff/shifts/{id}/open-pick）；"
                  "要按岗位各自招人，请用 POST /api/staff/activities/{id}/posts")
+    last_before = act.last_shift_start()
     changes = _apply_shift_body(db, g, body, SHIFT_FIELDS)
     if "applies_to_positions" in body and g.is_attached():
         g.applies_to_positions = _clean_applies(act, body["applies_to_positions"])
@@ -1754,6 +1788,7 @@ def update_shift(shift_id: str, body: dict, bg: BackgroundTasks,
     if capacity < 0 or waitlist_quota < 0:
         raise HTTPException(400, "人数上限与候补名额不能是负数")
     _sync_placeholder(db, g, capacity, waitlist_quota)
+    ensure_reg_end_fits_shifts(db, act, last_before)
     audit_log(db, actor=user, action="update", target_type="group",
               target_id=g.id, target_label=f"{act.title}·{g.name}",
               activity_id=act.id,
@@ -1819,7 +1854,9 @@ def delete_shift(shift_id: str, force: int = 0, bg: BackgroundTasks = None,
     _refuse_post_shift(g)
     label = f"{act.title}·{g.name}"
     name, word = g.name, _shift_word(g)
+    last_before = act.last_shift_start()
     n_active, affected = _drop_shift(db, act, g, force)
+    ensure_reg_end_fits_shifts(db, act, last_before)
     if act.editing_since is None:
         drop_orphan_materials(db, act.id)
     audit_log(db, actor=user, action="delete", target_type="group",
@@ -2758,11 +2795,13 @@ def update_post(position_id: str, body: dict, bg: BackgroundTasks,
     ensure_activity_manager(db, user, g.activity_id)
     act = _ensure_editing(db, g.activity_id)
     _require_post_shift(g)
+    last_before = act.last_shift_start()
     shift_changes = _apply_shift_body(db, g, body, POST_SHIFT_FIELDS)
     changes, synced, before_quota = _apply_position_body(db, g, s, body)
     # 场次名与岗位名一致：这一场就是这个岗位，签到面板、导出表都按场次名找它
     g.name = s.name
     changes = changes + shift_changes
+    ensure_reg_end_fits_shifts(db, act, last_before)
     audit_log(db, actor=user, action="update", target_type="position",
               target_id=s.id, target_label=f"{act.title}·{s.name}",
               activity_id=act.id,
@@ -2922,7 +2961,9 @@ def delete_post(position_id: str, force: int = 0,
     _require_post_shift(g)
     name, label = s.name, f"{act.title}·{s.name}"
     _prune_questions(db, act.id, s)
+    last_before = act.last_shift_start()
     n_active, affected = _drop_shift(db, act, g, force)
+    ensure_reg_end_fits_shifts(db, act, last_before)
     if act.editing_since is None:
         drop_orphan_materials(db, act.id)
     audit_log(db, actor=user, action="delete", target_type="position",

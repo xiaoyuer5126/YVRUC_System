@@ -289,3 +289,116 @@ def test_报名截止后只改开始时间不被已过的截止拦(client, admin
     r = client.patch(f"/api/staff/activities/{two_shifts}", headers=admin,
                      json={"reg_start": (now() - timedelta(days=2)).isoformat()})
     assert r.status_code == 200, r.text
+
+
+# ======================= 发布后改岗位时间也守住这一条 =======================
+
+REG_END_MSG = "报名截止时间晚于最后一个岗位的开始时间，请先调整报名截止时间"
+
+
+def _day_periods(day: int, hours: int = 3) -> list[dict]:
+    start = now() + timedelta(days=day)
+    return [{"start_time": start.isoformat(),
+             "end_time": (start + timedelta(hours=hours)).isoformat()}]
+
+
+def _posts_of(db, aid) -> dict[str, str]:
+    """岗位名 → 岗位 id。"""
+    db.expire_all()
+    return {g.name: g.positions[0].id
+            for g in db.get(Activity, aid).main_shifts()
+            if not g.needs_assign()}
+
+
+def _publish_and_edit(client, admin, db, aid):
+    act = db.get(Activity, aid)
+    act.status = "published"
+    db.commit()
+    r = client.post(f"/api/staff/activities/{aid}/edit-lock", headers=admin)
+    assert r.status_code == 200, r.text
+
+
+def test_已发布活动把最后一个岗位提前到报名截止之前被拦(client, admin, db, two_shifts):
+    _publish_and_edit(client, admin, db, two_shifts)
+    pid = _posts_of(db, two_shifts)["第 9 天"]
+    r = client.patch(f"/api/staff/posts/{pid}", headers=admin,
+                     json={"periods": _day_periods(4)})   # 截止在第 5 天
+    assert r.status_code == 400 and r.json()["detail"] == REG_END_MSG
+    db.expire_all()
+    assert db.get(Activity, two_shifts).last_shift_start() > now() + timedelta(days=8)
+
+    # 挪到截止之后照常保存
+    r = client.patch(f"/api/staff/posts/{pid}", headers=admin,
+                     json={"periods": _day_periods(6)})
+    assert r.status_code == 200, r.text
+
+
+def test_待发布和审批中的活动同样拦(client, admin, db, two_shifts):
+    pid = _posts_of(db, two_shifts)["第 9 天"]
+    for status in ("approved", "pending"):
+        act = db.get(Activity, two_shifts)
+        act.status = status
+        db.commit()
+        r = client.patch(f"/api/staff/posts/{pid}", headers=admin,
+                         json={"periods": _day_periods(4)})
+        assert r.status_code == 400 and r.json()["detail"] == REG_END_MSG, status
+
+
+def test_草稿改岗位时间不拦(client, admin, db, two_shifts):
+    """草稿随便改，提交审批时的发布前检查兜底。"""
+    pid = _posts_of(db, two_shifts)["第 9 天"]
+    r = client.patch(f"/api/staff/posts/{pid}", headers=admin,
+                     json={"periods": _day_periods(4)})
+    assert r.status_code == 200, r.text
+
+
+def test_删掉最晚的岗位导致报名截止越界被拦(client, admin, db, two_shifts):
+    _publish_and_edit(client, admin, db, two_shifts)
+    posts = _posts_of(db, two_shifts)
+    r = client.delete(f"/api/staff/posts/{posts['第 9 天']}", headers=admin)
+    assert r.status_code == 400 and r.json()["detail"] == REG_END_MSG
+    assert set(_posts_of(db, two_shifts)) == {"第 3 天", "第 9 天"}
+
+    # 删第 3 天那个不影响最后一个岗位，照常删
+    r = client.delete(f"/api/staff/posts/{posts['第 3 天']}", headers=admin)
+    assert r.status_code == 200, r.text
+
+
+def test_统一分配批次改时间同样拦(client, admin, db, two_shifts):
+    _publish_and_edit(client, admin, db, two_shifts)
+    r = client.post(f"/api/staff/activities/{two_shifts}/shifts", headers=admin,
+                    json={"name": "收尾批", "mode": "assign", "capacity": 3,
+                          "periods": _day_periods(10)})
+    assert r.status_code == 200, r.text
+    gid = r.json()["id"]
+    # 收尾批在第 10 天兜着，删第 9 天的岗位不越界
+    r = client.delete(f"/api/staff/posts/{_posts_of(db, two_shifts)['第 9 天']}",
+                      headers=admin)
+    assert r.status_code == 200, r.text
+    r = client.patch(f"/api/staff/shifts/{gid}", headers=admin,
+                     json={"periods": _day_periods(4)})
+    assert r.status_code == 400 and r.json()["detail"] == REG_END_MSG
+
+
+def test_培训彩排不算最后一个岗位(client, admin, db, two_shifts):
+    """只剩培训排在截止之后时，照样算越界。"""
+    _publish_and_edit(client, admin, db, two_shifts)
+    r = client.post(f"/api/staff/activities/{two_shifts}/shifts", headers=admin,
+                    json={"name": "彩排", "kind": "rehearsal",
+                          "periods": _day_periods(10)})
+    assert r.status_code == 200, r.text
+    pid = _posts_of(db, two_shifts)["第 9 天"]
+    r = client.patch(f"/api/staff/posts/{pid}", headers=admin,
+                     json={"periods": _day_periods(4)})
+    assert r.status_code == 400 and r.json()["detail"] == REG_END_MSG
+
+
+def test_原本就越界的老数据改别的不拦(client, admin, db, two_shifts):
+    """只拦这次把最后一个岗位提前的改动；早就越界的活动改名额照常保存。"""
+    act = db.get(Activity, two_shifts)
+    act.reg_end = now() + timedelta(days=20)
+    db.commit()
+    _publish_and_edit(client, admin, db, two_shifts)
+    pid = _posts_of(db, two_shifts)["第 9 天"]
+    r = client.patch(f"/api/staff/posts/{pid}", headers=admin, json={"quota": 5})
+    assert r.status_code == 200, r.text
