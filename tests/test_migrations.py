@@ -160,21 +160,26 @@ def upgrade_to(eng, revision: str) -> None:
 
 
 def old_user(session, **values):
-    """在升到某个旧版本的库里插一个用户，返回带 id 的对象。
+    """在升到某个旧版本的库里插一个用户，返回带 id 的对象（见 old_row）。"""
+    from backend.models import User
+    return old_row(session, User, **values)
 
-    不能直接 session.add(User(...))：ORM 按最新模型插，users 表后来加的列
+
+def old_row(session, model, **values):
+    """在升到某个旧版本的库里插一行，返回带 id 的对象。
+
+    不能直接 session.add(Model(...))：ORM 按最新模型插，表后来加的列
     旧库里还没有，插入就报「列不存在」。这里只填旧库里有的列，没给值的
-    按模型的默认值补上。
+    按模型的默认值补上；模型里已经删掉、旧库里还在的非空列，调用方自己给值。
     """
     from types import SimpleNamespace
 
     from sqlalchemy import column, inspect, table
 
-    from backend.models import User
-
-    present = {c["name"] for c in inspect(session.connection()).get_columns("users")}
+    name = model.__tablename__
+    present = {c["name"] for c in inspect(session.connection()).get_columns(name)}
     row = {}
-    for col in User.__table__.columns:
+    for col in model.__table__.columns:
         if col.name not in present:
             continue
         if col.name in values:
@@ -183,8 +188,13 @@ def old_user(session, **values):
             arg = col.default.arg
             # 可调用的默认值被 SQLAlchemy 包成收一个执行上下文参数的函数
             row[col.name] = arg(None) if callable(arg) else arg
-    cols = [column(name, User.__table__.c[name].type) for name in row]
-    session.execute(table("users", *cols).insert().values(**row))
+    # 旧库里有、模型里已经删掉的列（比如 activities.auto_publish）由调用方给值
+    gone = {k: v for k, v in values.items()
+            if k in present and k not in model.__table__.c}
+    cols = [column(c, model.__table__.c[c].type) for c in row]
+    cols += [column(c) for c in gone]
+    row.update(gone)
+    session.execute(table(name, *cols).insert().values(**row))
     return SimpleNamespace(id=row["id"])
 
 
@@ -239,12 +249,12 @@ def _old_shape(session):
     # 先把人写进去：活动的 created_by 是外键，没有对应的关系属性，
     # 同一次 flush 里 SQLAlchemy 不保证先插用户
     session.flush()
-    act = Activity(id=uid("act"), title="拆分测试", intro="x", location="世纪馆",
-                   contacts=[{"name": "王", "phone": "13900000000"}],
-                   contact_group_qr="x", status="published",
-                   reg_start=base - timedelta(days=10),
-                   reg_end=base - timedelta(days=1), created_by=users[0].id)
-    session.add(act)
+    act = old_row(session, Activity, id=uid("act"), title="拆分测试", intro="x",
+                  location="世纪馆", contacts=[{"name": "王", "phone": "13900000000"}],
+                  contact_group_qr="x", status="published",
+                  reg_start=base - timedelta(days=10),
+                  reg_end=base - timedelta(days=1), created_by=users[0].id,
+                  auto_publish=True)
     g = Shift(id=uid("g"), activity_id=act.id, name="运动会当天",
               mode="pick", kind="service", location="北门", note="七点集合",
               hours_mode="fixed", lock_hours=24, enroll_paused=True,
