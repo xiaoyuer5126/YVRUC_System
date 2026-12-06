@@ -491,13 +491,13 @@ def test_迁移_单岗位场次的旧场次名改成岗位名():
                          user_type="student", roles=["student"])
             session.flush()
             base = now().replace(microsecond=0) + timedelta(days=20)
-            act = Activity(id=uid("act"), title="改名测试", intro="x",
-                           location="世纪馆",
-                           contacts=[{"name": "王", "phone": "13900000000"}],
-                           contact_group_qr="x", status="published",
-                           reg_start=base - timedelta(days=10),
-                           reg_end=base - timedelta(days=1), created_by=u.id)
-            session.add(act)
+            act = old_row(session, Activity, id=uid("act"), title="改名测试",
+                          intro="x", location="世纪馆",
+                          contacts=[{"name": "王", "phone": "13900000000"}],
+                          contact_group_qr="x", status="published",
+                          reg_start=base - timedelta(days=10),
+                          reg_end=base - timedelta(days=1), created_by=u.id,
+                          auto_publish=True)
             pick = Shift(id=uid("g"), activity_id=act.id, name="10月24日上午场",
                          mode="pick", kind="service", sort=0)
             assign = Shift(id=uid("g"), activity_id=act.id, name="统一分配组",
