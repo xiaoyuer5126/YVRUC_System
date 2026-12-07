@@ -2170,7 +2170,6 @@ const lockHours = ref(2)
 // 多数岗位用默认值就行的几项收在这里，默认收起。收起时标题上写出哪几项改过默认值，
 // 不然改过的设置藏在里面，复制或修改时容易漏看
 const moreOpen = ref(false)
-const HOURS_LABEL = { checkin: '扫码计时', fixed: '固定计时', none: '不计时长' }
 const lockLabel = n => (n === 0 ? '不自动锁定' : `锁定名单（开场前 ${n} 小时）`)
 /** 「其他选项」里和默认值不一样的那几项，按表单里的顺序。 */
 const moreSummary = computed(() => {   // vuecheck: script-only
