@@ -1484,25 +1484,6 @@
           <el-form-item label="服务时段" required>
             <PeriodEditor v-model="groupForm.periods" :tip="ASSIGN_PERIOD_TIP" />
           </el-form-item>
-          <el-form-item label="时间灵活">
-            <el-checkbox v-model="groupForm.flexible_time">
-              时间灵活 / 待定（可多次签到）
-            </el-checkbox>
-            <div class="dim">
-              适用于长期招募、具体服务时间报名后协商：每开一张新签到码，志愿者可以再签到、签退一次，
-              时长按每次签到签退累加；某次没签退的，按那张码的截止时间记并待核。
-            </div>
-          </el-form-item>
-          <el-form-item label="时长认定">
-            <el-radio-group v-model="groupForm.hours_mode">
-              <el-radio value="checkin">扫码计时</el-radio>
-              <el-radio value="fixed" :disabled="groupForm.flexible_time">固定计时</el-radio>
-              <el-radio value="none">不计时长</el-radio>
-            </el-radio-group>
-            <div class="dim" style="width:100%">{{ HOURS_HINT[groupForm.hours_mode] }}这一批分好的各岗位都按这一项记。</div>
-            <el-alert v-if="flexibleFixed" type="warning" show-icon :closable="false"
-                      title="时间灵活时一人可以签好几轮到，不能按时段总长固定计；保存时改为按签到签退计" />
-          </el-form-item>
           <el-form-item label="招募人数" required>
             <el-input-number v-model="groupForm.capacity" :min="1" />
             <span class="dim" style="margin-left:12px">这批一共招多少人，分岗位时再分配到各岗位</span>
@@ -1510,16 +1491,6 @@
           <el-form-item label="候补名额">
             <el-input-number v-model="groupForm.waitlist_quota" :min="0" />
             <span class="dim" style="margin-left:12px">0 = 不设候补</span>
-          </el-form-item>
-          <el-form-item label="锁定名单">
-            <span class="dim" style="margin-right:8px">开场前</span>
-            <el-input-number v-model="groupForm.lock_hours" :min="0" :max="rules.lock_hours_max" />
-            <span class="dim" style="margin-left:8px">小时自动锁定</span>
-            <div class="dim" style="margin-top:4px">
-              锁定名单后不再接受新报名，停止候补自动转正，此后退出的志愿者会被记录；
-              如需补人请在志愿者管理页面手动转正。
-              上限 72 小时，0 = 不自动锁定，可随时在岗位设置里按需求手动锁定、解锁。
-            </div>
           </el-form-item>
           <el-form-item label="条件要求">
             <div class="two-col">
@@ -1534,7 +1505,43 @@
             </div>
             <div class="dim">报名时暂无岗位可选，仅能在此层级筛选；性别、学院等与分工相关的条件在岗位中设置</div>
           </el-form-item>
-          <el-form-item label="备注"><el-input v-model="groupForm.note" /></el-form-item>
+          <div class="more-head" data-test="more-head" role="button" tabindex="0"
+               @click="moreOpen = !moreOpen" @keydown.enter.prevent="moreOpen = !moreOpen">
+            <span class="more-title">{{ moreTitle }}</span>
+            <span class="more-toggle">{{ moreOpen ? '收起' : '展开' }}</span>
+          </div>
+          <div v-show="moreOpen">
+            <el-form-item label="锁定名单" class="fi-lock">
+              <span class="dim" style="margin-right:8px">开场前</span>
+              <el-input-number v-model="groupForm.lock_hours" :min="0" :max="rules.lock_hours_max" />
+              <span class="dim" style="margin-left:8px">小时自动锁定</span>
+              <div class="dim" style="margin-top:4px">
+                锁定名单后不再接受新报名，停止候补自动转正，此后退出的志愿者会被记录；
+                如需补人请在志愿者管理页面手动转正。
+                上限 72 小时，0 = 不自动锁定，可随时在岗位设置里按需求手动锁定、解锁。
+              </div>
+            </el-form-item>
+            <el-form-item label="时间灵活">
+              <el-checkbox v-model="groupForm.flexible_time">
+                时间灵活 / 待定（可多次签到）
+              </el-checkbox>
+              <div class="dim">
+                适用于长期招募、具体服务时间报名后协商：每开一张新签到码，志愿者可以再签到、签退一次，
+                时长按每次签到签退累加；某次没签退的，按那张码的截止时间记并待核。
+              </div>
+            </el-form-item>
+            <el-form-item label="时长认定">
+              <el-radio-group v-model="groupForm.hours_mode">
+                <el-radio value="checkin">扫码计时</el-radio>
+                <el-radio value="fixed" :disabled="groupForm.flexible_time">固定计时</el-radio>
+                <el-radio value="none">不计时长</el-radio>
+              </el-radio-group>
+              <div class="dim" style="width:100%">{{ HOURS_HINT[groupForm.hours_mode] }}这一批分好的各岗位都按这一项记。</div>
+              <el-alert v-if="flexibleFixed" type="warning" show-icon :closable="false"
+                        title="时间灵活时一人可以签好几轮到，不能按时段总长固定计；保存时改为按签到签退计" />
+            </el-form-item>
+            <el-form-item label="备注" class="fi-note"><el-input v-model="groupForm.note" /></el-form-item>
+          </div>
         </template>
         <!-- v-show 不 v-if：新建时来回切类型，已填的岗位字段和攒下的学习材料不丢 -->
         <div v-if="!(isAssign && positionDlg.editing)" v-show="!isAssign">
@@ -1542,40 +1549,9 @@
              才被后端打回来 -->
         <el-form-item label="岗位名称" required><el-input v-model="stationForm.name"
                     maxlength="128" placeholder="如：东门引导" /></el-form-item>
-        <template v-if="isPost">
-          <el-form-item label="服务时段" required>
-            <PeriodEditor v-model="stationForm.periods" :tip="POST_PERIOD_TIP" />
-          </el-form-item>
-          <el-form-item label="时间灵活">
-            <el-checkbox v-model="stationForm.flexible_time">
-              时间灵活 / 待定（可多次签到）
-            </el-checkbox>
-            <div class="dim">
-              适用于长期招募、具体服务时间报名后协商的岗位：每开一张新签到码，志愿者可以再签到、签退一次，
-              时长按每次签到签退累加；某次没签退的，按那张码的截止时间记并待核。
-            </div>
-          </el-form-item>
-          <el-form-item label="时长认定">
-            <el-radio-group v-model="stationForm.hours_mode">
-              <el-radio value="checkin">扫码计时</el-radio>
-              <el-radio value="fixed" :disabled="stationForm.flexible_time">固定计时</el-radio>
-              <el-radio value="none">不计时长</el-radio>
-            </el-radio-group>
-            <div class="dim" style="width:100%">{{ HOURS_HINT[stationForm.hours_mode] }}</div>
-            <el-alert v-if="postFlexibleFixed" type="warning" show-icon :closable="false"
-                      title="时间灵活的岗位一人可以签好几轮到，不能按时段总长固定计；保存时改为按签到签退计" />
-          </el-form-item>
-          <el-form-item label="锁定名单">
-            <span class="dim" style="margin-right:8px">开场前</span>
-            <el-input-number v-model="stationForm.lock_hours" :min="0" :max="rules.lock_hours_max" />
-            <span class="dim" style="margin-left:8px">小时自动锁定</span>
-            <div class="dim" style="margin-top:4px">
-              锁定名单后不再接受新报名，停止候补自动转正，此后退出的志愿者会被记录；
-              如需补人请在志愿者管理页面手动转正。
-              上限 72 小时，0 = 不自动锁定，可随时在岗位设置里手动锁定、解锁。
-            </div>
-          </el-form-item>
-        </template>
+        <el-form-item v-if="isPost" label="服务时段" required>
+          <PeriodEditor v-model="stationForm.periods" :tip="POST_PERIOD_TIP" />
+        </el-form-item>
         <el-form-item label="服务地点"><el-input v-model="stationForm.location"
                     maxlength="128"
                     placeholder="如：世纪馆北门（留空则用活动地点）" /></el-form-item>
@@ -1597,7 +1573,7 @@
             一个岗位组共用一名组长，也共用这一份任务：保存时会同步到本活动里同组的其他岗位
           </div>
         </el-form-item>
-        <el-form-item label="岗位组">
+        <el-form-item v-if="showGroupField" label="岗位组">
           <el-input v-model="stationForm.group_name" style="width:220px"
                     maxlength="64" placeholder="如：东门片区（选填）" />
           <div class="dim">组名相同的岗位是一个组，共用一名组长（如有）；留空则本岗位自成一组</div>
@@ -1616,14 +1592,6 @@
                     :placeholder="stationForm.attire === 'issued'
                       ? '领取/归还方式：如 活动前一天 8:00 在 学活124 领取'
                       : '样式要求：如 白色上衣、深色长裤、运动鞋'" />
-        </el-form-item>
-        <el-form-item label="报酬方式">
-          <el-checkbox v-model="stationForm.pay_optional">本岗位可选劳务</el-checkbox>
-          <div class="dim">按需勾选。若勾选，志愿者确认时长时选择报酬方式，劳务与时长二选一</div>
-        </el-form-item>
-        <el-form-item v-if="stationForm.pay_optional" label="劳务备注" required>
-          <el-input v-model="stationForm.pay_note" maxlength="256" show-word-limit
-                    placeholder="标准与发放方式：如 60元/小时，活动后一周内发放" />
         </el-form-item>
         <el-form-item label="条件要求">
           <div class="two-col">
@@ -1653,10 +1621,57 @@
         <el-form-item label="岗位要求"><el-input v-model="stationForm.position_requirement"
                     type="textarea" :rows="2"
                     placeholder="选填。对志愿者的要求，如：需参与培训等" /></el-form-item>
-        <el-form-item label="培训内容"><el-input v-model="stationForm.training_note"
+        <div class="more-head" data-test="more-head" role="button" tabindex="0"
+             @click="moreOpen = !moreOpen" @keydown.enter.prevent="moreOpen = !moreOpen">
+          <span class="more-title">{{ moreTitle }}</span>
+          <span class="more-toggle">{{ moreOpen ? '收起' : '展开' }}</span>
+        </div>
+        <!-- v-show 不 v-if：收起时学习材料里攒下的待传文件不能丢 -->
+        <div v-show="moreOpen">
+        <template v-if="isPost">
+          <el-form-item label="锁定名单" class="fi-lock">
+            <span class="dim" style="margin-right:8px">开场前</span>
+            <el-input-number v-model="stationForm.lock_hours" :min="0" :max="rules.lock_hours_max" />
+            <span class="dim" style="margin-left:8px">小时自动锁定</span>
+            <div class="dim" style="margin-top:4px">
+              锁定名单后不再接受新报名，停止候补自动转正，此后退出的志愿者会被记录；
+              如需补人请在志愿者管理页面手动转正。
+              上限 72 小时，0 = 不自动锁定，可随时在岗位设置里手动锁定、解锁。
+            </div>
+          </el-form-item>
+          <el-form-item label="时间灵活">
+            <el-checkbox v-model="stationForm.flexible_time">
+              时间灵活 / 待定（可多次签到）
+            </el-checkbox>
+            <div class="dim">
+              适用于长期招募、具体服务时间报名后协商的岗位：每开一张新签到码，志愿者可以再签到、签退一次，
+              时长按每次签到签退累加；某次没签退的，按那张码的截止时间记并待核。
+            </div>
+          </el-form-item>
+          <el-form-item label="时长认定">
+            <el-radio-group v-model="stationForm.hours_mode">
+              <el-radio value="checkin">扫码计时</el-radio>
+              <el-radio value="fixed" :disabled="stationForm.flexible_time">固定计时</el-radio>
+              <el-radio value="none">不计时长</el-radio>
+            </el-radio-group>
+            <div class="dim" style="width:100%">{{ HOURS_HINT[stationForm.hours_mode] }}</div>
+            <el-alert v-if="postFlexibleFixed" type="warning" show-icon :closable="false"
+                      title="时间灵活的岗位一人可以签好几轮到，不能按时段总长固定计；保存时改为按签到签退计" />
+          </el-form-item>
+        </template>
+        <el-form-item label="报酬方式">
+          <el-checkbox v-model="stationForm.pay_optional">本岗位可选劳务</el-checkbox>
+          <div class="dim">按需勾选。若勾选，志愿者确认时长时选择报酬方式，劳务与时长二选一</div>
+        </el-form-item>
+        <el-form-item v-if="stationForm.pay_optional" label="劳务备注" required
+                      class="fi-pay-note">
+          <el-input v-model="stationForm.pay_note" maxlength="256" show-word-limit
+                    placeholder="标准与发放方式：如 60元/小时，活动后一周内发放" />
+        </el-form-item>
+        <el-form-item label="培训内容" class="fi-training"><el-input v-model="stationForm.training_note"
                     type="textarea" :rows="2"
                     placeholder="选填，可后续添加" /></el-form-item>
-        <el-form-item v-if="isPost" label="备注">
+        <el-form-item v-if="isPost" label="备注" class="fi-note">
           <el-input v-model="stationForm.note" maxlength="512"
                     placeholder="选填，志愿者在活动页看得到：如 雨天顺延" />
         </el-form-item>
@@ -1667,6 +1682,7 @@
                            :items="positionDlg.editing?.attachments || []"
                            @changed="onMaterialChanged" />
         </el-form-item>
+        </div>
         </div>
       </el-form>
       <template #footer>
@@ -2149,6 +2165,71 @@ const positionTitle = computed(() => {
 })
 const lockBusy = ref(false)
 const lockHours = ref(2)
+
+// —— 岗位弹窗的「其他选项」 ——
+// 多数岗位用默认值就行的几项收在这里，默认收起。收起时标题上写出哪几项改过默认值，
+// 不然改过的设置藏在里面，复制或修改时容易漏看
+const moreOpen = ref(false)
+const lockLabel = n => (n === 0 ? '不自动锁定' : `锁定名单（开场前 ${n} 小时）`)
+/** 「其他选项」里和默认值不一样的那几项，按表单里的顺序。 */
+const moreSummary = computed(() => {   // vuecheck: script-only
+  const out = []
+  // 清空了的数字框保存时按默认值存，这里也当默认
+  const timing = f => {
+    const n = f.lock_hours ?? rules.lock_hours_default
+    if (n !== rules.lock_hours_default) out.push(lockLabel(n))
+    if (f.flexible_time) out.push('时间灵活')
+    if ((f.hours_mode || 'checkin') !== 'checkin') {
+      out.push(`时长认定：${HOURS_LABEL[f.hours_mode]}`)
+    }
+  }
+  if (isAssign.value) {
+    const f = groupForm.value
+    timing(f)
+    if (f.note?.trim()) out.push('有备注')
+    return out
+  }
+  const f = stationForm.value
+  if (isPost.value) timing(f)
+  if (f.pay_optional) out.push('可选劳务')
+  if (f.training_note?.trim()) out.push('有培训内容')
+  if (isPost.value && f.note?.trim()) out.push('有备注')
+  const files = (positionDlg.value.editing?.attachments?.length || 0)
+    + (materialMgr.value?.pendingCount() || 0)
+  if (files) out.push(`学习材料 ${files} 份`)
+  return out
+})
+const moreTitle = computed(() => (moreSummary.value.length
+  ? `其他选项 · 已修改：${moreSummary.value.join('、')}`
+  : '其他选项（锁定名单、报酬方式、培训内容等）'))
+// 岗位组跟着「需要组长」出现。同组别的岗位勾了需要组长时整组共用组长，这个岗位自己
+// 没勾也已经在组里：打开时就填着组名的照样显示，不然组名被藏起来改不了
+const showGroupField = computed(() => stationForm.value.needs_leader
+  || positionDlg.value.hadGroup)
+/** 弹窗表单填好之后调：编辑（含复制）时里面有项不是默认值就展开，新建收起。 */
+function initPositionMore() {
+  const d = positionDlg.value
+  d.hadGroup = !!stationForm.value.group_name?.trim()
+  moreOpen.value = !!(d.editing || d.copyFrom) && moreSummary.value.length > 0
+}
+// 校验没过的字段在「其他选项」里时，展开并滚到那一项，不然人看不到错在哪
+const MORE_FIELDS = [
+  [/劳务/, 'fi-pay-note'], [/锁定/, 'fi-lock'], [/培训/, 'fi-training'],
+  [/(^|[^服装])备注/, 'fi-note'],
+]
+async function revealMore(cls) {
+  moreOpen.value = true
+  await nextTick()
+  const el = [...document.querySelectorAll(`.el-dialog .${cls}`)]
+    .find(x => x.offsetParent !== null)
+  el?.scrollIntoView({ block: 'center' })
+  el?.querySelector('input, textarea')?.focus()
+}
+/** 保存被后端打回时，报错说的是收起区里的字段就展开它。 */
+function revealMoreFor(msg) {
+  const hit = MORE_FIELDS.find(([re]) => re.test(String(msg || '')))
+  if (hit) revealMore(hit[1])
+}
 
 // —— 编辑冻结 ——
 async function startEditing() {
@@ -2698,6 +2779,7 @@ function openShift(g) {
     campusReq: g.requirement_tags?.校区 || [],
     stageReq: g.requirement_tags?.学段 || [],
   }
+  initPositionMore()
 }
 const screened = computed(() => act.value?.recruit_mode === 'screened')
 // 时间灵活时一人可以签好几次到，「按时段总长固定计」会把每次都算成一整场
@@ -2732,7 +2814,7 @@ async function saveShift() {
     ElMessage.success('已保存（操作留痕）')
     positionDlg.value.visible = false
     loadAll()
-  } catch { /* 错误提示由 api 层统一弹出 */ } finally {
+  } catch (e) { revealMoreFor(e?.message) /* 错误提示由 api 层统一弹出 */ } finally {
     savingGroup.value = false
   }
 }
@@ -3051,6 +3133,7 @@ function openPost(st) {
                         copyFrom: '' }
   stationForm.value = st ? stationOf(st) : emptyStation()
   groupForm.value = emptyGroup()
+  initPositionMore()
 }
 
 /** 新建 / 编辑统一分配下的一个分配岗位：时段是整批的，不在这里填。 */
@@ -3058,6 +3141,7 @@ function openStation(st, g) {
   positionDlg.value = { visible: true, editing: st, kind: 'slot', groupId: g.id,
                         copyFrom: '' }
   stationForm.value = st ? stationOf(st) : emptyStation()
+  initPositionMore()
 }
 /** 复制一个分配岗位：把字段预填进「添加分配岗位」弹窗，改完再保存。
  *
@@ -3069,6 +3153,7 @@ function copyStation(st, g) {
   positionDlg.value.copyFrom = st.id      // 学习材料由后端跟着带过来
   stationForm.value = stationOf(st)
   stationForm.value.name = `${st.name} 副本`
+  initPositionMore()
 }
 
 async function saveStation() {
@@ -3078,7 +3163,10 @@ async function saveStation() {
   if (f.attire !== 'none' && !f.attire_note?.trim()) {
     return ElMessage.warning('请填写服装备注')
   }
-  if (f.pay_optional && !f.pay_note?.trim()) return ElMessage.warning('请填写劳务备注')
+  if (f.pay_optional && !f.pay_note?.trim()) {
+    revealMore('fi-pay-note')
+    return ElMessage.warning('请填写劳务备注')
+  }
   if (f.needs_leader && !f.leader_task?.trim()) return ElMessage.warning('请填写组长任务')
   const post = isPost.value
   if (post) {
@@ -3134,7 +3222,7 @@ async function saveStation() {
       positionDlg.value.visible = false
       await loadAll()
     }
-  } catch { /* toast by api */ } finally {
+  } catch (e) { revealMoreFor(e?.message) /* 报错提示由 api 层弹出 */ } finally {
     savingStation.value = false
   }
 }
@@ -3998,6 +4086,11 @@ function toISO(v) {
                                   flex-wrap: wrap; }
 .assign-pick-name { font-weight: 600; }
 /* 两个条件选择框并排占满一行；窄屏自动叠成两行 */
+.more-head { display: flex; align-items: center; gap: 8px; margin: 0 0 16px;
+  padding: 8px 12px; border-radius: 4px; background: var(--el-fill-color-light);
+  cursor: pointer; font-size: 13px; }
+.more-title { flex: 1; min-width: 0; color: var(--el-text-color-regular); }
+.more-toggle { flex-shrink: 0; color: var(--el-color-primary); }
 .two-col { display: flex; gap: 8px; width: 100%; flex-wrap: wrap; }
 .two-col > * { flex: 1 1 180px; min-width: 0; }
 /* 招募弹窗：宽屏文案与二维码并排，窄屏竖排 */
