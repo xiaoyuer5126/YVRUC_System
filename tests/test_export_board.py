@@ -297,17 +297,23 @@ def test_导出表不把志愿者填的内容当公式(client, admin, db, enroll
                for ws in wb for row in ws.iter_rows() for c in row)
 
 
-def test_微信号不能以公式符号开头(client, take_student):
+def test_微信号不按首字符拦(client, take_student):
+    """微信号只卡长度，不卡形状：= + - @ 开头都是合法写法。
+
+    这类值看着像 Excel 公式，但导出那边统一按文本存（见上一条），
+    不该在这里误伤张不开口的正常填法。
+    """
     sid = take_student()
     t = login(client, sid)
-    bad = client.put("/api/me/profile", headers=t,
-                     json={"phone": "13900000000", "wechat": "=1+1",
-                           "campus": "中关村校区", "no_mainland_id": True})
-    assert bad.status_code == 400
-    ok = client.put("/api/me/profile", headers=t,
-                    json={"phone": "13900000000", "wechat": "zhang_san-01",
-                          "campus": "中关村校区", "no_mainland_id": True})
-    assert ok.status_code == 200, ok.text
+    for wechat in ("-Devout_Believer-", "=1+1", "zhang_san-01"):
+        ok = client.put("/api/me/profile", headers=t,
+                        json={"phone": "13900000000", "wechat": wechat,
+                              "campus": "中关村校区", "no_mainland_id": True})
+        assert ok.status_code == 200, ok.text
+    too_long = client.put("/api/me/profile", headers=t,
+                          json={"phone": "13900000000", "wechat": "w" * 65,
+                                "campus": "中关村校区", "no_mainland_id": True})
+    assert too_long.status_code == 400, too_long.text
 
 
 def test_排班表的页签是概览志愿者信息和一张总表(client, admin, db,
