@@ -783,7 +783,7 @@ export default {
   '申报时长不能超过 24 小时': 'Claimed hours cannot exceed 24',
   '已有一条申诉在处理中，请等待答复': 'You already have an appeal under review. Please wait for a reply.',
   '手机号格式不正确': 'Invalid phone number',
-  '微信号格式不正确': 'Invalid WeChat ID',
+  '微信号最长 64 个字符': 'WeChat ID can be at most 64 characters.',
   '身份证号不合法，请核对后重填': 'Invalid ID number. Please check and enter it again.',
   '活动日期不能填将来——这里登记的是已经参加过的活动':
     'The date cannot be in the future; only log activities you have already done.',
