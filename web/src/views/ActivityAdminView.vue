@@ -4136,9 +4136,8 @@ function toISO(v) {
 /* 页头两行：第一行活动名与状态，第二行时间与地点。挤在一行里时，长活动名会把
    状态、时间地点一起往右推，整块跟着溢出去 */
 .hd-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-/* 套在禁用按钮外的那层 span 断开了按钮之间的默认间距，这里补回来 */
-.unpublish-wrap { display: inline-flex; margin-left: 12px; }
-.unpublish-wrap + .el-button { margin-left: 12px; }
+/* 禁用按钮外套的那层 span：跟着页头按钮排成一行，间距由那一行统一给 */
+.unpublish-wrap { display: inline-flex; }
 .hd-meta { margin-top: 4px; }
 
 .sub-name { padding-left:24px; }

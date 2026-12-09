@@ -188,6 +188,7 @@ LABELS = {
     'update_activity': '修改活动基本信息',
     'delete_activity': '删除活动草稿',
     'close': '手动停止报名',
+    'unpublish': '撤回发布',
     'copy_activity_route': '复制活动',
     'start_editing': '进入编辑态',
     'finish': '手动结束活动',
