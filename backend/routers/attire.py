@@ -208,7 +208,8 @@ def attire_batch(activity_id: str, body: AttireOpBody,
     act = db.get(Activity, activity_id)
     if body.action not in ("take", "return", "cancel_take", "cancel_return"):
         raise HTTPException(400, "未知操作")
-    sids = [s.strip() for s in body.student_ids if s.strip()]
+    # 去重：同一个学号勾了两次，两次都查不到记录（还没 flush），会插两条撞唯一索引
+    sids = list(dict.fromkeys(s.strip() for s in body.student_ids if s.strip()))
     if not sids:
         raise HTTPException(400, "未选择志愿者")
 

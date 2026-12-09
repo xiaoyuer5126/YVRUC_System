@@ -34,7 +34,9 @@
     <el-button v-else-if="g.locked || s.list_locked" size="small" disabled>{{ t('名单已锁定') }}</el-button>
     <el-button v-else-if="ctx.paused.value || g.enroll_paused || s.enroll_paused"
                size="small" disabled>{{ t('报名暂停') }}</el-button>
-    <el-button v-else-if="ctx.openFor(g)" size="small" type="primary" plain
+    <!-- 满员只能候补：橙色描边，和报上后「候补第 N 位」的标签同色，跟「选中」分得开 -->
+    <el-button v-else-if="ctx.openFor(g)" size="small" plain
+               :type="!s.is_placeholder && s.remaining <= 0 ? 'warning' : 'primary'"
                @click="ctx.doEnroll(g, s)">
       {{ t(s.is_placeholder ? ctx.enrollText(g) : s.remaining > 0 ? '选中' : '候补') }}
     </el-button>

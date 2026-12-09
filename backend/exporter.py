@@ -32,7 +32,8 @@ from .serializers import (admin_status_of, answer_attachments,
                           recruit_scope_text)
 from .models import (Activity, CheckinRecord, Department, Enrollment,
                      FormQuestion, HoursClaim, HoursRecord, HoursSegment,
-                     Position, Shift, User, ViolationRecord, days_text, now)
+                     Position, Shift, User, ViolationRecord, days_text, join_names,
+                     now)
 
 MATERIAL_DIR = config.MATERIAL_DIR
 
@@ -375,7 +376,9 @@ def build_answers_workbook(db: OrmSession, activity: Activity,
             if position_ids and (st is None or st.id not in position_ids):
                 continue
             pos_name = st.name if st else "未分配岗位"
-            folder = f"{_safe_path_part(g.name)}/{_safe_path_part(pos_name)}/"
+            # 普通岗位一岗一场，场次名就是岗位名，目录只套一层
+            folder = join_names(_safe_path_part(g.name), _safe_path_part(pos_name),
+                                sep="/") + "/"
             answers = (apps[u.id].answers if u.id in apps else {}) if screened \
                 else enr.answers
             ex.write_answers(ws, u, questions, answers,
@@ -524,8 +527,7 @@ def build_application_workbook(db: OrmSession, activity: Activity) -> Export:
             st = positions.get(e.position_id) if e.position_id else None
             mark = "（录取）" if e.status == "enrolled" else ""
             # 普通岗位自带的场次和岗位同名，只写一次
-            extra = '·' + st.name if st and st.name != g.name else ''
-            wanted.append(f"{g.name}{extra}{mark}")
+            wanted.append(join_names(g.name, st.name if st else "") + mark)
         line = [seq, u.name, u.student_id, u.college, u.campus, u.stage, u.phone,
                 f"{app.created_at:%Y-%m-%d %H:%M}", "、".join(wanted),
                 app.status_label(), "愿意" if app.leader_willing else "",

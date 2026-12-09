@@ -263,6 +263,8 @@ export default {
   '开场前 {0} 小时锁定名单': 'Roster locks {0} h before start',
   '您的岗位': 'Your position',
   '您的岗位：': 'Your position: ',
+  '地点：': 'Location: ',
+  '网络连接中断，请检查网络后重试': 'Network connection lost. Please check your network and try again.',
   '组长：': 'Team leader: ',
   '培训内容：': 'Training: ',
   '培训内容': 'Training',

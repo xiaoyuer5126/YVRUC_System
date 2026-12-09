@@ -35,7 +35,7 @@
           <!-- 普通岗位的名字已经写在上面那行；统一分配才另外写分到了哪个岗位 -->
           <el-tag v-if="row.shift.needs_assign" size="small" effect="plain">{{ row.position.is_placeholder ? t('待分配') : row.position.name }}</el-tag>
           <el-tag v-if="row.is_leader" size="small" type="warning" effect="dark">{{ t('组长') }}</el-tag>
-          <span class="dim"> {{ row.position.location }}</span>
+          <span v-if="row.position.location" class="dim"> {{ row.position.location }}</span>
         </div>
         <div v-else-if="row.status === 'enrolled'" class="dim">{{ t('岗位待分配') }}</div>
         <div v-if="row.is_leader && row.leader_task" class="dim">{{ t('组长任务：{0}', [row.leader_task]) }}</div>

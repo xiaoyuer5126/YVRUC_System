@@ -110,6 +110,12 @@ export function tCheckin(text) {
  *  真实岗位名是负责人填的，原样显示。 */
 export const posName = p => (p?.is_placeholder ? t(p.display_name) : (p?.display_name || ''))
 
+/** 几段名字连成一串：空的不写，和前面重复的只写一次。一岗一场后普通岗位的
+ *  场次名就是岗位名，「场次名·岗位名」会拼成「检录引导·检录引导」。
+ *  口径同后端 models.join_names。 */
+export const joinNames = (parts, sep = '·') =>
+  [...new Set(parts.map(x => (x || '').trim()).filter(Boolean))].join(sep)
+
 /** 按当前语言挑后端给的一对值，如 { zh, en }。没有英文就用中文。 */
 export const pick = pair => (!pair ? '' : (isEn.value && pair.en ? pair.en : pair.zh))
 

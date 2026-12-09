@@ -364,6 +364,11 @@ async function onCommand(cmd) {
 .side-foot { padding: 14px; line-height: 1.5; border-top: 1px dashed #eceef1;
              flex-shrink: 0; margin-top: auto; }
 .msg-badge :deep(.el-button) { color: #fff; }
+/* 悬停时 el-button 铺一层浅灰底，白字就看不见了：悬停、键盘聚焦时字和图标换成深色 */
+.right .el-button:hover, .right .el-button:focus-visible,
+.msg-badge :deep(.el-button:hover), .msg-badge :deep(.el-button:focus-visible) {
+  color: var(--el-text-color-primary);
+}
 .switch-cap { font-size: 13px; color: #a8abb2; padding: 4px 16px 6px;
               border-bottom: 1px dashed #eceef1; margin-bottom: 4px; }
 

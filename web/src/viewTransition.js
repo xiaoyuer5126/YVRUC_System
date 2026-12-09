@@ -101,7 +101,13 @@ export function installViewTransitions(router) {
         proceed()
         return updated
       })
-      vt.finished.finally(() => root.classList.remove('vt-nav'))
+      // 页面切到后台、或被下一次跳转打断时，浏览器会中止动画，三个 promise 都以
+      // InvalidStateError / AbortError 拒绝。换页本身不受影响，只是动画没播，
+      // 不接住的话每次都当成「没人处理的报错」上报
+      const quiet = () => {}
+      vt.ready.catch(quiet)
+      vt.updateCallbackDone.catch(quiet)
+      vt.finished.catch(quiet).finally(() => root.classList.remove('vt-nav'))
     })
   })
 
