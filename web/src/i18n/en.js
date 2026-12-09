@@ -340,6 +340,7 @@ export default {
   '再想想': 'Not now',
   '加入候补': 'Join waitlist',
   '本活动不面向您招募': 'This activity is not open to you',
+  '该活动暂未发布': 'This activity is not published yet',
   '公告栏': 'Announcement',
   '选中': 'Select',
   '候补': 'Waitlist',
