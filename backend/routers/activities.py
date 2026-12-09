@@ -947,7 +947,9 @@ def confirm_promotion(enrollment_id: str,
     if enr is None or enr.user_id != user.id:
         raise HTTPException(404, "报名记录不存在")
     db.commit()          # 还连接再抢锁，理由同 enroll
-    with shift_lock(db, enr.shift_id):
+    # 带上本人的用户锁：确认后会连带报上培训/彩排，那几场不在这把场次锁里，
+    # 他同时在别的岗位报名的话两边都可能去插同一场培训
+    with shift_lock(db, enr.shift_id, user_id=user.id):
         db.refresh(enr)
         if enr.status != "pending_confirm":
             raise HTTPException(400, "该记录不在待确认状态")

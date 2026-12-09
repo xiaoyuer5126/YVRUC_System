@@ -132,7 +132,22 @@ def test_运行时缺参会记错误日志(caplog):
 
 def test_签到提醒渲染完整():
     """这条真出过事：正文里留了 {shift} 和 {position} 发给了志愿者。"""
+    from backend.integrations.msgcenter import position_line
     title, body = render("checkin_reminder", activity="校庆晚会", shift="当日班",
-                         position="观众引导", loc="北门")
+                         position_line=position_line("当日班", "观众引导"), loc="北门")
     assert "{" not in title and "{" not in body, body
-    assert "当日班" in body and "观众引导" in body
+    assert "当日班" in body and "岗位：观众引导\n" in body
+
+
+def test_岗位行和抬头同名时不再写一遍():
+    """一岗一场的普通岗位，抬头「· 东门引导」就是岗位名，「岗位：东门引导」那行省掉；
+    统一分配的批名和岗位名不同，照写。"""
+    from backend.integrations.msgcenter import position_line
+    assert position_line("东门引导", "东门引导") == ""
+    assert position_line("东门引导", "") == ""
+    assert position_line("上午场志愿者", "检录") == "岗位：检录\n"
+    for key in ("checkin_reminder", "assignment", "walkin_added"):
+        _t, body = render(key, activity="校庆", shift="东门引导", loc="北门",
+                          position_time="10:00", position_loc="北门", time="10:00",
+                          attached="", position_line=position_line("东门引导", "东门引导"))
+        assert "{" not in body and "岗位：" not in body, (key, body)

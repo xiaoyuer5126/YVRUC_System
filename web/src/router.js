@@ -139,3 +139,20 @@ router.beforeEach((to) => {
 })
 
 installViewTransitions(router)
+
+// 按页面拆开的脚本、样式没下下来（学校网关这一段偶尔丢请求，见 10～12 号报错）：
+// 先悄悄再跳一次；同一页第二次还失败就整页打开它，入口重新加载，再起不来由
+// 启动看门狗给「刷新」。不直接整页刷新：这一页上正在填的东西会白填。
+// 发了新版、旧页面要的文件已经不在了，也走这条路，整页打开就换成新版。
+const CHUNK_FAILED = /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Unable to preload CSS/i
+const chunkRetried = new Set()
+router.onError((err, to) => {
+  if (!to || !CHUNK_FAILED.test(String(err?.message || err))) return
+  if (!chunkRetried.has(to.fullPath)) {
+    chunkRetried.add(to.fullPath)
+    setTimeout(() => { router.push(to.fullPath).catch(() => {}) }, 300)
+    return
+  }
+  chunkRetried.delete(to.fullPath)
+  location.assign(router.resolve(to.fullPath).href)
+})

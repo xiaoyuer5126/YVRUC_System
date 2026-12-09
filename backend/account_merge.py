@@ -428,7 +428,11 @@ def merge(db: OrmSession, old: User, new: User, *, actor: User, how: str) -> dic
     """
     db.commit()                # 还连接再抢锁，理由同报名
     freed: list[tuple[str, str | None]] = []
-    with locks.shift_lock(db, *conflict_shift_ids(db, old, new), user_id=new.id):
+    # 两个账号的用户锁都拿，按 id 先小后大：只锁新账号的话，转接这一瞬旧账号
+    # 还能在新账号已报的场次再报一条，搬过来就成了同场次两条有效报名
+    first, second = sorted((old.id, new.id))
+    with locks.shift_lock(db, *conflict_shift_ids(db, old, new), user_id=first):
+        locks.user_lock(db, second)
         db.refresh(old)
         db.refresh(new)
         reason = check_pair(old, new)

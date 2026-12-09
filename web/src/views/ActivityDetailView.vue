@@ -167,8 +167,10 @@
           </el-button>
         </div>
         <template v-if="myPosition(g)">
-          <p class="mine-note"><b>{{ t('您的岗位：') }}</b>{{ myPositionName(g) }}
+          <!-- 普通岗位一岗一场，上面「您报的」已经是岗位名，这行只写地点 -->
+          <p v-if="g.needs_assign" class="mine-note"><b>{{ t('您的岗位：') }}</b>{{ myPositionName(g) }}
             <span class="dim">{{ myPosition(g).location || g.location || act.location || t('地点待定') }}</span></p>
+          <p v-else class="mine-note"><b>{{ t('地点：') }}</b>{{ myPosition(g).location || g.location || act.location || t('地点待定') }}</p>
           <p v-if="myPosition(g).leader_name" class="mine-note">
             <b>{{ t('组长：') }}</b>{{ myPosition(g).leader_name }}
             <template v-if="myPosition(g).leader_contact">{{ t('（手机 {0} · 微信 {1}）', [myPosition(g).leader_contact.phone || '—', myPosition(g).leader_contact.wechat || '—']) }}</template>
@@ -825,9 +827,11 @@ function myListLocked(g) {
   return g.locked || !!g.positions.find(p => p.id === sid)?.list_locked
 }
 // 报名后筛选：录取前只有申请入口；录取之后才看岗位安排
+// 被补招进来的人没有申请、已经在名单里了，不再给申请入口（交了也会被拒）
 const screenedApplying = computed(
   () => act.value?.recruit_mode === 'screened'
-        && act.value.application?.mine?.status !== 'accepted')
+        && act.value.application?.mine?.status !== 'accepted'
+        && !(!act.value.application?.mine && myShifts.value.length))
 
 /** 这条岗位现在还收不收人。
  *

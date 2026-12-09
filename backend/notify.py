@@ -229,6 +229,9 @@ def notify_checkin(db: OrmSession, g: Shift, *, period=None,
                  if period is not None and len(g.periods) > 1 else g.volunteer_label())
         msgcenter.send_user(db, u, "checkin_reminder", activity=act.title,
                         shift=where, position=label,
+                        # 普通岗位的场次名就是岗位名，抬头写过就不再单列一行
+                        position_line=msgcenter.position_line(
+                            g.volunteer_label(), label),
                         loc=loc,
                         # activity_id 是「提醒未签收」判权限的依据，不能省
                         data={"activity_id": act.id},

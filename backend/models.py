@@ -790,6 +790,37 @@ def span_text(start: datetime, end: datetime) -> str:
     return f"{day_text(start)}{start:%H:%M} ~ {day_text(end)}{end:%H:%M}"
 
 
+def join_names(*parts: str | None, sep: str = "·") -> str:
+    """几段名字连成一串：空的不写，和前面重复的只写一次。
+
+    一岗一场之后普通岗位的场次名就是岗位名，「场次名·岗位名」会拼成
+    「检录引导·检录引导」；统一分配的批名和岗位名不同，两段都留。
+    凡是把场次、岗位、地点拼成一段给人看的地方都走这里，别再各自判断。
+    """
+    out: list[str] = []
+    for p in parts:
+        p = (p or "").strip()
+        if p and p not in out:
+            out.append(p)
+    return sep.join(out)
+
+
+def where_text(shift, position=None, *, sep: str = "·",
+               volunteer: bool = False) -> str:
+    """一条报名在哪：场次名·岗位名，相同的只写一次，「待分配」占位不当岗位名。
+    volunteer=True 用给志愿者的叫法（Shift.volunteer_label）。"""
+    head = "" if shift is None else (shift.volunteer_label() if volunteer
+                                     else shift.name)
+    tail = "" if position is None or position.is_placeholder else position.name
+    return join_names(head, tail, sep=sep)
+
+
+def paren(head: str, inner: str | None) -> str:
+    """「名（补充）」：补充为空时不留空括号。"""
+    inner = (inner or "").strip()
+    return f"{head}（{inner}）" if inner else head
+
+
 class ShiftPeriod(Base):
     """场次的一个服务时段。
 

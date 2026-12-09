@@ -429,7 +429,9 @@ def test_问卷结果只给excel附件按场次岗位分文件夹另外打包(cl
 
     from backend.models import Position
     u = student_row(db, sid)
-    folder = f"{g.name}/{db.get(Position, g.test_position_id).name}/"
+    # 场次名和岗位名相同（一岗一场的普通岗位）时目录只套一层
+    folder = "/".join(dict.fromkeys(
+        [g.name, db.get(Position, g.test_position_id).name])) + "/"
     stem = f"{folder}{u.name}_{u.student_id}"
     names = [f"{stem}_证明材料.pdf", f"{stem}_证明材料(2).pdf", f"{stem}_学生证_校园卡.jpg"]
 

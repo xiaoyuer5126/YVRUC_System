@@ -1541,3 +1541,37 @@ def test_即选即得的题目按学段跳过必填(client, admin, db, open_grou
     enr = (db.query(Enrollment).filter(Enrollment.shift_id == g.id,
                                        Enrollment.status == "enrolled").one())
     assert qid not in (enr.answers or {})
+
+
+def test_补招进来的人再交申请回409不再500(client, admin, db, take_student):
+    """补招不建申请：被补招的人照样看得到申请入口，交上来撞唯一索引报了 500
+    （正式站点 GlitchTip 13 号）。现在锁里先查他在不在名单里。"""
+    act_id, ids, q = _create_screened(client, admin, db, shifts=1)
+    sid = take_student()
+    r = client.post(f"/api/staff/shifts/{ids[0]}/add-walkin", headers=admin,
+                    json={"student_id": sid})
+    assert r.status_code == 200, r.text
+    r = client.post(f"/api/activities/{act_id}/apply", headers=login(client, sid),
+                    json={"position_ids": _holders(db, ids), "answers": _answers(q)})
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == "您已在本活动名单中，无需再提交申请"
+    assert db.query(Application).filter(Application.activity_id == act_id).count() == 0
+
+
+def test_申请名单带各岗位已占人数_录取确认框据此提前算满员(client, admin, db,
+                                             take_student):
+    act_id, ids, q = _create_screened(client, admin, db, shifts=1)
+    sids = [take_student() for _ in range(2)]
+    for sid in sids:
+        r = client.post(f"/api/activities/{act_id}/apply", headers=login(client, sid),
+                        json={"position_ids": _holders(db, ids), "answers": _answers(q)})
+        assert r.status_code == 200, r.text
+    lst = client.get(f"/api/staff/activities/{act_id}/applications", headers=admin).json()
+    (g,) = lst["shifts"]
+    assert g["holder_id"] == _holders(db, ids)[0] and g["holder_quota"] == 10
+    assert g["occupied"] == 0, "申请中不占名额"
+    first = lst["applications"][0]["id"]
+    _one(_decide(client, admin, act_id, first, [{"shift_id": ids[0]}]))
+    (g,) = client.get(f"/api/staff/activities/{act_id}/applications",
+                      headers=admin).json()["shifts"]
+    assert g["occupied"] == 1

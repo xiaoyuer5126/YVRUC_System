@@ -32,7 +32,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from . import rules
 from .integrations import msgcenter
 from .models import (Activity, CheckinRecord, Enrollment, Shift, ShiftConflict,
-                     ShiftPeriod, Position, User, now, uid)
+                     ShiftPeriod, Position, User, now, paren, uid, where_text)
 
 # 申请中的场次同样占着时段：申请时就提示冲突，不等录取
 ACTIVE = ("applied", "enrolled", "waitlisted", "pending_confirm")
@@ -326,9 +326,12 @@ def sync_attached(db: OrmSession, enr: Enrollment,
     for s in attached:
         want = enrolled_any and (not s.applies_to_positions
                                  or bool(pids & set(s.applies_to_positions)))
+        # 只认有效的那条：退选留下的旧记录不算「已在培训名单里」，也不能被当成
+        # 该删的那条（口径同唯一索引 uq_enrollment_live）
         row = (db.query(Enrollment)
                .filter(Enrollment.shift_id == s.id,
-                       Enrollment.user_id == enr.user_id).first())
+                       Enrollment.user_id == enr.user_id,
+                       Enrollment.status.in_(ACTIVE)).first())
         if want and row is None:
             db.add(Enrollment(id=uid("enr"), activity_id=enr.activity_id,
                               shift_id=s.id, user_id=enr.user_id,
@@ -975,8 +978,8 @@ def leader_scope_label(positions: list[Position], own: Position) -> str:
     """
     if len(positions) <= 1:
         if own.shift.needs_assign():
-            return f"{own.shift.name}·{own.name}"
-        return f"{own.name}（{own.shift.span_text()}）"
+            return where_text(own.shift, own)
+        return paren(own.name, own.shift.span_text())
     names = "、".join(p.name for p in positions)
     return f"{positions[0].group_name}（{names}）"
 
@@ -1022,7 +1025,7 @@ def record_change(db: OrmSession, user: User, enr: Enrollment, action: str,
 
     shift = db.get(Shift, enr.shift_id)
     position = db.get(Position, enr.position_id) if enr.position_id else None
-    where = f"{shift.name}·{position.name}" if position else shift.name
+    where = where_text(shift, position)
     audit_log(db, actor=user, action=action, target_type="enrollment",
               target_id=enr.id, target_label=user.name,
               activity_id=enr.activity_id,
@@ -1174,6 +1177,8 @@ def _settle_position(db: OrmSession, enr: Enrollment, user: User,
         activity = db.get(Activity, enr.activity_id)
         msgcenter.send_user(db, user, "assignment", activity=activity.title,
                         shift=shift.volunteer_label(), position=position.name,
+                        position_line=msgcenter.position_line(
+                            shift.volunteer_label(), position.name),
                         position_time=position.time_text(),
                         position_loc=position.place())
     sync_attached(db, enr)

@@ -724,3 +724,63 @@ def test_统一分配的时长认定管这一批分好的岗位(client, admin, d
                if x["user"]["student_id"] == u.student_id)
     assert row["hours"] == 3.0
     assert not row["pending"] and not row["auto_checkout"]
+
+
+def _occupy(db, g, p, take_student, *statuses):
+    """往岗位上直接放几个人，状态逐个给（enrolled / pending_confirm / waitlisted）。"""
+    for st in statuses:
+        u = student_row(db, take_student())
+        db.add(Enrollment(id=uid("enr"), activity_id=g.activity_id, shift_id=g.id,
+                          user_id=u.id, position_id=p.id, status=st,
+                          joined_at=now()))
+    db.commit()
+
+
+def _poster_body(client, admin, act) -> list[str]:
+    lines = client.get(f"/api/staff/activities/{act.id}/poster",
+                       headers=admin).json()["text"].split("\n")
+    start = lines.index("【服务内容及招募人数】") + 1
+    end = next(i for i in range(start, len(lines)) if lines[i].startswith("【"))
+    return lines[start:end]
+
+
+def test_招募文案写剩余人数_满员的岗位不出现(client, admin, db, act_with_positions,
+                                  take_student):
+    """剩余 = 名额 − 正式 − 待确认；候补不占名额。"""
+    act, g, east, check = act_with_positions
+    _occupy(db, g, east, take_student, "enrolled", "pending_confirm", "waitlisted")
+    _occupy(db, g, check, take_student, "enrolled", "enrolled", "enrolled")
+    body = _poster_body(client, admin, act)
+    assert "  · 东门引导 1人：无特殊要求" in body
+    assert not any("检录台" in s for s in body), body
+
+
+def test_招募文案不写暂停锁定截止的岗位_全都招不了写招满(client, admin, db,
+                                             act_with_positions):
+    act, g, east, check = act_with_positions
+    east.enroll_paused = True
+    check.list_locked = True
+    db.commit()
+    assert _poster_body(client, admin, act) == ["各岗位均已招满"]
+
+    east.enroll_paused = check.list_locked = False
+    db.get(Activity, act.id).reg_end = now() - timedelta(hours=1)
+    db.commit()
+    assert _poster_body(client, admin, act) == ["各岗位均已招满"]
+
+
+def test_招募文案统一分配按整批剩余_招满整批不出现(client, admin, db, act_with_positions,
+                                       take_student):
+    act, g, east, _c = act_with_positions
+    g.mode = "assign"
+    holder = Position(id=uid("p"), shift_id=g.id, name="待分配", quota=3,
+                      is_placeholder=True, sort=-1, **POSITION_TEXT)
+    db.add(holder)
+    db.commit()
+    # 一个在待分配、一个已经分到具体岗位：都占这一批的名额
+    _occupy(db, g, holder, take_student, "enrolled")
+    _occupy(db, g, east, take_student, "enrolled")
+    body = _poster_body(client, admin, act)
+    assert body[0] == f"◆ {g.name}志愿者　招募 1 人，岗位于报名截止后统一分配"
+    _occupy(db, g, holder, take_student, "pending_confirm")
+    assert _poster_body(client, admin, act) == ["各岗位均已招满"]

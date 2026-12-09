@@ -22,7 +22,7 @@ from ..database import db_session
 from ..deps import require_manager, require_manager_download
 from ..exporter import (build_activity_workbook, build_answers_workbook,
                         build_application_workbook, build_hours_workbook)
-from ..enroll_logic import Occupancy, shift_locked
+from ..enroll_logic import Occupancy, closed_reason, enroll_deadline, shift_locked
 from ..perm import ensure_activity_manager
 from ..qrcodes import trusted_root
 from ..integrations import msgcenter
@@ -34,7 +34,7 @@ from ..models import (Activity, ActivitySubscription, CheckinGeo, CheckinRecord,
                       Position, User,
                       ViolationRecord, day_of, iso, new_checkin_token, now,
                       day_text, parse_local_dt, part_is_pay, segment_out,
-                      span_text, uid)
+                      join_names, span_text, uid)
 from ..serializers import (applies_text, iso_of, recruit_scope_phrase,
                            reg_started)
 from .checkin import (active_period, checkout_open, find_record,
@@ -114,8 +114,10 @@ def _hm(t: datetime | None) -> str:
 
 
 def _conflict_message(db: OrmSession, t: CheckinTask, g: Shift) -> str:
-    return (f"「{g.name}」这一段已经有开启的签到码（{_row_label(db, t)}），"
-            f"请先把它关掉再开新的")
+    # 普通岗位一岗一场，岗位名就是场次名，括号里不再写一遍
+    label = _row_label(db, t)
+    return (f"「{g.name}」这一段已经有开启的签到码"
+            f"{'' if label == g.name else f'（{label}）'}，请先把它关掉再开新的")
 
 
 def _row_label(db: OrmSession, t: CheckinTask) -> str:
@@ -736,7 +738,7 @@ def send_reminder(shift_id: str, body: ReminderBody | None = None,
     if period is None:
         raise HTTPException(400, "该场次没有服务时段")
     if len(g.periods) > 1:
-        scope = f"{scope}·{period.text()}"
+        scope = join_names(scope, period.text())
     batch_id = uid("bat") if body.need_ack else None
     n = notify_checkin(db, g, period=period, position_ids=ids,
                        need_ack=body.need_ack, batch_id=batch_id)
@@ -1230,6 +1232,41 @@ def _one_line(text: str) -> str:
     return "；".join(s.strip() for s in (text or "").splitlines() if s.strip())
 
 
+def _poster_slots(db: OrmSession, act: Activity, mains: list[Shift]
+                  ) -> list[tuple[Shift, int, list[tuple[Position, int]]]]:
+    """招募文案里还招得进人的场次和岗位，各带剩余人数。
+
+    剩余 = 名额 − 正式报名 − 候补转正待确认，口径同详情页的剩余名额
+    （serializers._position_public / _shift_public）。候补、筛选活动的申请中
+    不占名额。满员、暂停报名、名单锁定、过了这一场的报名截止（含已开场）的
+    都不写：文案是发出去招人的，写了也报不进来。
+    统一分配按整批算：「待分配」那一份名额就是这一批招多少人，分到具体岗位的人
+    仍算在这一批里；这一批不收人了，候选岗位也一起不写，候选岗位本身不收报名，
+    照旧全列、不写人数。
+    """
+    occ = Occupancy(db, act.id)
+    t = now()
+    out = []
+    for g in mains:
+        if t >= enroll_deadline(act, g) or closed_reason(g, None):
+            continue
+        real = sorted(g.real_positions(), key=lambda x: x.sort)
+        if g.needs_assign():
+            hold = g.placeholder()
+            if hold is None or closed_reason(g, hold):
+                continue
+            left = hold.quota - occ.shift_occupied(g.id)
+            if left > 0:
+                out.append((g, left, [(p, 0) for p in real]))
+            continue
+        plist = [(p, p.quota - occ.position_occupied(p.id)) for p in real
+                 if not closed_reason(g, p)]
+        plist = [(p, n) for p, n in plist if n > 0]
+        if plist:
+            out.append((g, 0, plist))
+    return out
+
+
 @router.get("/activities/{activity_id}/poster")
 def poster(activity_id: str, request: Request, base: str = "",
            db: OrmSession = Depends(db_session),
@@ -1260,19 +1297,21 @@ def poster(activity_id: str, request: Request, base: str = "",
         "【活动时间】", act.headline_time(),
         "【活动地点】", act.location or "待定",
         "【服务内容及招募人数】"]
+    # 人数写还剩几个位子，招不了人的岗位不出现（见 _poster_slots）
+    slots = _poster_slots(db, act, mains)
+    if not slots:
+        L.append("各岗位均已招满")
     # 只有一个时段时活动时间那句已经带了钟点，岗位行不用再写
-    many = len({g.span_text() for g in mains}) > 1
-    for g in mains:
+    many = len({g.span_text() for g, _left, _ps in slots}) > 1
+    for g, left, plist in slots:
         if g.needs_assign():
-            hold = g.placeholder()
-            assign = (f"招募 {hold.quota if hold else g.total_capacity()} 人，"
-                      f"岗位于报名截止后统一分配")
+            assign = f"招募 {left} 人，岗位于报名截止后统一分配"
             L.append(f"◆ {g.volunteer_label()}"
                      + (f"　{g.span_text()}" if many else "") + f"　{assign}")
-        for p in sorted(g.real_positions(), key=lambda x: x.sort):
+        for p, p_left in plist:
             task = _one_line(p.service_task)
             when = f"　{g.span_text()}" if many and not g.needs_assign() else ""
-            L.append("  · " + p.name + ("" if g.needs_assign() else f" {p.quota}人")
+            L.append("  · " + p.name + ("" if g.needs_assign() else f" {p_left}人")
                      + when + (f"：{task}" if task else ""))
             extra = [x for x in (
                 f"岗位地点：{p.location}" if p.location and p.location != act.location else "",

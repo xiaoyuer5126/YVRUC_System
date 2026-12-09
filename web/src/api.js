@@ -42,11 +42,24 @@ async function request(method, url, body, opts = {}) {
   // 表单（带文件）原样发，Content-Type 让浏览器带上分隔符自己填
   const form = body instanceof FormData
   const headers = { ...(form ? {} : { 'Content-Type': 'application/json' }), ...authHeaders() }
-  const resp = await fetch(url, {
-    method,
-    headers,
-    body: body === undefined ? undefined : form ? body : JSON.stringify(body),
-  })
+  let resp
+  try {
+    resp = await fetch(url, {
+      method,
+      headers,
+      body: body === undefined ? undefined : form ? body : JSON.stringify(body),
+    })
+  } catch (e) {
+    // fetch 只在请求没送出去或没收到回应时抛（断网、网关中途掐断，iPhone 上报
+    // 「Load failed」）。不提示的话按钮转一下就恢复原样，人以为点了没反应。
+    // 不自动重发：提交类请求可能已经到了后台，重发会交两次
+    const msg = t('网络连接中断，请检查网络后重试')
+    if (!opts.silent && !opts.skipErrorToast) ElMessage.error(msg)
+    const err = new Error(msg)
+    err.network = true
+    err.cause = e
+    throw err
+  }
   const ct = resp.headers.get('content-type') || ''
   if (!ct.includes('application/json')) {
     if (!resp.ok) {

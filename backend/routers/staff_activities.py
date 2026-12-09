@@ -48,7 +48,7 @@ from ..models import (MANAGER_ROLES,
                       Enrollment, FormQuestion, HoursSegment, Notification,
                       Position, Shift, ShiftConflict,
                       ShiftPeriod, User, VbConfirm, day_text, iso, like_pattern, now,
-                      parse_local_dt, uid)
+                      join_names, paren, parse_local_dt, uid)
 from ..serializers import (activity_brief, admin_status_of, answer_attachments,
                            applies_text, load_trees, published_hint)
 from .screening import answers_out
@@ -128,6 +128,8 @@ def _notify_assignment_bg(items: list[dict]):
             msgcenter.send_user(db, u, "assignment",
                             activity=db.get(Activity, g.activity_id).title,
                             shift=g.volunteer_label(), position=st.name,
+                            position_line=msgcenter.position_line(
+                                g.volunteer_label(), st.name),
                             position_time=st.time_text(),
                             position_loc=st.place())
         db.commit()
@@ -2096,7 +2098,7 @@ def create_position(shift_id: str, body: PositionBody,
     if source is not None:
         _inherit_trainings(act, source, s)
     audit_log(db, actor=user, action="create", target_type="position",
-              target_id=s.id, target_label=f"{act.title}·{g.name}·{s.name}",
+              target_id=s.id, target_label=join_names(act.title, g.name, s.name),
               activity_id=act.id,
               summary=f"新建岗位「{s.name}」（{s.time_text()}，"
                       f"{s.location or act.location or '地点待定'}，"
@@ -2189,7 +2191,7 @@ def update_position(position_id: str, body: dict, bg: BackgroundTasks,
     _refuse_post_shift(g)
     changes, synced, before_quota = _apply_position_body(db, g, s, body)
     audit_log(db, actor=user, action="update", target_type="position",
-              target_id=s.id, target_label=f"{act.title}·{g.name}·{s.name}",
+              target_id=s.id, target_label=join_names(act.title, g.name, s.name),
               activity_id=act.id,
               summary=f"修改岗位「{s.name}」："
                       f"{'、'.join(c['label'] for c in changes) or '无实质变化'}"
@@ -2291,7 +2293,7 @@ def _toggle_done(db: OrmSession, user: User, act: Activity, g: Shift,
                   activity_id=act.id, summary=summary)
     else:
         audit_log(db, actor=user, action="update", target_type="position",
-                  target_id=s.id, target_label=f"{act.title}·{g.name}·{s.name}",
+                  target_id=s.id, target_label=join_names(act.title, g.name, s.name),
                   activity_id=act.id, summary=summary)
     db.flush()
     out = _reopened(db, g, s) if reopened else {"promoted": 0, "hint": ""}
@@ -2788,8 +2790,10 @@ def _new_post_shift(db: OrmSession, act: Activity, *, name: str, note: str,
 
 
 def _post_summary(act: Activity, s: Position, g: Shift) -> str:
-    return (f"（{s.time_text()}，{s.location or act.location or '地点待定'}，"
-            f"{s.quota} 人，{g.hours_label()}）")
+    # 岗位还没挂上时段时 time_text 是空的，别拼出「（，中关村，……）」
+    return paren("", "，".join(x for x in (
+        s.time_text(), s.location or act.location or "地点待定",
+        f"{s.quota} 人", g.hours_label()) if x))
 
 
 @router.post("/activities/{activity_id}/posts")
@@ -2883,7 +2887,7 @@ class BatchBody(BaseModel):
 
 
 def _batch_label(s: Position) -> str:
-    return f"「{s.name}」（{s.time_text()}）"
+    return paren(f"「{s.name}」", s.time_text())
 
 
 @router.post("/activities/{activity_id}/positions/batch")
@@ -3823,6 +3827,14 @@ def assign_apply(shift_id: str, body: ApplyPlanBody, bg: BackgroundTasks,
     # 新报名的人抢走，排着队的人反倒轮不上
     with shift_lock(db, g.id):
         logic.reload_shift(db, g)
+        # 分岗位会连带同步各人的培训/彩排，那几场不在这把场次锁里：同一个人
+        # 这时在别的岗位报名，两边都可能去插同一场培训。按人 id 排序拿用户锁，
+        # 和批量录取的顺序一致
+        ids = [it.get("enrollment_id") for it in body.plan
+               if isinstance(it, dict) and it.get("enrollment_id")]
+        for who in sorted({u for (u,) in db.query(Enrollment.user_id)
+                           .filter(Enrollment.id.in_(ids or [""])).all()}):
+            user_lock(db, who)
         try:
             result = assign.apply_plan(db, g, user, body.plan,
                                        source=body.source,
@@ -3893,7 +3905,8 @@ def move_enrollment(enrollment_id: str, body: MoveBody, bg: BackgroundTasks,
     if dst.id == src.id:
         # 同一场次内换岗位（统一分配）：名额、冲突都在这一场里算，一键分配
         # 那条路已经把校验、留痕、递补做齐了
-        with shift_lock(db, src.id):
+        # 用户锁理由同一键分配：换岗会重新同步他的培训/彩排
+        with shift_lock(db, src.id, user_id=enr.user_id):
             logic.reload_shift(db, src)
             try:
                 result = assign.apply_plan(
@@ -4149,8 +4162,10 @@ def _walkin_record(db: OrmSession, user: User, act: Activity, g: Shift, u: User,
         msgcenter.send_user(
             db, u, "walkin_added", data, activity=act.title, shift=g.volunteer_label(),
             time=g.span_text(), loc=g.location or act.location or "待定",
-            position=(position.name if position is not holder
-                      else "待分配，岗位确定后另行通知"),
+            position_line=msgcenter.position_line(
+                g.volunteer_label(),
+                position.name if position is not holder
+                else "待分配，岗位确定后另行通知"),
             attached="".join(f"{s.kind_label()}：{s.span_text()}"
                              f"（{s.location or act.location or '地点待定'}）\n"
                              for s in extra))

@@ -71,7 +71,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     "assignment": (
         "岗位分配通知｜{activity}",
         "您在「{activity}」· {shift} 的岗位已确定：\n"
-        "岗位：{position}\n时间：{position_time}\n地点：{position_loc}\n"
+        "{position_line}时间：{position_time}\n地点：{position_loc}\n"
         "请查看培训、小组长等信息，活动时按要求到岗签到。"),
     # 调岗：管理者把人从一个岗位挪到另一个岗位，时间地点都可能跟着变
     "position_moved": (
@@ -95,7 +95,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     "walkin_added": (
         "志愿活动报名成功｜{activity}",
         "负责人已将您加入「{activity}」· {shift}。\n"
-        "时间：{time}\n地点：{loc}\n岗位：{position}\n{attached}"
+        "时间：{time}\n地点：{loc}\n{position_line}{attached}"
         "如无法参加，请尽快联系负责人。"),
     "walkin_recorded": (
         "已补录为志愿者｜{activity}",
@@ -114,7 +114,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     "checkin_reminder": (
         "志愿活动签到提醒｜{activity}",
         "您报名的「{activity}」· {shift} 即将开始。\n"
-        "岗位：{position}\n地点：{loc}\n"
+        "{position_line}地点：{loc}\n"
         "请按要求到岗签到，服务结束后及时签退。"),
     # 催签收：本身不要签收，否则催一次就多一条待办，5 个人的批次会变成 10 条
     "ack_reminder": (
@@ -232,6 +232,15 @@ def _link_for(template_key: str, data: dict | None, need_ack: bool) -> str:
     if not page or not config.SITE_URL:
         return ""
     return config.SITE_URL + page
+
+
+def position_line(shift_label: str, position: str) -> str:
+    """模板里「岗位：…」那一行。普通岗位一岗一场，抬头「· {shift}」已经是岗位名，
+    再写一行就成了重复；统一分配的批名和岗位名不同，照写。没有岗位也不写。"""
+    position = (position or "").strip()
+    if not position or position == (shift_label or "").strip():
+        return ""
+    return f"岗位：{position}\n"
 
 
 def render(template_key: str, extra: str = "", **kw) -> tuple[str, str]:

@@ -24,7 +24,7 @@ from ..database import db_session
 from ..deps import current_user, require_manager
 from ..integrations import msgcenter
 from ..locks import shift_lock, user_lock
-from ..models import (Activity, Application, Attachment, Enrollment, FormQuestion, Position, Shift, User, now, uid)
+from ..models import (Activity, Application, Attachment, Enrollment, FormQuestion, Position, Shift, User, join_names, now, uid)
 from ..perm import ensure_activity_manager, is_activity_manager
 from ..serializers import answer_attachments, application_out, reg_started
 from .materials import ANSWER_FILE_TYPES, VIDEO_TYPES, is_video
@@ -396,6 +396,20 @@ def apply(activity_id: str, body: ApplyBody,
     # 不会出现刚数完 0 人、申请又落进已经下架的活动
     db.query(Activity).filter(Activity.id == act.id) \
         .populate_existing().with_for_update(read=True).one()
+    # 锁里再查一遍：锁外那次查过以后，同一个人另一个请求可能刚交上（连点、
+    # 两个标签页）。还要查他是不是已经在名单里：补招不建申请，被补招进来的人
+    # 照样看得到申请入口，再交一份就撞上「一人一场一条有效记录」的唯一索引
+    if (db.query(Application.id)
+            .filter(Application.activity_id == act.id,
+                    Application.user_id == user.id).first()):
+        raise HTTPException(409, "您已经申请过本活动")
+    if (db.query(Enrollment.id)
+            .join(Shift, Enrollment.shift_id == Shift.id)
+            .filter(Enrollment.activity_id == act.id,
+                    Enrollment.user_id == user.id,
+                    Enrollment.status.in_(logic.ACTIVE),
+                    Shift.kind == "service").first()):
+        raise HTTPException(409, "您已在本活动名单中，无需再提交申请")
     rows = [] if body.confirm_conflict else logic.active_rows(db, user)
     partners = logic.partners_of(logic.conflict_pairs(db, act.id))
     clashes, where = [], ""
@@ -436,7 +450,7 @@ def apply(activity_id: str, body: ApplyBody,
     audit_log(db, actor=user, action="enroll", target_type="enrollment",
               target_id=app.id, target_label=user.name, activity_id=act.id,
               summary=f"{user.name}（{user.student_id}）提交报名申请，意向："
-                      + "、".join(f"{g.name}·{'/'.join(p.name for p in plist)}"
+                      + "、".join(join_names(g.name, "/".join(p.name for p in plist))
                                   for g, plist in picked.items()))
     db.commit()
     return {"ok": True, "status": "applied",
@@ -609,14 +623,25 @@ def list_applications(activity_id: str, db: OrmSession = Depends(db_session),
             "wanted": wanted, "answers": answers,
             "leader_willing": app.leader_willing,
         })
+    # occupied / holder_*：录取确认框按这几个数提前算出谁会因满员录不上，
+    # 口径同 logic.has_room（正式 + 待确认；统一分配按整批数「待分配」的名额）。
+    # 只是提示，真正判名额仍在 decide 的场次锁里
+    occ = logic.Occupancy(db, activity_id)
+
+    def holder_of(g):
+        h = g.placeholder()
+        return {"holder_id": h.id if h else "", "holder_quota": h.quota if h else 0}
+
     return {"questions": [q.out() for q in questions], "applications": out,
             "shifts": [{"id": g.id, "name": g.name, "time_text": g.span_text(),
                         "mode": g.mode,
                         "positions": [{"id": p.id, "name": p.name,
-                                       "quota": p.quota}
+                                       "quota": p.quota,
+                                       "occupied": occ.position_occupied(p.id)}
                                       for p in g.real_positions()],
                         "capacity": g.total_capacity(),
-                        "enrolled": logic.shift_enrolled_count(db, g.id)}
+                        "enrolled": logic.shift_enrolled_count(db, g.id),
+                        "occupied": occ.shift_occupied(g.id), **holder_of(g)}
                        for g in sorted(shifts.values(), key=lambda x: x.sort)]}
 
 
@@ -709,7 +734,7 @@ def _accept_one(db: OrmSession, act: Activity, app: Application, u: User,
         unmet = logic.unmet_requirements(u, position)
         if not logic.has_room(db, g, position):
             raise HTTPException(
-                409, f"「{g.name}·{position.name}」名额已满"
+                409, f"「{join_names(g.name, position.name)}」名额已满"
                      f"（{position.quota} 人），请先调整名额或更换岗位")
         # 截止后统一分配的场次，直接录到真实岗位也占这一场的招募名额
         holder = g.placeholder()
@@ -732,7 +757,7 @@ def _accept_one(db: OrmSession, act: Activity, app: Application, u: User,
                             else f"岗位：{position.name}"))
         else:
             lines.append(f"「{position.name}」{g.span_text()}")
-        placed.append(f"{g.name}·{position.name}"
+        placed.append(join_names(g.name, position.name)
                       + (f"（不满足：{'；'.join(unmet)}）" if unmet else ""))
     taken = {t.id for t, _g, _p in chosen}
     for e in rows:

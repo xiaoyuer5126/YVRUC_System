@@ -184,6 +184,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, conflictLine, downloadExport, fmtDT } from '../api'
+import { joinNames } from '../i18n'
 import { useNarrow } from '../composables/useNarrow'
 import ScoreAlert from './ScoreAlert.vue'
 import AnswerList from './AnswerList.vue'
@@ -310,14 +311,64 @@ async function decide(accept, list) {
     }
   }
   const names = rows.map(a => a.name).join('、')
+  // 满员提前说：名单上带着各岗位已占人数，按提交顺序把这批人逐个占一遍
+  const full = accept ? overQuota(rows) : []
+  const fullText = full.map(f => `${f.name}（${f.label}，名额 ${f.quota} 人）`).join('、')
+  if (full.length && full.length === rows.length) {
+    await ElMessageBox.alert(
+      `所选的人勾的岗位名额都已满，这次录不上：${fullText}。请先调整名额或更换岗位。`,
+      '名额已满', { type: 'warning', confirmButtonText: '知道了' }).catch(() => {})
+    return
+  }
   await ElMessageBox.confirm(
     accept ? `录取 ${names}？各人按自己那一行勾的岗位录取，通知将立即发送。`
+             + (full.length ? `\n以下 ${full.length} 人勾的岗位名额已满，这次录不上：${fullText}。其余的人照常录取。` : '')
            : `不录取 ${names}？将发送通知，不留记录。`,
     accept ? '确认录取' : '确认不录取', { type: accept ? 'success' : 'warning' })
   busy.value = true
   try {
     await finish(rows, accept, await post(rows, accept, false))
   } finally { busy.value = false }
+}
+
+/** 按提交顺序把这批人逐个占一遍名额，返回会因满员录不上的人。
+ *
+ *  口径同后端录取（screening._accept_one 里的 logic.has_room）：录到哪个岗位
+ *  = 这一行选的 > 他自己勾的意向岗位 > 「待分配」；普通岗位数这个岗位的人，
+ *  「待分配」按整批数，统一分配里直接录到具体岗位的两样都要够。一个人勾的
+ *  几场里有一场满了，他整个录不上，占的位子也不算。只是提前提示：两位管理者
+ *  同时录取时以后台结果为准。 */
+function overQuota(rows) {
+  const byShift = Object.fromEntries(shifts.value.map(g => [g.id, g]))
+  const byApp = Object.fromEntries(apps.value.map(a => [a.id, a]))
+  const used = {}
+  const out = []
+  for (const r of rows) {
+    const mine = {}
+    let fail = null
+    for (const pk of r.picks) {
+      const g = byShift[pk.shift_id]
+      if (!g) continue
+      const wanted = (byApp[r.id]?.wanted || []).find(w => w.shift_id === g.id)
+      const pid = pk.position_id || wanted?.position_id || g.holder_id
+      const checks = []
+      if (pid && pid === g.holder_id) {
+        checks.push([`s:${g.id}`, g.holder_quota, g.occupied, g.name])
+      } else {
+        const p = g.positions.find(x => x.id === pid)
+        if (!p) continue
+        checks.push([`p:${p.id}`, p.quota, p.occupied, joinNames([g.name, p.name])])
+        if (g.holder_id) checks.push([`s:${g.id}`, g.holder_quota, g.occupied, g.name])
+      }
+      fail = checks.find(([k, quota, occ]) =>
+        occ + (used[k] || 0) + (mine[k] || 0) >= quota)
+      if (fail) break
+      for (const [k] of checks) mine[k] = (mine[k] || 0) + 1
+    }
+    if (fail) out.push({ name: r.name, label: fail[3], quota: fail[1] })
+    else for (const k in mine) used[k] = (used[k] || 0) + mine[k]
+  }
+  return out
 }
 
 /** 结果框里时间冲突的那几个人：管理者看过冲突，确认后带 confirm_conflict 重提 */
