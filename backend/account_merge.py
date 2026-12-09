@@ -330,12 +330,15 @@ def _merge_credit(db: OrmSession, old: User, new: User, moved: dict) -> None:
     """
     theirs = db.get(BvBinding, old.id)
     if theirs is not None:
-        if db.get(BvBinding, new.id) is None:
-            db.add(BvBinding(user_id=new.id, bv_uid=theirs.bv_uid,
-                             bound_at=theirs.bound_at, bound_by=theirs.bound_by))
-            moved.setdefault("bv_bindings", []).append(theirs.bv_uid)
+        keep = db.get(BvBinding, new.id) is None
+        snapshot = (theirs.bv_uid, theirs.bound_at, theirs.bound_by)
+        # 先删后建：bv_uid 唯一，同一个 uid 两行不能同时在
         db.delete(theirs)
         db.flush()
+        if keep:
+            db.add(BvBinding(user_id=new.id, bv_uid=snapshot[0],
+                             bound_at=snapshot[1], bound_by=snapshot[2]))
+            moved.setdefault("bv_bindings", []).append(snapshot[0])
     mine = {b for (b,) in db.query(CreditImport.batch_id)
             .filter(CreditImport.user_id == new.id).all()}
     for imp in db.query(CreditImport).filter(CreditImport.user_id == old.id).all():

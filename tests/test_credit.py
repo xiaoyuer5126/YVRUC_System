@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import itertools
+import secrets
 from datetime import date, timedelta
 
 import pytest
@@ -29,7 +30,7 @@ def _rec(rid, *, day="2025-10-19", hours=4.0, state="3", name="活动"):
 
 def _profile_of(u: User, **kw) -> Profile:
     card = u.id_card
-    base = dict(uid=str(900000000 + next(_seq)), masked_name="*" + u.name[1:],
+    base = dict(uid=str(900000000 + secrets.randbelow(10 ** 8)), masked_name="*" + u.name[1:],
                 masked_cert=card[0] + "*" * 16 + card[-1], cert_type="111",
                 birthdate=card[6:14], gender=u.gender, verified=True)
     base.update(kw)
@@ -195,7 +196,7 @@ def test_无内地身份证_比性别和证明里的姓名(client, db, bv, take_
     db.commit()
     _open(client, admin, _batch(client, admin), sid)
     me = login(client, sid)
-    bv.profile = Profile(uid=str(800000000 + next(_seq)), masked_name="*nna Smith",
+    bv.profile = Profile(uid=str(800000000 + secrets.randbelow(10 ** 8)), masked_name="*nna Smith",
                          masked_cert="E*******1", cert_type="414", birthdate="",
                          gender=u.gender, verified=True)
     bv.proof_name = "Anna Lee"

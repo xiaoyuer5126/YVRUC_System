@@ -275,6 +275,28 @@ LABELS = {
     'batch_roles': '批量修改角色',
     'set_roles': '修改角色',
     'export_role_users': '导出角色名单',
+    # 学分认定（routers/credit.py）：函数名和别处重名的多，一律带模块名
+    'credit:create_qr': '学分认定生成志愿北京登录码',
+    'credit:check_qr': '学分认定扫码导入',
+    'credit:create_batch': '新建学分认定批次',
+    'credit:update_batch': '修改学分认定批次',
+    'credit:open_batch': '开放学分认定批次',
+    'credit:close_batch': '结束学分认定批次',
+    'credit:copy_batch': '复制学分认定批次',
+    'credit:delete_batch': '删除学分认定批次',
+    'credit:add_students': '学分认定名单添加学号',
+    'credit:remove_students': '学分认定名单移除学号',
+    'credit:preview_pattern': '学分认定名单预览批量匹配',
+    'credit:apply_pattern': '学分认定名单批量增删',
+    'credit:add_record': '学分认定手动添加记录',
+    'credit:exclude_record': '学分认定排除记录',
+    'credit:include_record': '学分认定恢复计入记录',
+    'credit:delete_record': '学分认定删除手动记录',
+    'credit:bind_manually': '学分认定手动绑定志愿北京账号',
+    'credit:unbind': '学分认定解除志愿北京账号绑定',
+    'credit:export_batch': '导出学分认定结果',
+    'credit:add_manager': '指定学分认定管理人',
+    'credit:remove_manager': '取消学分认定管理人',
 }
 
 

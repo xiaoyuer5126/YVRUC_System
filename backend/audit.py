@@ -81,6 +81,15 @@ ACTION_LABELS = {
     "view_team": "查看组员",
     "duty": "值班交接", "vb_confirm": "志愿北京名称", "hours_claim": "校外时长补登",
     "feedback": "意见反馈",
+    "credit_import": "学分认定导入", "credit_bind_fail": "学分认定比对不通过",
+    "credit_bind": "学分认定绑定", "credit_unbind": "学分认定解绑",
+    "credit_batch_create": "学分认定批次", "credit_batch_update": "学分认定批次",
+    "credit_batch_open": "学分认定批次", "credit_batch_close": "学分认定批次",
+    "credit_batch_delete": "学分认定批次", "credit_students": "学分认定名单",
+    "credit_record_add": "学分认定记录", "credit_record_exclude": "学分认定记录",
+    "credit_record_include": "学分认定记录", "credit_record_delete": "学分认定记录",
+    "credit_export": "导出", "credit_manager_add": "学分认定管理人",
+    "credit_manager_remove": "学分认定管理人",
 }
 
 
