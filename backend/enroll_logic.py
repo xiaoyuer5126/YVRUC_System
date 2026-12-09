@@ -1180,7 +1180,8 @@ def _settle_position(db: OrmSession, enr: Enrollment, user: User,
                         position_line=msgcenter.position_line(
                             shift.volunteer_label(), position.name),
                         position_time=position.time_text(),
-                        position_loc=position.place())
+                        position_loc=position.place(),
+                        group_line=msgcenter.group_line(position))
     sync_attached(db, enr)
 
 

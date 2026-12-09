@@ -17,7 +17,7 @@ from ..deps import current_user
 from ..integrations import msgcenter
 from ..models import (Activity, CheckinRecord, Enrollment,
                       HoursAppeal, HoursRecord, Notification, Shift, Position,
-                      User, iso, now, uid)
+                      User, group_qr_fields, iso, now, uid)
 from ..notify import notify_managers
 from ..serializers import iso_of
 
@@ -157,6 +157,8 @@ def _enrollment_row(db: OrmSession, enr: Enrollment) -> dict:
         # 联络群二维码只给已报上的人，「我的报名」里按需点开
         "contact_group_qr": (act.contact_group_qr
                              if enr.status == "enrolled" else ""),
+        # 岗位群码：按他现在所在的岗位给，「我的报名」里点「岗位群」看
+        **group_qr_fields(enr, g, st),
     }
 
 

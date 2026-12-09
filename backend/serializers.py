@@ -247,6 +247,7 @@ def opens_in(act: Activity, t=None) -> int:
 #   场次      my_enrollment       我的报名状态、候补名次、是否组长、确认期限
 #   培训/彩排 mine / my_enrollment_id / excused / excuse_reason
 #   岗位      eligible / ineligible_reason     按我的档案匹配条件
+#             group_qr            岗位群二维码，只给管理者
 #             training_visible / training_note / attachments
 #                                 报了本场次的人和管理者才看得到
 #             leader_name         同上
@@ -782,11 +783,16 @@ def _for_viewer(db: OrmSession, act: Activity, out: dict, user,
     notes: dict = {}
     atts: dict = {}
     leaders: dict = {}
+    qrs: dict = {}
     visible_pids = [p["id"] for g in out["shifts"]
                     if manager or g["id"] in mine for p in g["positions"]]
     if visible_pids:
         notes = dict(db.query(Position.id, Position.training_note)
                      .filter(Position.id.in_(visible_pids)).all())
+        # 岗位群码只给管理者（岗位设置里改它）；志愿者在报名弹窗和「我的报名」里看
+        if manager:
+            qrs = dict(db.query(Position.id, Position.group_qr)
+                       .filter(Position.id.in_(visible_pids)).all())
         atts = attachments_by_owner(db, "position", visible_pids)
         leaders = _leaders(db, act.id)
 
@@ -810,6 +816,8 @@ def _for_viewer(db: OrmSession, act: Activity, out: dict, user,
             # 但候补和别的组的人拿他的手机号没有意义，只是多暴露一份个人信息。
             same_group = (my_enr is not None and my_enr.status == "enrolled"
                           and my_enr.position_id in group)
+            if manager:
+                p["group_qr"] = qrs.get(p["id"]) or ""
             p["training_visible"] = visible
             p["training_note"] = notes.get(p["id"], "") if visible else ""
             p["attachments"] = atts.get(p["id"], []) if visible else []

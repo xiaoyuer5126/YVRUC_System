@@ -815,6 +815,20 @@ def where_text(shift, position=None, *, sep: str = "·",
     return join_names(head, tail, sep=sep)
 
 
+def group_qr_fields(enr, shift, position) -> dict:
+    """一条报名能看到的岗位群：码（文件编号）和给志愿者看的岗位名。
+
+    只给正式报上的人，按他现在所在的岗位取：调走了就只有新岗位的，候补、
+    待确认、待分配（占位岗位不设岗位群）的都是空。报名成功、转正的弹窗和
+    「我的报名」都用这一份。
+    """
+    if (enr is None or enr.status != "enrolled" or position is None
+            or position.is_placeholder or not position.group_qr):
+        return {"position_group_qr": "", "position_label": ""}
+    return {"position_group_qr": position.group_qr,
+            "position_label": where_text(shift, position, volunteer=True)}
+
+
 def paren(head: str, inner: str | None) -> str:
     """「名（补充）」：补充为空时不留空括号。"""
     inner = (inner or "").strip()
@@ -1110,6 +1124,10 @@ class Position(Base):
     enroll_paused: Mapped[bool] = mapped_column(Boolean, default=False)
     # 手动锁定这个岗位的名单，口径同场次锁定；岗位没有自动锁定
     list_locked: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 岗位群二维码：在活动联络群之外，这个岗位的人还要进的小群。存法同
+    # Activity.contact_group_qr（一张 activity_qr 文件的编号），只给管理者和
+    # 这个岗位上已报上名的人看。占位岗位不设：待分配的人还没有岗位群
+    group_qr: Mapped[str] = mapped_column(String(32), default="")
     sort: Mapped[int] = mapped_column(Integer, default=0)
 
     shift: Mapped[Shift] = relationship(back_populates="positions")

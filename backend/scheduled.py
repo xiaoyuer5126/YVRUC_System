@@ -1189,12 +1189,12 @@ def purge_orphan_attachments(db: OrmSession) -> int:
     磁盘上，没有任何申请或报名指向它。提交与撤回时会当场清一遍，这里管的是
     「传了就再也没回来」的那些，留够重来的时间再删。
 
-    联络群二维码同样是先传图、后保存活动：传完就没再回来（关掉表单、活动删掉
-    了）的那些，这里一并清掉。
+    联络群、岗位群二维码同样是先传图、后保存：传完就没再回来（关掉表单、活动
+    或岗位删掉了）的那些，这里一并清掉。
     """
     from . import filestore
     from .models import Application, Attachment, Enrollment
-    from .routers.staff_activities import QR_OWNER, qr_activity
+    from .routers.staff_activities import QR_OWNER, qr_in_use
 
     cutoff = now() - timedelta(days=config.ORPHAN_ATTACHMENT_DAYS)
     rows = (db.query(Attachment)
@@ -1218,9 +1218,9 @@ def purge_orphan_attachments(db: OrmSession) -> int:
     for att in rows:
         if att.id in used:
             continue
-        # 还挂在某个活动上的二维码也不动：上传和保存之间隔着人的操作，
-        # 只看有没有归属就会把管理者刚传好还没保存的那张删掉
-        if att.owner_type == QR_OWNER and qr_activity(db, att.id) is not None:
+        # 还挂在某个活动（联络群）或岗位（岗位群）上的二维码也不动：上传和
+        # 保存之间隔着人的操作，只看有没有归属就会把管理者刚传好还没保存的那张删掉
+        if att.owner_type == QR_OWNER and qr_in_use(db, att.id):
             continue
         filestore.release(db, att.stored_name)
         db.delete(att)

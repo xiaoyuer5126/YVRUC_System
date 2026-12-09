@@ -72,13 +72,18 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "岗位分配通知｜{activity}",
         "您在「{activity}」· {shift} 的岗位已确定：\n"
         "{position_line}时间：{position_time}\n地点：{position_loc}\n"
-        "请查看培训、小组长等信息，活动时按要求到岗签到。"),
+        "请查看培训、小组长等信息，活动时按要求到岗签到。{group_line}"),
     # 调岗：管理者把人从一个岗位挪到另一个岗位，时间地点都可能跟着变
     "position_moved": (
         "岗位调整通知｜{activity}",
         "负责人已将您在「{activity}」中的岗位由「{old_position}」调整为：\n"
         "岗位：{position}\n时间：{position_time}\n地点：{position_loc}\n"
-        "请按新的时间地点到岗签到；如无法参加，请尽快联系负责人。"),
+        "请按新的时间地点到岗签到；如无法参加，请尽快联系负责人。{group_line}"),
+    # 岗位设了（或换了）岗位群码，管理者选择通知岗位上已报上名的人
+    "position_group_qr": (
+        "请加入岗位群｜{activity}",
+        "你在「{activity}」的岗位「{position}」设有岗位群，"
+        "请在「我的报名」中查看二维码并加入。"),
     "activity_changed": (
         "志愿活动信息变更｜{activity}",
         "「{activity}」有以下改动：\n{change_summary}\n\n请留意最新安排。"),
@@ -139,6 +144,7 @@ TEMPLATE_LABELS: dict[str, str] = {
     "waitlist_promoted": "候补转正待确认",
     "assignment": "岗位分配",
     "position_moved": "岗位调整",
+    "position_group_qr": "岗位群",
     "activity_changed": "活动变更",
     "activity_finished": "活动结束",
     "leader_appointed": "组长任命",
@@ -164,6 +170,7 @@ TEMPLATE_PAGE: dict[str, str] = {
     "application_rejected": "/my",
     "assignment": "/my",
     "position_moved": "/my",
+    "position_group_qr": "/my",
     "walkin_added": "/my",
     "walkin_recorded": "/my",
     "leader_appointed": "/my",
@@ -241,6 +248,13 @@ def position_line(shift_label: str, position: str) -> str:
     if not position or position == (shift_label or "").strip():
         return ""
     return f"岗位：{position}\n"
+
+
+def group_line(position) -> str:
+    """分配、调岗通知末尾那一句：落到的岗位设了岗位群码才写。"""
+    if position is None or not getattr(position, "group_qr", ""):
+        return ""
+    return "\n新岗位设有岗位群，请在「我的报名」中查看二维码并加入。"
 
 
 def render(template_key: str, extra: str = "", **kw) -> tuple[str, str]:
