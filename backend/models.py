@@ -2306,3 +2306,151 @@ def _span_after_period_delete(_mapper, connection, target) -> None:
     先清空再重建，同一次 flush 里新段先插、旧段后删，插入时算的跨度还带着
     旧段，只有删完这一次才是对的。"""
     _recompute_for_period(connection, target)
+
+
+# ======================= 学分认定（志愿北京导入） =======================
+# 毕业前集中做一次：学生扫码登录志愿北京，把自己的志愿服务明细导进来，按批次的
+# 规则判是否达标。导入的明细只在这里用，不进 hours_records、不计入平台累计。
+
+
+class CreditBatch(Base):
+    """一次学分认定：开放给谁、认定哪段时间、按什么规则判。
+
+    明细挂在批次上，新批次不继承上一批：延毕的同学在新批次里重导一次。
+    规则三条各自可开可关，关掉的不参与判定；三条全关时导入即达标。
+    """
+    __tablename__ = "credit_batches"
+
+    STATUS_LABELS = {"draft": "未开放", "open": "开放中", "closed": "已结束"}
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(12), default="draft", index=True)
+    # 截止时间：到点自动结束；空 = 由管理员手动结束
+    deadline: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # 认定时间范围：服务日期落在 [range_start, range_end] 内的记录才计入
+    range_start: Mapped[date] = mapped_column(Date)
+    range_end: Mapped[date] = mapped_column(Date)
+    # 规则一：记录条数不少于 N（活动数目按条数计，负责人 2026-12-09 定）
+    rule_count_on: Mapped[bool] = mapped_column(Boolean, default=False)
+    rule_count: Mapped[int] = mapped_column(Integer, default=0)
+    # 规则二：总时长不少于 N 小时
+    rule_hours_on: Mapped[bool] = mapped_column(Boolean, default=False)
+    rule_hours: Mapped[float] = mapped_column(Float, default=0)
+    # 规则三：单条时长不少于 X 小时的记录不少于 Y 条
+    rule_single_on: Mapped[bool] = mapped_column(Boolean, default=False)
+    rule_single_hours: Mapped[float] = mapped_column(Float, default=0)
+    rule_single_times: Mapped[int] = mapped_column(Integer, default=0)
+    created_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class CreditBatchStudent(Base):
+    """批次的开放名单：只有名单里的学号能打开学分认定页面。
+
+    按学号记而不是按账号：名单可能先于本人第一次登录平台建好。
+    """
+    __tablename__ = "credit_batch_students"
+    __table_args__ = (
+        UniqueConstraint("batch_id", "student_id", name="uq_credit_batch_student"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    batch_id: Mapped[str] = mapped_column(
+        ForeignKey("credit_batches.id", ondelete="CASCADE"), index=True)
+    student_id: Mapped[str] = mapped_column(String(32), index=True)
+    added_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    added_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class CreditManager(Base):
+    """管理员指定的学分认定管理人：可以在这个板块处理特殊情况。管理员本身不用登记。"""
+    __tablename__ = "credit_managers"
+
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    added_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    added_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class BvBinding(Base):
+    """平台账号和志愿北京账号的绑定，只留志愿北京的 uid 和绑定时间（负责人 2026-12-09 定）。
+
+    uid 唯一：一个志愿北京账号只能绑一个平台账号。跨批次保留，下一次认定直接用。
+    bound_by 空 = 本人扫码比对通过；不空 = 管理员手动绑定的人。
+    """
+    __tablename__ = "bv_bindings"
+
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    bv_uid: Mapped[str] = mapped_column(String(32), unique=True)
+    bound_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    bound_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class CreditImport(Base):
+    """某人在某批次里的导入情况和判定结果。每次导入或管理员改动明细后重算。"""
+    __tablename__ = "credit_imports"
+    __table_args__ = (
+        UniqueConstraint("batch_id", "user_id", name="uq_credit_import"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    batch_id: Mapped[str] = mapped_column(
+        ForeignKey("credit_batches.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    # 最近一次从志愿北京导入的时间和累计导入次数；只有管理员手动加的条目时为空
+    imported_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    import_count: Mapped[int] = mapped_column(Integer, default=0)
+    # 判定结果：计入的条数、总时长、是否达标；judged_by 是触发这次重算的人
+    counted: Mapped[int] = mapped_column(Integer, default=0)
+    counted_hours: Mapped[float] = mapped_column(Float, default=0)
+    passed: Mapped[bool] = mapped_column(Boolean, default=False)
+    judged_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    judged_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class CreditRecord(Base):
+    """导入的一条志愿服务记录，或管理员手动加的一条。
+
+    志愿北京那边主办方还能改、能撤，这里存的是导入那一刻的快照，连记录状态一起存，
+    事后能复现认定时看到的是什么。重导时志愿北京来的行整批换掉；管理员的排除
+    按 bv_record_id 带到新的行上，手动加的行不动。
+    """
+    __tablename__ = "credit_records"
+    __table_args__ = (
+        Index("ix_credit_records_batch_user", "batch_id", "user_id"),
+    )
+
+    SOURCES = ("bv", "manual")
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    batch_id: Mapped[str] = mapped_column(
+        ForeignKey("credit_batches.id", ondelete="CASCADE"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    source: Mapped[str] = mapped_column(String(8), default="bv")
+    # 志愿北京的记录 id 与活动 id；手动加的为空
+    bv_record_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    bv_activity_id: Mapped[str] = mapped_column(String(64), default="")
+    activity_name: Mapped[str] = mapped_column(String(255), default="")
+    org_name: Mapped[str] = mapped_column(String(255), default="")
+    service_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    activity_end: Mapped[date | None] = mapped_column(Date, nullable=True)
+    hours: Mapped[float] = mapped_column(Float, default=0)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    bv_record_type: Mapped[str] = mapped_column(String(8), default="")
+    # 志愿北京的记录状态：实测只见过 3，其他值不计入，标给管理员
+    bv_state: Mapped[str] = mapped_column(String(8), default="")
+    bv_publicity: Mapped[str] = mapped_column(String(8), default="")
+    bv_updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    # 手动加的：谁加的、为什么
+    added_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    add_reason: Mapped[str] = mapped_column(Text, default="")
+    # 管理员排除：不计入判定，留痕
+    excluded: Mapped[bool] = mapped_column(Boolean, default=False)
+    exclude_reason: Mapped[str] = mapped_column(Text, default="")
+    excluded_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    excluded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
