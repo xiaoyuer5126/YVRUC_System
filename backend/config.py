@@ -104,6 +104,10 @@ OPENPLATFORM_APPID = os.environ.get("YVRUC_OPENPLATFORM_APPID", "").strip()
 OPENPLATFORM_SECRET = os.environ.get("YVRUC_OPENPLATFORM_SECRET", "").strip()
 OPENPLATFORM_GATEWAY = os.environ.get("YVRUC_OPENPLATFORM_GATEWAY", "").strip()
 
+# —— 志愿北京（学分认定导入）——
+# 用的是它网页前端的网关，没有 appid/secret；只换域名用。test1、www 是同一套系统。
+BV2008_BASE_URL = os.environ.get("YVRUC_BV2008_BASE_URL", "").strip() or "https://www.bv2008.cn"
+
 
 def flag(name: str) -> bool:
     """对接开关：1 = 走真实接口，空或 0 = 演示 Mock。别的写法在
