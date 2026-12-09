@@ -1668,6 +1668,23 @@
                       title="时间灵活的岗位一人可以签好几轮到，不能按时段总长固定计；保存时改为按签到签退计" />
           </el-form-item>
         </template>
+        <!-- 岗位群码单独保存（PUT /positions/{id}/group-qr），见 saveGroupQr -->
+        <el-form-item label="岗位群二维码" class="fi-group-qr">
+          <div v-file-drop="{ disabled: groupQrUploading }" class="contacts-box">
+            <el-upload :show-file-list="false" :http-request="uploadGroupQr"
+                       :disabled="groupQrUploading"
+                       accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
+              <UploadBox what="二维码图片" tip="png/jpg/webp，不超过 2MB"
+                         :loading="groupQrUploading" />
+            </el-upload>
+            <div class="dim">选填。设置后，该岗位的志愿者除了活动联络群，还会看到岗位群二维码。</div>
+            <div v-if="stationForm.group_qr" class="qr-preview">
+              <img v-if="groupQrSrc" :src="groupQrSrc" alt="岗位群二维码" />
+              <el-button link type="danger" size="small"
+                         @click="stationForm.group_qr = ''">移除图片</el-button>
+            </div>
+          </div>
+        </el-form-item>
         <el-form-item label="报酬方式">
           <el-checkbox v-model="stationForm.pay_optional">本岗位可选劳务</el-checkbox>
           <div class="dim">按需勾选。若勾选，志愿者确认时长时选择报酬方式，劳务与时长二选一</div>
@@ -2056,6 +2073,8 @@ import VbNamesInput from '../components/VbNamesInput.vue'
 import ProjectFileSlot from '../components/ProjectFileSlot.vue'
 import PeriodEditor from '../components/PeriodEditor.vue'
 import { activityBody, activityToForm, validateActivity } from '../composables/activityForm'
+import { useQrImage } from '../composables/authedImage'
+import { uploadImage } from '../composables/uploadImage'
 import { useNarrow } from '../composables/useNarrow'
 import { useCloseGuard } from '../composables/closeGuard'
 import { DAY_END, DAY_START, auth, canSee } from '../store'
@@ -2200,6 +2219,7 @@ const moreSummary = computed(() => {   // vuecheck: script-only
   }
   const f = stationForm.value
   if (isPost.value) timing(f)
+  if (f.group_qr) out.push('岗位群')
   if (f.pay_optional) out.push('可选劳务')
   if (f.training_note?.trim()) out.push('有培训内容')
   if (isPost.value && f.note?.trim()) out.push('有备注')
@@ -2212,8 +2232,8 @@ const moreSummary = computed(() => {   // vuecheck: script-only
 const moreTitle = computed(() => {
   if (moreSummary.value.length) return `其他选项 · 已修改：${moreSummary.value.join('、')}`
   if (isAssign.value) return '其他选项（锁定名单、时间灵活、时长认定、备注）'
-  if (!isPost.value) return '其他选项（报酬方式、培训内容、学习材料）'
-  return '其他选项（锁定名单、报酬方式、培训内容等）'
+  if (!isPost.value) return '其他选项（岗位群、报酬方式、培训内容、学习材料）'
+  return '其他选项（锁定名单、岗位群、报酬方式、培训内容等）'
 })
 // 岗位组跟着「需要组长」出现。同组别的岗位勾了需要组长时整组共用组长，这个岗位自己
 // 没勾也已经在组里：打开时就填着组名的照样显示，不然组名被藏起来改不了
@@ -2228,6 +2248,7 @@ function initPositionMore() {
 // 校验没过的字段在「其他选项」里时，展开并滚到那一项，不然人看不到错在哪
 const MORE_FIELDS = [
   [/劳务/, 'fi-pay-note'], [/锁定/, 'fi-lock'], [/培训/, 'fi-training'],
+  [/岗位群/, 'fi-group-qr'],
   [/(^|[^服装])备注/, 'fi-note'],
 ]
 async function revealMore(cls) {
@@ -3098,7 +3119,7 @@ const emptyStation = () => ({
   leader_task: '',
   attire: 'none', attire_note: '',
   pay_optional: false, pay_note: '',
-  group_name: '',
+  group_name: '', group_qr: '',
   genderReq: '', collegeReq: [], campusReq: [], stageReq: [],
   service_task: '', position_requirement: '', training_note: '',
   periods: [emptyPeriod()], lock_hours: rules.lock_hours_default, hours_mode: 'checkin',
@@ -3114,7 +3135,7 @@ function stationOf(st) {
     leader_task: st.leader_task || '',
     attire: st.attire || 'none', attire_note: st.attire_note || '',
     pay_optional: !!st.pay_optional, pay_note: st.pay_note || '',
-    group_name: st.group_name || '',
+    group_name: st.group_name || '', group_qr: st.group_qr || '',
     genderReq: st.requirement_tags?.性别?.[0] || '',   // 存的是 ["女"]，下拉是单选
     collegeReq: st.requirement_tags?.学院 || [],
     campusReq: st.requirement_tags?.校区 || [],
@@ -3166,6 +3187,7 @@ function copyStation(st, g) {
   positionDlg.value.copyFrom = st.id      // 学习材料由后端跟着带过来
   stationForm.value = stationOf(st)
   stationForm.value.name = `${st.name} 副本`
+  stationForm.value.group_qr = ''          // 岗位群是各岗位自己的群，复制不带
   initPositionMore()
 }
 
@@ -3218,6 +3240,7 @@ async function saveStation() {
       // 同组岗位时段不一致：保存照常，提醒一句组长可能顾不全
       if (d.warning) ElMessage.warning(d.warning)
       positionDlg.value.visible = false
+      await saveGroupQr(ed.id, ed.group_qr || '', f.group_qr || '')
       await loadAll()
     } else {
       const d = post
@@ -3233,11 +3256,42 @@ async function saveStation() {
       }
       if (d.warning) ElMessage.warning(d.warning)
       positionDlg.value.visible = false
+      await saveGroupQr(d.id, '', f.group_qr || '')
       await loadAll()
     }
   } catch (e) { revealMoreFor(e?.message) /* 报错提示由 api 层弹出 */ } finally {
     savingStation.value = false
   }
+}
+
+// —— 岗位群二维码 ——
+// 码存的是文件编号，图要鉴权，带凭据取回来（见 composables/authedImage）
+const groupQrUploading = ref(false)
+const groupQrSrc = useQrImage(() => stationForm.value.group_qr)
+async function uploadGroupQr({ file }) {
+  groupQrUploading.value = true
+  try {
+    stationForm.value.group_qr = await uploadImage(file)
+    ElMessage.success('二维码已上传')
+  } catch (e) {
+    ElMessage.error(e.message || '上传失败')
+  } finally { groupQrUploading.value = false }
+}
+/** 岗位存好之后再存岗位群码：它不进「保存并发布」的变更汇总，单独一个接口。
+ *  第一次填码或换码、岗位上已经有人时，问一句要不要通知他们。 */
+async function saveGroupQr(positionId, before, after) {
+  if (before === after) return
+  const d = await api.put(`/api/staff/positions/${positionId}/group-qr`,
+                          { group_qr: after })
+  if (!d.changed || !d.enrolled) return
+  try {
+    await ElMessageBox.confirm(
+      `岗位群二维码已更新，是否通知该岗位已报名的 ${d.enrolled} 人加入岗位群？`,
+      '通知已报名的志愿者',
+      { confirmButtonText: '通知', cancelButtonText: '暂不通知', type: 'info' })
+  } catch { return }
+  const r = await api.post(`/api/staff/positions/${positionId}/group-qr/notify`)
+  ElMessage.success(`已通知 ${r.sent} 人`)
 }
 
 /** 删一条普通岗位，连它自己那一场一起删。有人报了名要再确认一次。 */

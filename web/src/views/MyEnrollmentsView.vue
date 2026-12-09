@@ -62,6 +62,8 @@
                      @click="openCheckin(row)">{{ signAction(row) }}</el-button>
           <el-button v-if="row.contact_group_qr" size="small" plain
                      @click="showQr(row)">{{ t('查看联络群') }}</el-button>
+          <el-button v-if="row.position_group_qr" size="small" plain
+                     @click="showPosQr(row)">{{ t('岗位群') }}</el-button>
           <el-button v-if="row.is_leader" size="small" type="warning" plain
                      @click="openTeam(row)">{{ t('组员名单') }}</el-button>
           <el-button v-if="row.status === 'pending_confirm'" size="small" type="primary"
@@ -153,6 +155,8 @@
                        @click="openCheckin(row)">{{ signAction(row) }}</el-button>
             <el-button v-if="row.contact_group_qr" size="small" plain
                        @click="showQr(row)">{{ t('查看联络群') }}</el-button>
+            <el-button v-if="row.position_group_qr" size="small" plain
+                       @click="showPosQr(row)">{{ t('岗位群') }}</el-button>
             <el-button v-if="row.is_leader" size="small" type="warning" plain
                        @click="openTeam(row)">{{ t('组员名单') }}</el-button>
             <el-button v-if="row.status === 'pending_confirm'" size="small" type="primary"
@@ -325,6 +329,12 @@ async function onChecked() {
 
 function showQr(row) {
   groupQr.value.open({ qr: row.contact_group_qr, title: row.activity.title })
+}
+
+// 岗位群：按他现在所在的岗位给，调走了就是新岗位的群
+function showPosQr(row) {
+  groupQr.value.open({ posQr: row.position_group_qr, posLabel: row.position_label,
+                       title: row.activity.title })
 }
 
 // 组长看本组组员的联系方式。范围是同一岗位组，后端每次查看都留痕。

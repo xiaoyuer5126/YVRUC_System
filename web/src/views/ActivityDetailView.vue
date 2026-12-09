@@ -1043,7 +1043,8 @@ async function submitEnroll() {
     { title: t('「{0}」时间冲突', [slotName(g, position)]), ask: t('仍要报名？'), activityId: act.value.id })
     if (!d) return
     ElMessage.success(t('「{0}」{1}', [slotName(g, position), t(d.message)]))
-    groupQr.value.open({ qr: d.contact_group_qr, title: act.value.title })
+    groupQr.value.open({ qr: d.contact_group_qr, title: act.value.title,
+                        posQr: d.position_group_qr, posLabel: d.position_label })
   } catch (e) {
     // 资料未完善被拦截：提示后弹出资料表单，补全后即可报名
     if (e?.data?.code === 'PROFILE_INCOMPLETE') {
@@ -1093,7 +1094,8 @@ async function confirmPromo(g) {
   const d = await api.post(
     `/api/activities/enrollments/${g.my_enrollment.enrollment_id}/confirm-promotion`)
   ElMessage.success(t(d.message))
-  groupQr.value.open({ qr: d.contact_group_qr, title: act.value.title })
+  groupQr.value.open({ qr: d.contact_group_qr, title: act.value.title,
+                        posQr: d.position_group_qr, posLabel: d.position_label })
   load()
 }
 
