@@ -149,5 +149,6 @@ def test_岗位行和抬头同名时不再写一遍():
     for key in ("checkin_reminder", "assignment", "walkin_added"):
         _t, body = render(key, activity="校庆", shift="东门引导", loc="北门",
                           position_time="10:00", position_loc="北门", time="10:00",
-                          attached="", position_line=position_line("东门引导", "东门引导"))
+                          attached="", group_line="",
+                          position_line=position_line("东门引导", "东门引导"))
         assert "{" not in body and "岗位：" not in body, (key, body)

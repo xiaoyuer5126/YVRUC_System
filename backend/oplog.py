@@ -204,6 +204,8 @@ LABELS = {
     'reopen': '手动开放报名',
     'create_shift': '新建场次',
     'contact_qr': '查看联络群二维码',
+    'set_group_qr': '设置岗位群二维码',
+    'notify_group_qr': '通知加入岗位群',
     'set_leader': '设置岗位组长',
     'move_enrollment': '调岗',
     'promote_manually': '手动候补转正',
