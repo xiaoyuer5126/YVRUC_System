@@ -36,7 +36,8 @@ from .audit import log as audit_log
 from .liaison import dept_heads
 from .models import (Activity, ActivityManager, ActivitySubscription,
                      ActivityWatch, Application, Attachment, AttireRecord,
-                     CheckinRecord, Department, DutyHandover, Enrollment,
+                     BvBinding, CheckinRecord, CreditImport, CreditManager,
+                     CreditRecord, Department, DutyHandover, Enrollment,
                      Feedback, HoursAppeal, HoursClaim, HoursRecord,
                      HoursSegment, Notification, Session, Shift, User,
                      ViolationRecord, now, uid)
@@ -321,6 +322,40 @@ def _merge_subscriptions(db: OrmSession, old: User, new: User) -> None:
     db.flush()
 
 
+def _merge_credit(db: OrmSession, old: User, new: User, moved: dict) -> None:
+    """学分认定：志愿北京绑定和各批次的导入跟人走。
+
+    新账号已有绑定的留新账号的；同一批次两边都导入过的留新账号那份（他是用
+    新账号登录、当着现在的身份导的）。学分认定管理人是管理员给的身份，不转。
+    """
+    theirs = db.get(BvBinding, old.id)
+    if theirs is not None:
+        if db.get(BvBinding, new.id) is None:
+            db.add(BvBinding(user_id=new.id, bv_uid=theirs.bv_uid,
+                             bound_at=theirs.bound_at, bound_by=theirs.bound_by))
+            moved.setdefault("bv_bindings", []).append(theirs.bv_uid)
+        db.delete(theirs)
+        db.flush()
+    mine = {b for (b,) in db.query(CreditImport.batch_id)
+            .filter(CreditImport.user_id == new.id).all()}
+    for imp in db.query(CreditImport).filter(CreditImport.user_id == old.id).all():
+        recs = db.query(CreditRecord).filter(CreditRecord.batch_id == imp.batch_id,
+                                             CreditRecord.user_id == old.id)
+        if imp.batch_id in mine:
+            recs.delete(synchronize_session=False)
+            db.delete(imp)
+            continue
+        ids = [r.id for r in recs.all()]
+        recs.update({CreditRecord.user_id: new.id}, synchronize_session=False)
+        imp.user_id = new.id
+        moved.setdefault("credit_imports", []).append(imp.id)
+        moved.setdefault("credit_records", []).extend(ids)
+    mgr = db.get(CreditManager, old.id)
+    if mgr is not None:
+        db.delete(mgr)
+    db.flush()
+
+
 def _move(db: OrmSession, model, old: User, new: User, moved: dict,
           *where) -> None:
     ids = [i for (i,) in db.query(model.id).filter(model.user_id == old.id, *where).all()]
@@ -444,6 +479,7 @@ def merge(db: OrmSession, old: User, new: User, *, actor: User, how: str) -> dic
         _merge_hours(db, old, new, moved)
         _merge_attire(db, old, new, moved)
         _merge_subscriptions(db, old, new)
+        _merge_credit(db, old, new, moved)
         for model in (Enrollment, Application, HoursRecord, AttireRecord,
                       ActivitySubscription, *_PLAIN):
             _move(db, model, old, new, moved)

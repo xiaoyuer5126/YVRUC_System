@@ -1,5 +1,5 @@
 """定时任务：候补清扫、定时发布、活动状态自动流转、报名开始提醒、签到提醒、组长空缺提醒、人员变动日报、编辑解冻、
-值班日报、审批与志愿反馈超时催办、志愿北京外联确认催办与重提提醒。
+值班日报、审批与志愿反馈超时催办、志愿北京外联确认催办与重提提醒、学分认定到期结束与截止前提醒。
 
 由 main.py 的协程每分钟驱动一次。几件事互不依赖，一件出错不影响其余——
 任何一件长期不跑都没有外部表现，直到有人发现名额空转或提醒没发出去。
@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session as OrmSession
 
-from . import config, rules
+from . import config, credit, rules
 from .audit import log as audit_log
 from .enroll_logic import close_waitlists_at_start, expire_stale_promotions
 from .integrations import msgcenter
@@ -56,7 +56,9 @@ def run_once(db: OrmSession) -> dict[str, int]:
                       ("unsent_notify_files", purge_unsent_notify_files),
                       ("stored_files", purge_unused_files),
                       ("oplogs", purge_oplogs),
-                      ("error_alerts", alert_frequent_errors)):
+                      ("error_alerts", alert_frequent_errors),
+                      ("credit_close", credit.close_due_batches),
+                      ("credit_reminders", credit.remind_before_deadline)):
         try:
             result[name] = job(db)
         except Exception:  # noqa: BLE001

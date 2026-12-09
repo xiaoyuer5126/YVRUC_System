@@ -2345,6 +2345,8 @@ class CreditBatch(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     opened_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # 截止前提醒发给了哪个截止时间：截止时间改了按新的再提醒一次
+    reminded_for: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class CreditBatchStudent(Base):
