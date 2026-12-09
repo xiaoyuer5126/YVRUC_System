@@ -245,13 +245,15 @@ def notify(db: OrmSession, user: User, title: str, content: str, *,
 
 
 def notify_managers(db: OrmSession, activity_id: str, title: str,
-                    content: str, *, duty: str = "", tab: str = "") -> int:
+                    content: str, *, duty: str = "", tab: str = "",
+                    skip_user_id: str = "") -> int:
     """通知该活动的管理者。
 
     duty 指明这条消息属于哪一摊事（见 ActivityManager.DUTIES）：分了工的人
     只收自己那摊，没分工的人什么都收。一场大活动十几个管理者，每条变动都
     群发的结果就是所有人都把通知关掉。
     tab 是点开后直接打开的活动管理页签（见 msgcenter.MANAGE_TABS）。
+    skip_user_id：点了这一下的人自己，不用再通知他。
     """
     from .models import ActivityManager
 
@@ -261,6 +263,8 @@ def notify_managers(db: OrmSession, activity_id: str, title: str,
     n = 0
     for row in rows:
         if duty and row.duties and duty not in row.duties:
+            continue
+        if skip_user_id and row.user_id == skip_user_id:
             continue
         u = users.get(row.user_id)
         if u is not None:
