@@ -21,6 +21,7 @@ const routes = [
       { path: 'my', component: () => import('./views/MyEnrollmentsView.vue') },
       { path: 'messages', component: () => import('./views/MessagesView.vue') },
       { path: 'hours', component: () => import('./views/HoursView.vue') },
+      { path: 'credit', component: () => import('./views/CreditView.vue') },
       // —— 教师/青协端 ——
       { path: 'dashboard', component: () => import('./views/DashboardView.vue'), meta: { page: 'dashboard' } },
       { path: 'manage', component: () => import('./views/ActivitiesAdminView.vue'), meta: { page: 'manage' } },
@@ -33,6 +34,7 @@ const routes = [
       { path: 'oplogs', component: () => import('./views/OplogsView.vue'), meta: { page: 'oplogs' } },
       { path: 'notifications-log', component: () => import('./views/NotificationRecordsView.vue'), meta: { page: 'notifyLog' } },
       { path: 'feedback', component: () => import('./views/FeedbackAdminView.vue'), meta: { page: 'feedback' } },
+      { path: 'credit-admin', component: () => import('./views/CreditAdminView.vue'), meta: { page: 'credit' } },
     ],
   },
   // 用户协议、隐私政策：不登录也能看，登录页和同意框都链到这里
@@ -108,7 +110,7 @@ router.beforeEach((to) => {
   // 点了通知，比如企业微信里「时长已核准」的卡片）时，持有学生身份就切过去
   // 放行——不然人被弹到活动管理，还得自己切视角再把页面找回来。没有学生
   // 身份的（老师）才回活动管理
-  const personalPages = ['square', 'my', 'hours']
+  const personalPages = ['square', 'my', 'hours', 'credit']
   if (manageView && personalPages.includes(to.path.slice(1))) {
     if (!hasIdentity('student')) return '/manage'
     setActiveIdentity('student')
@@ -128,6 +130,7 @@ router.beforeEach((to) => {
   const wanted = {
     feedback: hasIdentity('admin') ? 'admin' : auth.user?.vb_feedback ? 'qingxie' : '',
     settings: 'admin', oplogs: 'admin', notifyLog: 'admin',
+    credit: hasIdentity('admin') ? 'admin' : '',
     dashboard: adminOr, roles: adminOr, users: adminOr, approvals: adminOr,
     manage: hasIdentity('admin') ? 'admin' : hasIdentity('initiator') ? 'initiator' : 'qingxie',
     audit: hasIdentity('admin') ? 'admin' : hasIdentity('initiator') ? 'initiator' : 'qingxie',

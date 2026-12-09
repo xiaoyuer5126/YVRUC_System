@@ -140,7 +140,7 @@ def not_counted_reason(batch: CreditBatch, rec: CreditRecord) -> str:
     if d is None or not (batch.range_start <= d <= batch.range_end):
         return "不在认定范围"
     if rec.source == "bv" and rec.bv_state != COUNTED_STATE:
-        return "记录状态待核实"
+        return "待核实"
     return ""
 
 
@@ -260,12 +260,11 @@ class BindError(ValueError):
 
 
 MSG_MISMATCH = ("该账号信息与管理平台的资料不一致，请确认您使用本人账号导入；"
-                "如资料有误，请通过右上角反馈校青协处理。")
+                "如资料有误，请在右上角反馈校青协处理。")
 MSG_UNVERIFIED = "该账号未完成实名认证，不能用于学分认定。请在志愿北京上完成实名认证后重试。"
-MSG_OTHER_BOUND = ("您已绑定另一个志愿北京账号，请用那个账号扫码；"
-                   "如需更换，请通过右上角反馈校青协处理。")
-MSG_TAKEN = ("该志愿北京账号已绑定平台上的其他同学，"
-             "如有疑问请通过右上角反馈校青协处理。")
+MSG_OTHER_BOUND = ("您已绑定过志愿北京账号，暂不支持绑定新账号；"
+                   "如需更换，请在右上角反馈校青协处理。")
+MSG_TAKEN = "该志愿北京账号已被其他同学绑定，如有疑问请在右上角反馈校青协处理。"
 
 
 def ensure_binding(db: OrmSession, user: User, profile: bv2008.Profile,

@@ -113,7 +113,7 @@ def test_扫码导入_比对通过即绑定_按规则判定(client, db, bv, take
     out = r.json()
     assert out["status"] == "done" and out["total"] == 4 and out["in_range"] == 3
     reasons = {x["hours"]: x["not_counted"] for x in out["records"]}
-    assert reasons == {6: "", 3: "", 2: "不在认定范围", 5: "记录状态待核实"}
+    assert reasons == {6: "", 3: "", 2: "不在认定范围", 5: "待核实"}
     assert out["verdict"] == {"counted": 2, "hours": 9, "single": 0, "passed": False,
                               "short": "1 小时"}
     db.expire_all()
@@ -182,11 +182,11 @@ def test_志愿北京账号只能绑一个人_换账号要找管理员(client, d
     assert bv.scan(client, login(client, a)).status_code == 200
     # b 拿 a 的志愿北京账号来扫
     r = bv.scan(client, login(client, b))
-    assert r.status_code == 400 and "其他同学" in r.json()["detail"]
+    assert r.status_code == 400 and "已被其他同学绑定" in r.json()["detail"]
     # a 换了另一个志愿北京账号
     bv.profile = _profile_of(student_row(db, a))
     r = bv.scan(client, login(client, a))
-    assert r.status_code == 400 and "另一个志愿北京账号" in r.json()["detail"]
+    assert r.status_code == 400 and "暂不支持绑定新账号" in r.json()["detail"]
 
 
 def test_无内地身份证_比性别和证明里的姓名(client, db, bv, take_student, admin):

@@ -68,6 +68,7 @@ const PAGES = [
   ['student', '/my', '我的报名', 100],
   ['student', '/hours', '志愿时长', 50],
   ['student', '/messages', '消息通知', 10],
+  ['student', '/credit', '学分认定', 10],
   ['student', `/checkin/${CHK_TOKEN}`, '签到落地', 20],
   ['student', `/attire/${ATT_TOKEN}`, '服装落地', 20],
   // 用户协议、隐私政策：整页长文，手机上不能被长网址、提示框撑破
@@ -104,6 +105,7 @@ const PAGES = [
   ['admin', '/oplogs', '操作日志', 100],
   ['admin', '/notifications-log', '通知记录', 100],
   ['admin', '/feedback', '意见反馈', 20],
+  ['admin', '/credit-admin', '学分认定管理', 30],
 ]
 const TOK = { student: readFileSync(`${S}/tok.txt`,'utf8'), admin: readFileSync(`${S}/atok.txt`,'utf8') }
 const USR = { student: readFileSync(`${S}/suser.json`,'utf8'), admin: readFileSync(`${S}/auser.json`,'utf8') }
