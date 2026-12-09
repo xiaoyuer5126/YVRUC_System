@@ -19,8 +19,8 @@ from ..locks import (GATE_FULL, GATE_OK, invalidate_gates, may_recheck_gate,
                      new_gate_ticket, settle_gate, shift_lock,
                      sync_and_take_gate, take_gate)
 from ..models import (Activity, ActivitySubscription, Application, Enrollment,
-                      Shift, ShiftPeriod, Position, User, like_pattern, now,
-                      parse_local_dt, uid)
+                      Shift, ShiftPeriod, Position, User, group_qr_fields,
+                      like_pattern, now, parse_local_dt, uid)
 from ..perm import is_activity_manager, managed_activity_ids
 from ..qrcodes import page_qr
 from .. import pubcache
@@ -771,9 +771,10 @@ def enroll(activity_id: str, shift_id: str, body: EnrollBody,
         "is_leader": enr.is_leader,
         "message": ("报名成功，名额已锁定。" if enr.status == "enrolled"
                     else "名额已满，已为您加入候补队列。"),
-        # 报上了就把联络群给到本人；候补的等转正再给
+        # 报上了就把联络群给到本人；候补的等转正再给。岗位设了岗位群的一并给
         "contact_group_qr": (act.contact_group_qr
                              if enr.status == "enrolled" else ""),
+        **group_qr_fields(enr, g, position),
     }
 
 
@@ -959,10 +960,12 @@ def confirm_promotion(enrollment_id: str,
         logic.record_change(db, user, enr, "promote")
         db.commit()
     st_name = ""
+    st = None
     if enr.position_id:
         st = db.get(Position, enr.position_id)
         st_name = f"岗位：{st.name}（{st.place()}）"
     act = db.get(Activity, enr.activity_id)
     return {"ok": True, "position_id": enr.position_id,
             "message": f"确认成功，已恢复正式报名。{st_name}",
-            "contact_group_qr": act.contact_group_qr}
+            "contact_group_qr": act.contact_group_qr,
+            **group_qr_fields(enr, db.get(Shift, enr.shift_id), st)}

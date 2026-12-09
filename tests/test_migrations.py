@@ -270,14 +270,14 @@ def _old_shape(session):
                         reminder_sent_at=base - timedelta(days=2))
         session.add(p)
         periods.append(p)
-    kept, moved_b, moved_c = (
-        Position(id=uid("p"), shift_id=g.id, name=name, quota=3, sort=i,
-                 service_task="现场服务", training_note="到岗讲解",
-                 location="" if i == 0 else "南门",
-                 requirement_tags={"性别": ["女"]} if i == 0 else {})
-        for i, name in enumerate(("甲", "乙", "丙")))
-    session.add_all([kept, moved_b, moved_c])
     session.flush()
+    # 岗位表后来加过列（group_qr），按旧库里有的列插，见 old_row
+    kept, moved_b, moved_c = (
+        old_row(session, Position, id=uid("p"), shift_id=g.id, name=name,
+                quota=3, sort=i, service_task="现场服务", training_note="到岗讲解",
+                location="" if i == 0 else "南门",
+                requirement_tags={"性别": ["女"]} if i == 0 else {})
+        for i, name in enumerate(("甲", "乙", "丙")))
 
     # 正式报名在「乙」，候补在「丙」
     session.add(Enrollment(id=uid("enr"), activity_id=act.id, shift_id=g.id,
@@ -504,10 +504,10 @@ def test_迁移_单岗位场次的旧场次名改成岗位名():
                            mode="assign", kind="service", sort=1)
             session.add_all([pick, assign])
             session.flush()
-            session.add(Position(id=uid("p"), shift_id=pick.id, name="志愿者裁判",
-                                 quota=2, sort=0))
-            session.add(Position(id=uid("p"), shift_id=assign.id, name="引导",
-                                 quota=2, sort=0))
+            old_row(session, Position, id=uid("p"), shift_id=pick.id,
+                    name="志愿者裁判", quota=2, sort=0)
+            old_row(session, Position, id=uid("p"), shift_id=assign.id,
+                    name="引导", quota=2, sort=0)
             session.commit()
             ids = (pick.id, assign.id)
         migrate.upgrade(eng)

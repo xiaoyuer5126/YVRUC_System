@@ -48,7 +48,7 @@ test('岗位弹窗：其他选项默认收起、标题写出改动、编辑时�
   // 新建：收起，标题是默认那一句
   let dlg = await openNewPost(page)
   let head = dlg.locator('[data-test=more-head]:visible')
-  await expect(head).toContainText('其他选项（锁定名单、报酬方式、培训内容等）')
+  await expect(head).toContainText('其他选项（锁定名单、岗位群、报酬方式、培训内容等）')
   await expect(head).toContainText('展开')
   await expect(dlg.locator('.fi-lock')).toBeHidden()
 

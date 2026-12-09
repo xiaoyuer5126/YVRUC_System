@@ -48,7 +48,7 @@ from ..models import (MANAGER_ROLES,
                       Enrollment, FormQuestion, HoursSegment, Notification,
                       Position, Shift, ShiftConflict,
                       ShiftPeriod, User, VbConfirm, day_text, iso, like_pattern, now,
-                      join_names, paren, parse_local_dt, uid)
+                      join_names, paren, parse_local_dt, uid, where_text)
 from ..serializers import (activity_brief, admin_status_of, answer_attachments,
                            applies_text, load_trees, published_hint)
 from .screening import answers_out
@@ -131,7 +131,8 @@ def _notify_assignment_bg(items: list[dict]):
                             position_line=msgcenter.position_line(
                                 g.volunteer_label(), st.name),
                             position_time=st.time_text(),
-                            position_loc=st.place())
+                            position_loc=st.place(),
+                            group_line=msgcenter.group_line(st))
         db.commit()
     finally:
         db.close()
@@ -4016,7 +4017,8 @@ def move_enrollment(enrollment_id: str, body: MoveBody, bg: BackgroundTasks,
                             activity=act.title, position=position.name,
                             position_time=position.time_text(),
                             position_loc=position.place(),
-                            old_position=from_label)
+                            old_position=from_label,
+                            group_line=msgcenter.group_line(position))
         db.commit()
     # 两边各岗位的空位在闸门之外变了：作废计数器，下一个报名按数据库重新对齐
     for g in (src, dst):
@@ -4348,22 +4350,43 @@ def qr_activity(db: OrmSession, attachment_id: str) -> Activity | None:
             .filter(Activity.contact_group_qr == attachment_id).first())
 
 
-def claim_qr(db: OrmSession, value, user: User, act: Activity | None = None) -> str:
-    """把表单传来的二维码编号认领给活动，返回要存的编号。
+def qr_position(db: OrmSession, attachment_id: str) -> Position | None:
+    """这张二维码是哪个岗位的岗位群码。口径同 qr_activity，认岗位里存着的编号。"""
+    if not attachment_id:
+        return None
+    return db.query(Position).filter(Position.group_qr == attachment_id).first()
 
-    没改（还是这个活动现在的那张）直接放行；换图只认本人刚传、还没挂到任何
-    活动上的二维码。别人的图、别的活动的图、外站地址一律当无效——不然改个
-    请求就能把别人的图挂过来，或者让前端去取一个外站地址。
+
+def qr_in_use(db: OrmSession, attachment_id: str) -> bool:
+    """二维码挂没挂在任何地方：活动的联络群，或某个岗位的岗位群。
+
+    每日清理（scheduled.purge_orphan_attachments）靠它判断能不能删；
+    再有地方存二维码编号，也要加进这里，不然图会被当成没人要的删掉。
+    """
+    return (qr_activity(db, attachment_id) is not None
+            or qr_position(db, attachment_id) is not None)
+
+
+def claim_qr(db: OrmSession, value, user: User, act: Activity | None = None,
+             *, current: str | None = None, label: str = "志愿者联络群二维码") -> str:
+    """把表单传来的二维码编号认领给活动（或岗位），返回要存的编号。
+
+    没改（还是现在挂着的那张：活动的联络群码，或 current 给出的岗位群码）
+    直接放行；换图只认本人刚传、还没挂到任何活动和岗位上的二维码。别人的图、
+    别处的图、外站地址一律当无效——不然改个请求就能把别人的图挂过来，或者
+    让前端去取一个外站地址。
     """
     value = str(value or "").strip()
     if not value:
-        raise HTTPException(400, "请上传志愿者联络群二维码")
+        raise HTTPException(400, f"请上传{label}")
     if act is not None and value == act.contact_group_qr:
+        return value
+    if current is not None and value == current:
         return value
     row = db.get(Attachment, value)
     if (row is None or row.owner_type != QR_OWNER or row.uploaded_by != user.id
-            or qr_activity(db, value) is not None):
-        raise HTTPException(400, "志愿者联络群二维码无效，请重新上传")
+            or qr_in_use(db, value)):
+        raise HTTPException(400, f"{label}无效，请重新上传")
     return value
 
 
@@ -4395,11 +4418,19 @@ def contact_qr(attachment_id: str, db: OrmSession = Depends(db_session),
     if row is None or row.owner_type != QR_OWNER:
         raise HTTPException(404, "文件不存在")
     act = qr_activity(db, row.id)
-    allowed = act is None and row.uploaded_by == user.id
+    pos = qr_position(db, row.id) if act is None else None
+    allowed = act is None and pos is None and row.uploaded_by == user.id
     if act is not None:
         allowed = (is_activity_manager(db, user, act.id)
                    or db.query(Enrollment)
                    .filter(Enrollment.activity_id == act.id,
+                           Enrollment.user_id == user.id,
+                           Enrollment.status == "enrolled").first() is not None)
+    elif pos is not None:
+        # 岗位群码只给这个岗位上报上名的人：调走了、候补着、还在待分配的都看不到
+        allowed = (is_activity_manager(db, user, pos.shift.activity_id)
+                   or db.query(Enrollment)
+                   .filter(Enrollment.position_id == pos.id,
                            Enrollment.user_id == user.id,
                            Enrollment.status == "enrolled").first() is not None)
     if not allowed:
@@ -4411,3 +4442,89 @@ def contact_qr(attachment_id: str, db: OrmSession = Depends(db_session),
     return downloads.file_response(
         path, row.title, kind="inline",
         media_type=uploads.IMAGE_TYPES.get(ext, "application/octet-stream"))
+
+
+# ======================= 岗位群二维码 =======================
+
+# 岗位群是活动联络群之外、某个岗位的人还要进的小群。码和联络群码同一种文件
+# （上传走 /upload-image），取图走同一条 /contact-qr/<编号>，只是看得到的人
+# 收窄到这个岗位上报上名的人。
+#
+# 它单独一个接口、不进 POSITION_FIELDS：那张表里的改动会写进「保存并发布」
+# 时发给志愿者的变更汇总，一串文件编号对他们没有意义；要不要告诉岗位上的人，
+# 由管理者保存后在弹窗里选（POST .../group-qr/notify）。它也不进编辑态快照：
+# 通知可能已经发出去了，「放弃改动」把码换回旧的，收到通知的人看到的就对不上。
+
+class GroupQrBody(BaseModel):
+    group_qr: str = ""                   # 上传后拿到的编号；空 = 移除
+
+
+def _group_qr_position(db: OrmSession, position_id: str, user: User):
+    """岗位群码接口的公共检查，返回（活动, 场次, 岗位）。占位岗位不设岗位群。"""
+    s = _position(db, position_id)
+    if s.is_placeholder:
+        raise HTTPException(404, "岗位不存在")
+    g = _shift(db, s.shift_id)
+    ensure_activity_manager(db, user, g.activity_id)
+    act = _act(db, g.activity_id)
+    ensure_not_finished(act)
+    return act, g, s
+
+
+def _position_enrolled(db: OrmSession, position_id: str) -> list[Enrollment]:
+    return (db.query(Enrollment)
+            .filter(Enrollment.position_id == position_id,
+                    Enrollment.status == "enrolled").all())
+
+
+@router.put("/positions/{position_id}/group-qr")
+def set_group_qr(position_id: str, body: GroupQrBody,
+                 db: OrmSession = Depends(db_session),
+                 user: User = Depends(require_manager)):
+    """设置、更换或移除岗位群二维码。普通岗位和统一分配里的岗位都走这里。
+
+    返回 changed（码有没有变）和 enrolled：设了新码时这个岗位已报上名的人数，
+    前端据此问一句要不要通知他们；移除或没变时为 0。
+    """
+    act, g, s = _group_qr_position(db, position_id, user)
+    old = s.group_qr or ""
+    value = str(body.group_qr or "").strip()
+    if value:
+        value = claim_qr(db, value, user, current=old, label="岗位群二维码")
+    if value == old:
+        return {"ok": True, "changed": False, "enrolled": 0}
+    s.group_qr = value
+    verb = "移除" if not value else ("更换" if old else "设置")
+    audit_log(db, actor=user, action="update", target_type="position",
+              target_id=s.id, target_label=join_names(act.title, g.name, s.name),
+              activity_id=act.id, summary=f"{verb}岗位群二维码")
+    db.commit()
+    return {"ok": True, "changed": True,
+            "enrolled": len(_position_enrolled(db, s.id)) if value else 0}
+
+
+@router.post("/positions/{position_id}/group-qr/notify")
+def notify_group_qr(position_id: str, db: OrmSession = Depends(db_session),
+                    user: User = Depends(require_manager)):
+    """通知这个岗位上已报上名的人加入岗位群（站内 + 消息中心，点开去「我的报名」）。
+
+    候补、待确认转正的人不发：他们还看不到码，转正时弹窗里会给。
+    """
+    act, g, s = _group_qr_position(db, position_id, user)
+    if not s.group_qr:
+        return {"ok": True, "sent": 0}
+    rows = _position_enrolled(db, s.id)
+    label = where_text(g, s, volunteer=True)
+    users = {u.id: u for u in db.query(User)
+             .filter(User.id.in_([r.user_id for r in rows] or [""])).all()}
+    for r in rows:
+        u = users.get(r.user_id)
+        if u is not None:
+            msgcenter.send_user(db, u, "position_group_qr", {"activity_id": act.id},
+                                activity=act.title, position=label)
+    audit_log(db, actor=user, action="update", target_type="position",
+              target_id=s.id, target_label=join_names(act.title, g.name, s.name),
+              activity_id=act.id,
+              summary=f"通知岗位「{label}」已报名的 {len(rows)} 人加入岗位群")
+    db.commit()
+    return {"ok": True, "sent": len(rows)}
