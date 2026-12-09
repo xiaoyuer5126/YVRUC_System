@@ -33,6 +33,7 @@ from ..database import db_session
 from ..deps import current_user_download, require_council, require_manager
 from ..locks import invalidate_gates, shift_lock, urgent_lock, user_lock
 from ..notify import (notify_edit_changes, notify_enrolled, notify_finished,
+                      notify_managers,
                       rows_by_id)
 from ..perm import (activity_manager_ids, add_manager,
                      ensure_activity_manager, is_activity_manager,
@@ -1198,6 +1199,44 @@ def close(activity_id: str, bg: BackgroundTasks,
     notify_managers_to_assign(db, _act(db, activity_id))
     db.commit()
     return out
+
+
+@router.post("/activities/{activity_id}/unpublish")
+def unpublish(activity_id: str,
+              db: OrmSession = Depends(db_session),
+              user: User = Depends(require_manager)):
+    """撤回发布：报名中 / 已截止、且没有人占着名额或在流程里时，退回「待发布」。
+
+    从广场下架，急招置顶取消，发布方式改成手动，岗位和设置不动，之后在本页
+    「立即发布」重新上架。上新提醒的记录留着：重新发布不再给订阅的人发一遍。
+
+    有人报名就不让撤：他手里的名额会悄悄消失。人数在锁里数——拿着本活动
+    全部场次锁（报名在锁里会看活动是不是还在报名中）和活动行锁（筛选申请
+    拿共享锁），数完到提交之间不会有新报名、新申请落进来。
+    """
+    ensure_activity_manager(db, user, activity_id)
+    act = _act(db, activity_id)
+    shift_ids = [g.id for g in act.shifts]
+    db.commit()          # 还连接再排锁，理由同 enroll
+    with shift_lock(db, *shift_ids):
+        act = _locked_act(db, activity_id)
+        if act.is_record() or act.status not in ("published", "closed"):
+            raise HTTPException(409,
+                                f"当前状态为「{act.label_status()}」，不允许该操作")
+        n = logic.occupying_count(db, act.id)
+        if n:
+            raise HTTPException(409, f"已有 {n} 人报名或候补，不能撤回发布")
+        act.status = "approved"
+        act.pinned_at = None
+        act.publish_mode, act.publish_at = "manual", None
+        audit_log(db, actor=user, action="unpublish", target_type="activity",
+                  target_id=act.id, target_label=act.title, activity_id=act.id,
+                  summary="撤回发布，活动回到待发布")
+        notify_managers(db, act.id, f"活动已撤回发布｜{act.title}",
+                        f"「{act.title}」已由 {user.name} 撤回发布，目前为待发布状态，"
+                        f"可在活动管理页重新发布。", skip_user_id=user.id)
+        db.commit()
+    return {"ok": True}
 
 
 class PinBody(BaseModel):

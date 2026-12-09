@@ -110,6 +110,11 @@ def _get_activity(db: OrmSession, activity_id: str, user: User) -> Activity:
     # 还没公开：这条审批线上的人要看得到安排才批得下去
     if can_review(db, user, act):
         return act
+    # 撤回发布后，志愿者手里的旧链接、「我的报名」里的旧记录都还指着它：
+    # 说清是没发布，不让人以为链接坏了。只认上过广场的（发过上新提醒就是
+    # 上过）：从没公开过的活动对外仍然当它不存在
+    if act.status == "approved" and act.new_alert_at is not None:
+        raise HTTPException(409, {"code": "UNPUBLISHED", "message": "该活动暂未发布"})
     raise HTTPException(404, "活动不存在")
 
 
@@ -330,6 +335,9 @@ def get_activity(activity_id: str,
                           cached=not (manager or review))
     out["manager"] = manager
     out["review_preview"] = review
+    # 「撤回发布」按钮：有人报名、候补、待确认或申请中时置灰，悬停说人数
+    if manager and act.status in ("published", "closed"):
+        out["unpublish_blockers"] = logic.occupying_count(db, act.id)
     return out
 
 
@@ -672,6 +680,12 @@ def enroll(activity_id: str, shift_id: str, body: EnrollBody,
             # 名单不能再用（见上面查附属场次处）
             if ledger.editing:
                 raise _editing_paused()
+            # 排锁期间活动被撤回发布：撤回拿着本活动全部场次锁数人数，
+            # 这里不再看一眼，就会把人报进一个已经下架的活动
+            if not ledger.listed:
+                db.refresh(act)
+                raise HTTPException(
+                    409, f"活动当前为「{act.label_status()}」，不在报名期")
             # 排锁期间这一场开放了选岗，「待分配」已经删掉
             if ledger.gone:
                 raise HTTPException(409, f"「{g.name}」刚开放选岗，请刷新后选择岗位再报名")

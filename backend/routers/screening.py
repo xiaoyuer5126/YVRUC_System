@@ -392,6 +392,10 @@ def apply(activity_id: str, body: ApplyBody,
     # 两边都看不见对方、各自落库（见 locks 的「用户锁」）。这条路不拿场次锁，
     # 锁顺序无从违反
     user_lock(db, user.id)
+    # 共享锁住活动这一行再判状态：撤回发布持排他锁数申请中的人，两边排成队，
+    # 不会出现刚数完 0 人、申请又落进已经下架的活动
+    db.query(Activity).filter(Activity.id == act.id) \
+        .populate_existing().with_for_update(read=True).one()
     rows = [] if body.confirm_conflict else logic.active_rows(db, user)
     partners = logic.partners_of(logic.conflict_pairs(db, act.id))
     clashes, where = [], ""

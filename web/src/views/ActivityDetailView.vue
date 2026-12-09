@@ -459,6 +459,14 @@
     <ProfileDialog ref="profileDialog" />
     <GroupQrDialog ref="groupQr" />
   </div>
+  <!-- 撤回发布后的旧链接：说清是没发布，不当成链接坏了 -->
+  <div v-else-if="unpublished" class="page">
+    <el-result icon="info" :title="t('该活动暂未发布')">
+      <template #extra>
+        <el-button type="primary" @click="$router.push('/')">{{ t('回活动广场') }}</el-button>
+      </template>
+    </el-result>
+  </div>
   <!-- 转发来的链接：不在招募范围内的人看到的不是 404，而是原因 -->
   <div v-else-if="blocked" class="page">
     <el-result icon="warning" :title="t('本活动不面向您招募')" :sub-title="blocked">
@@ -494,6 +502,7 @@ const router = useRouter()
 const narrow = useNarrow()
 const act = ref(null)
 const blocked = ref('')
+const unpublished = ref(false)
 const loading = ref(false)
 const loadError = ref('')
 const groupDetail = ref({ visible: false, data: null })
@@ -894,6 +903,7 @@ async function load() {
     d = await api.get(`/api/activities/${route.params.id}`, { silent: true })
   } catch (e) {
     if (e.status === 403) { blocked.value = e.message; return }
+    if (e.data?.code === 'UNPUBLISHED') { unpublished.value = true; act.value = null; return }
     // 已经有内容时刷新失败只弹一句，别把整页换成错误；还没有内容才占住整页
     if (!act.value) loadError.value = e.message || t('请稍后重试')
     else ElMessage.error(e.message)

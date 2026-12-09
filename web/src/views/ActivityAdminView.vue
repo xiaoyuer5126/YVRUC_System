@@ -55,6 +55,15 @@
                        @confirm="transition('finish')">
           <template #reference><el-button type="danger">结束活动</el-button></template>
         </el-popconfirm>
+        <!-- 撤回发布：没人报名、候补、待确认或申请中时才能点，有人时置灰并说人数。
+             禁用的按钮收不到鼠标事件，套一层 span 让提示照样出来 -->
+        <el-tooltip v-if="canUnpublish" :disabled="!act.unpublish_blockers" placement="bottom"
+                    :content="`已有 ${act.unpublish_blockers} 人报名或候补，不能撤回发布`">
+          <span class="unpublish-wrap">
+            <el-button :disabled="!!act.unpublish_blockers" :loading="unpublishBusy"
+                       @click="unpublishAct">撤回发布</el-button>
+          </span>
+        </el-tooltip>
         <el-button v-if="act.status === 'draft'" type="primary" @click="openSubmit">
           提交审批
         </el-button>
@@ -2199,9 +2208,13 @@ const moreSummary = computed(() => {   // vuecheck: script-only
   if (files) out.push(`学习材料 ${files} 份`)
   return out
 })
-const moreTitle = computed(() => (moreSummary.value.length
-  ? `其他选项 · 已修改：${moreSummary.value.join('、')}`
-  : '其他选项（锁定名单、报酬方式、培训内容等）'))
+// 收起时的标题按表各写各的：统一分配批次和分配岗位里没有的项不写进去
+const moreTitle = computed(() => {
+  if (moreSummary.value.length) return `其他选项 · 已修改：${moreSummary.value.join('、')}`
+  if (isAssign.value) return '其他选项（锁定名单、时间灵活、时长认定、备注）'
+  if (!isPost.value) return '其他选项（报酬方式、培训内容、学习材料）'
+  return '其他选项（锁定名单、报酬方式、培训内容等）'
+})
 // 岗位组跟着「需要组长」出现。同组别的岗位勾了需要组长时整组共用组长，这个岗位自己
 // 没勾也已经在组里：打开时就填着组名的照样显示，不然组名被藏起来改不了
 const showGroupField = computed(() => stationForm.value.needs_leader
@@ -3374,6 +3387,23 @@ async function sendNotify() {
 }
 
 // —— 状态流转 ——
+// —— 撤回发布 ——
+const canUnpublish = computed(() => !isRecord.value
+  && ['published', 'closed'].includes(act.value?.status))
+const unpublishBusy = ref(false)
+async function unpublishAct() {
+  try {
+    await ElMessageBox.confirm('撤回后活动将从活动广场下架，回到「待发布」状态，岗位和设置保持不变，'
+      + '可随时重新发布。重新发布时不会再次发送上新提醒。确定撤回吗？', '撤回发布', { type: 'warning' })
+  } catch { return }
+  unpublishBusy.value = true
+  try {
+    await api.post(`/api/staff/activities/${activityId}/unpublish`)
+  } catch { loadAll(); return } finally { unpublishBusy.value = false }
+  ElMessage.success('已撤回发布')
+  loadAll()
+}
+
 async function transition(action) {
   await api.post(`/api/staff/activities/${activityId}/${action}`)
   ElMessage.success('操作成功')
@@ -4106,6 +4136,8 @@ function toISO(v) {
 /* 页头两行：第一行活动名与状态，第二行时间与地点。挤在一行里时，长活动名会把
    状态、时间地点一起往右推，整块跟着溢出去 */
 .hd-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* 禁用按钮外套的那层 span：跟着页头按钮排成一行，间距由那一行统一给 */
+.unpublish-wrap { display: inline-flex; }
 .hd-meta { margin-top: 4px; }
 
 .sub-name { padding-left:24px; }

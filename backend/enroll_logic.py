@@ -558,6 +558,7 @@ class EnrollLedger(NamedTuple):
     occupied: int        # 岗位已消耗的名额，口径同 position_occupied_count
     queued: int          # 岗位候补队列人数，口径同 waitlist_rows 按岗位过滤
     editing: bool        # 活动此刻是否处于编辑态
+    listed: bool         # 活动此刻仍在报名中（排锁期间可能被撤回发布）
     clash: bool          # 本人已有的有效报名与 targets 里某一场时段重叠
     gone: bool           # 要报的岗位已经不在了（锁外解析之后被删掉）
     shift_flags: tuple   # 场次此刻的暂停、锁定开关，按 SHIFT_FLAGS 的顺序
@@ -606,6 +607,8 @@ def enroll_ledger(db: OrmSession, activity_id: str, shift_id: str,
     seats = (Enrollment.shift_id == shift_id) if whole_shift else at_pos
     editing = (select(Activity.editing_since.isnot(None))
                .where(Activity.id == activity_id).scalar_subquery())
+    listed = (select(Activity.status == "published")
+              .where(Activity.id == activity_id).scalar_subquery())
     target_ids = [t.id for t in targets]
     against = (select(ShiftPeriod.start_time, ShiftPeriod.end_time)
                .where(ShiftPeriod.shift_id.in_(target_ids)).subquery())
@@ -631,11 +634,24 @@ def enroll_ledger(db: OrmSession, activity_id: str, shift_id: str,
                func.count().filter(
                    at_pos & (Enrollment.shift_id == shift_id)
                    & Enrollment.status.in_(("waitlisted", "pending_confirm"))),
-               editing, clash, gone, *flags)
+               editing, listed, clash, gone, *flags)
         .where(or_(mine, seats))).one()
     n = len(SHIFT_FLAGS)
     return EnrollLedger(row[0], row[1], row[2], bool(row[3]), bool(row[4]),
-                        bool(row[5]), tuple(row[6:6 + n]), tuple(row[6 + n:]))
+                        bool(row[5]), bool(row[6]), tuple(row[7:7 + n]),
+                        tuple(row[7 + n:]))
+
+
+# 占着名额或还在流程里的报名：撤回发布只在一个都没有时放行。
+# 申请中（报名后筛选还没处理）也算：他在等结果，活动不能悄悄消失
+OCCUPYING = ("applied", "enrolled", "waitlisted", "pending_confirm")
+
+
+def occupying_count(db: OrmSession, activity_id: str) -> int:
+    """本活动此刻报名、候补、待确认转正或申请中的人数（按人去重）。"""
+    return (db.query(func.count(func.distinct(Enrollment.user_id)))
+            .filter(Enrollment.activity_id == activity_id,
+                    Enrollment.status.in_(OCCUPYING)).scalar() or 0)
 
 
 def take_flags(shift: Shift, position: Position, ledger: EnrollLedger) -> None:
