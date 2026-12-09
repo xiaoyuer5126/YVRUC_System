@@ -84,7 +84,7 @@ def test_几项之间的约束(client, admin):
 
 def test_改了立即生效_前端常量跟着变(client, admin, take_student):
     r = _put(client, admin, PROMOTE_CONFIRM_HOURS=4, LOCK_HOURS_MAX=96,
-             GEO_RADIUS_MAX_M=5000)
+             GEO_RADIUS_MAX_M=5000, PROMOTE_QUIET_START=22, PROMOTE_QUIET_END=7)
     assert r.status_code == 200, r.text
     items = {it["key"]: it for it in r.json()["items"]}
     assert items["PROMOTE_CONFIRM_HOURS"]["value"] == 4
@@ -92,6 +92,8 @@ def test_改了立即生效_前端常量跟着变(client, admin, take_student):
     me = login(client, take_student())
     got = client.get("/api/auth/constants", headers=me).json()["rules"]
     assert got["confirm_hours"] == 4
+    # 活动详情页的报名规则提示按这两项显示确认时长和夜间不计时起止
+    assert got["confirm_quiet"] == [22, 7]
     assert got["lock_hours_max"] == 96
     assert got["geo_radius"][2] == 5000
 

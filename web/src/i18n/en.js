@@ -934,7 +934,7 @@ export default {
   '候补转正，待确认': 'Spot offered, awaiting your acceptance',
   '共 {0} 个时段 · 需全部参加': '{0} time slots · attend all',
   '勾选意向岗位并填写报名问卷，截止后由负责人筛选录取；岗位安排见下方': 'Choose your preferred positions and fill in the sign-up form. The organizer selects volunteers after sign-up closes. Positions are listed below.',
-  '同一活动里时间重叠的岗位只能报一个。候补将在名额释放后转正，转正后需在确认窗口内确认（2 小时，夜间 23:00–8:00 不计时）。': 'You can sign up for only one of any positions in this activity whose times overlap. Waitlisted volunteers are offered spots as they open up and must accept within the window (2 hours, not counting 23:00–8:00).',
+  '同一活动里时间重叠的岗位只能报一个。候补将在名额释放后转正，转正后需在确认窗口内确认（{0} 小时，夜间 {1}:00–{2}:00 不计时）。': 'You can sign up for only one of any positions in this activity whose times overlap. Waitlisted volunteers are offered spots as they open up and must accept within the window ({0} h, not counting {1}:00–{2}:00).',
   '已开始': 'Started',
   '您报的：': 'You signed up for: ',
   '报名后统一安排具体岗位': 'Specific positions assigned after sign-up',

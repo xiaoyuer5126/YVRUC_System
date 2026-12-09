@@ -495,6 +495,7 @@ import PositionAction from '../components/PositionAction.vue'
 import TrainingItem from '../components/TrainingItem.vue'
 import SlotTime from '../components/SlotTime.vue'
 import { useNarrow } from '../composables/useNarrow'
+import { loadRules, rules } from '../composables/platformRules'
 import { useCloseGuard } from '../composables/closeGuard'
 import { Bell, BellFilled, Clock, Warning } from '@element-plus/icons-vue'
 import { posName, t, tTags, tTime } from '../i18n'
@@ -572,7 +573,12 @@ const navUrl = computed(() => {
 // 老师不参与志愿报名：安排照看，报名、申请入口都不给
 const isTeacher = computed(() => auth.user?.user_type === 'teacher')
 // 报名规则：全部岗位列完之后说一次
-const PICK_RULE = computed(() => t('同一活动里时间重叠的岗位只能报一个。候补将在名额释放后转正，转正后需在确认窗口内确认（2 小时，夜间 23:00–8:00 不计时）。'))
+// 确认时长和夜间不计时起止在「平台设置」里可改，按设置显示
+const PICK_RULE = computed(() => {
+  const [qs, qe] = rules.confirm_quiet
+  return t('同一活动里时间重叠的岗位只能报一个。候补将在名额释放后转正，转正后需在确认窗口内确认（{0} 小时，夜间 {1}:00–{2}:00 不计时）。',
+           [rules.confirm_hours, qs, qe])
+})
 const showPickRule = computed(() => !isTeacher.value && items.value.length > 0)
 
 function deadlineTs(g) {
@@ -925,6 +931,7 @@ async function load() {
   opensAt.value = ms ? at + ms : 0
 }
 onMounted(load)
+onMounted(loadRules)
 
 /** 「返回」：从通知等外部链接打开时这一窗没有上一页，router.back() 原地不动 */
 function goBack() {
