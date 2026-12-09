@@ -108,6 +108,49 @@ def test_日报不到点不发(client, db, open_group, take_student, monkeypatch
     assert scheduled.send_roster_digests(db) == 0
 
 
+def test_日报按日期取窗口每个活动每天一条(client, db, open_group, take_student,
+                                  monkeypatch):
+    """3 天后上午、下午各一场：9 点那条两场都在，下午再跑不再单发。
+
+    以前窗口是「现在 + 3 天」，下午开始的场次到下午才进窗口，又单发一条。
+    当天新建、9 点之后才进窗口的场次也留到第二天。
+    """
+    act, _far = open_group(3, day_offset=0, start_in_hours=24 * 20)
+    day = now().replace(hour=0, minute=0, second=0, microsecond=0)
+    target = day + timedelta(days=config.ROSTER_DIGEST_DAYS)
+
+    def add(name, hour, minute):
+        start = target.replace(hour=hour, minute=minute)
+        g = mk_shift(id=uid("g"), activity_id=act.id, name=name,
+                     start_time=start, end_time=start + timedelta(hours=2),
+                     mode="pick", sort=1)
+        db.add(g)
+        db.flush()
+        p = Position(id=uid("p"), shift_id=g.id, name="测试岗位", quota=3,
+                     sort=0, **POSITION_TEXT)
+        db.add(p)
+        db.commit()
+        g.test_position_id = p.id
+        return g
+
+    morning, afternoon = add("上午场", 8, 0), add("下午场", 13, 10)
+    for g in (morning, afternoon):
+        assert _enroll(client, act, g, take_student()).status_code == 200
+
+    at9 = day.replace(hour=config.ROSTER_DIGEST_HOUR)
+    monkeypatch.setattr(scheduled, "now", lambda: at9)
+    scheduled.send_roster_digests(db)
+    assert len(_digest_bodies(db, act)) == 1
+    assert _digest_section(db, act, morning) and \
+        _digest_section(db, act, afternoon), _digest_bodies(db, act)
+
+    late = add("晚上场", 19, 0)        # 9 点之后才建的岗位
+    assert _enroll(client, act, late, take_student()).status_code == 200
+    monkeypatch.setattr(scheduled, "now", lambda: day.replace(hour=13, minute=30))
+    scheduled.send_roster_digests(db)
+    assert len(_digest_bodies(db, act)) == 1, "同一活动一天只发一条日报"
+
+
 def test_放弃候补转正不算退出(client, db, open_group, take_student, monkeypatch):
     """待确认的人放弃转正：他从没进过名单，不进「退出」那一栏，单列一行。"""
     act, g = open_group(1, day_offset=0, start_in_hours=40)
