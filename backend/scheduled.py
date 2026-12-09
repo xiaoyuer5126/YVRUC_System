@@ -1057,6 +1057,12 @@ def send_roster_digests(db: OrmSession) -> int:
     三条标题几乎一样的通知，谁也分不清哪条该看。所以几个场次的数字分段写进
     同一条，每段以场次名开头。发没发过仍记在各个场次上（digest_sent_on），
     同一活动里第二天才临近的那几场进第二天那一条。
+
+    临近按**日期**算：到点那一次把开始日期不晚于「今天 + ROSTER_DIGEST_DAYS」
+    的场次一起放进当天这一条。按「现在 + N 天」滑动的话，下午开始的场次要到
+    下午才进窗口，同一活动当天就会多出几条只有一场的日报。当天已经发过日报
+    （有场次记了今天的 digest_sent_on）的活动，之后才进窗口的场次（比如当天
+    新建的岗位）不单发，留到第二天那一条。
     """
     t = now()
     # 每天固定时间推一条：扫描是每分钟一跑的，不定点的话零点整就发出去了
@@ -1064,19 +1070,24 @@ def send_roster_digests(db: OrmSession) -> int:
                        second=0, microsecond=0)
     if t < cutoff:
         return 0
-    lead = timedelta(days=config.ROSTER_DIGEST_DAYS)
+    # 窗口的右端是「今天 + N 天」那一天结束，不是「现在 + N 天」
+    window_end = (t.replace(hour=0, minute=0, second=0, microsecond=0)
+                  + timedelta(days=config.ROSTER_DIGEST_DAYS + 1))
     shifts = (db.query(Shift)
               .join(Activity, Shift.activity_id == Activity.id)
               .filter(Shift.start_time > t,
-                      Shift.start_time <= t + lead,
+                      Shift.start_time < window_end,
                       Activity.status.in_(("published", "closed")))
               .order_by(Shift.start_time)
               .all())
+    done_today = {r[0] for r in db.query(Shift.activity_id).filter(
+        Shift.activity_id.in_({g.activity_id for g in shifts}),
+        Shift.digest_sent_on >= cutoff).distinct()} if shifts else set()
     since = t - timedelta(days=1)
     due: dict[str, list[Shift]] = {}
     for g in shifts:
-        if g.digest_sent_on and g.digest_sent_on >= cutoff:
-            continue
+        if g.activity_id in done_today:
+            continue          # 今天这个活动已经发过，后进窗口的留到明天
         g.digest_sent_on = t
         due.setdefault(g.activity_id, []).append(g)
     sent = 0
