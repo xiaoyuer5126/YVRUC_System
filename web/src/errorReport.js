@@ -14,6 +14,7 @@
  * 页面只报一次，一个页面最多报 10 条：一个组件在循环里抛错时不至于刷屏。
  */
 import { router } from './router'
+import { chunkHandled } from './chunkError'
 
 const MAX_PER_PAGE = 10
 const MAX_CLICKS = 5
@@ -42,10 +43,24 @@ function noteClick(e) {
 // 不算代码错误的几种，不报：
 //   · 接口回了错误（api.js 抛的错带 status）：提示已经弹给用户，5xx 后端自己会报；
 //   · 确认框点了取消、关掉（ElMessageBox 以 'cancel' / 'close' 拒绝）；
+//   · 请求没送出去（api.js 抛的错带 network，也可能被包在 cause 里）：已经弹了
+//     「网络连接中断」，多是手机到学校网关那一段断了，修不了。没经过 api.js 的
+//     裸 fetch 失败（iPhone 上的「TypeError: Load failed」）没人提示，照报；
+//   · 页面文件没下下来、路由已经接住（chunkError.js）：会自动重试或整页打开。
+//     不是页面切换触发的同类失败（异步组件、组件里 import() 的库）照报；
 //   · ResizeObserver 的循环提示：浏览器自己的告警，无害。
+// 首页兜底判出的「页面加载失败」不经过这里（web/boot/boot.js 自己报），一律照报。
+function networkHandled(err) {
+  for (let e = err, i = 0; e && typeof e === 'object' && i < 5; e = e.cause, i++) {
+    if (e.network === true) return true
+  }
+  return false
+}
+
 function ignorable(err) {
   if (err === 'cancel' || err === 'close') return true
   if (err && typeof err === 'object' && typeof err.status === 'number') return true
+  if (networkHandled(err) || chunkHandled(err)) return true
   const msg = typeof err === 'string' ? err : err?.message
   return typeof msg === 'string' && msg.startsWith('ResizeObserver loop')
 }
