@@ -115,7 +115,7 @@ def test_扫码导入_比对通过即绑定_按规则判定(client, db, bv, take
     reasons = {x["hours"]: x["not_counted"] for x in out["records"]}
     assert reasons == {6: "", 3: "", 2: "不在认定范围", 5: "待核实"}
     assert out["verdict"] == {"counted": 2, "hours": 9, "single": 0, "passed": False,
-                              "short": "1 小时"}
+                              "short": "1 小时", "gaps": [["hours", 1, None]]}
     db.expire_all()
     assert db.get(BvBinding, u.id).bv_uid == bv.profile.uid
     # 有内地身份证的不调证明接口
@@ -400,3 +400,61 @@ def test_学号变更转接_绑定和导入跟到新账号(client, db, bv, take_
     assert db.get(BvBinding, new.id).bv_uid == bv.profile.uid
     assert db.query(CreditRecord).filter_by(user_id=new.id).count() == 1
     assert db.query(CreditRecord).filter_by(user_id=old.id).count() == 0
+
+
+def test_同一活动连续日期合并成一条(client, db, bv, take_student, admin):
+    sid = take_student()
+    batch = _batch(client, admin, count=3, hours_on=False, single_on=True,
+                   single_hours=8, single_times=1)
+    _open(client, admin, batch, sid)
+    bv.profile = _profile_of(student_row(db, sid))
+
+    def rec(rid, aid, day, hours):
+        r = _rec(rid, day=day, hours=hours, name="运动会")
+        r.activity_id = aid
+        return r
+    bv.records = [rec("61", "A", "2025-10-20", 3), rec("62", "A", "2025-10-21", 3),
+                  rec("63", "A", "2025-10-22", 3),          # 连续三天：一条，9 小时
+                  rec("64", "A", "2025-10-25", 2),          # 隔了几天：另算一条
+                  rec("65", "B", "2025-10-21", 1),          # 别的活动
+                  rec("66", "A", "2022-10-23", 1)]          # 范围外：不和范围内的合
+    out = bv.scan(client, login(client, sid)).json()
+    rows = {(r["service_date"], r["service_end"], r["hours"], r["merged"])
+            for r in out["records"]}
+    assert ("2025-10-20", "2025-10-22", 9, 3) in rows
+    assert ("2025-10-25", None, 2, 1) in rows
+    assert len(out["records"]) == 4
+    assert out["verdict"]["counted"] == 3 and out["verdict"]["single"] == 1
+    assert out["verdict"]["passed"] is True
+
+    person = client.get(f"/api/credit/admin/batches/{batch['id']}/people/{sid}",
+                        headers=admin).json()
+    groups = {r["bv_record_id"]: r["merge_group"] for r in person["records"]}
+    assert groups["61"] == groups["62"] == groups["63"] is not None
+    assert groups["64"] is None and groups["65"] is None
+
+
+def test_开放范围_保存时加入已有学号_之后登录的自动加入(client, db, take_student, admin):
+    sid = take_student()
+    pattern = sid[:-2] + "**"
+    batch = _batch(client, admin)
+    body = {"name": batch["name"], "range_start": "2023-09-01", "range_end": "2027-07-01",
+            "deadline": "", "auto_patterns": [pattern], "rules": {"count_on": True, "count": 2}}
+    r = client.put(f"/api/credit/admin/batches/{batch['id']}", headers=admin, json=body)
+    assert r.status_code == 200, r.text
+    assert r.json()["auto_patterns"] == [pattern]
+    assert credit.in_batch(db, db.get(CreditBatch, batch["id"]), sid)
+
+    later = take_student()       # 保存之后才有的账号
+    if later[:-2] == sid[:-2]:
+        assert not credit.in_batch(db, db.get(CreditBatch, batch["id"]), later)
+        _open(client, admin, batch)
+        me = login(client, later)
+        client.get("/api/auth/me", headers=me)
+        db.expire_all()
+        assert credit.in_batch(db, db.get(CreditBatch, batch["id"]), later)
+        assert client.get("/api/credit/me", headers=me).json()["state"] == "open"
+
+    body["auto_patterns"] = ["20 24"]
+    assert client.put(f"/api/credit/admin/batches/{batch['id']}", headers=admin,
+                      json=body).status_code == 400

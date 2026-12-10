@@ -19,12 +19,12 @@
           </span>
         </template>
         <p class="dim">{{ t('导入志愿北京上的志愿服务记录，用于毕业学分认定。只读取记录，不会改动志愿北京上的任何数据。') }}</p>
-        <div v-if="ruleText" class="line">{{ t('认定规则') }}：{{ ruleText }}</div>
+        <div v-if="ruleText" class="line">{{ t('认定规则：{0}', [ruleText]) }}</div>
         <div v-if="data.bound && !data.imported_at" class="line ok">{{ t('已绑定志愿北京账号，可以导入记录。') }}</div>
         <div v-if="data.verdict" class="verdict">
           <el-tag v-if="data.verdict.passed" type="success" effect="dark" size="large">{{ t('已达标') }}</el-tag>
           <el-tag v-else type="warning" effect="dark" size="large">
-            {{ t('未达标：还差 {0}。', [data.verdict.short]) }}
+            {{ t('未达标：还差 {0}。', [gapText]) }}
           </el-tag>
           <span class="dim">{{ t('计入 {0} 条，共 {1} 小时', [data.verdict.counted, data.verdict.hours]) }}</span>
         </div>
@@ -47,6 +47,9 @@
                              { key: 'notes', label: t('备注'), hideEmpty: true }]">
           <template #title="{ row }">{{ row.activity_name || t('志愿北京未填活动名称') }}</template>
           <template #extra="{ row }"><b class="hours">{{ row.hours }}h</b></template>
+          <template #field-service_date="{ row }">
+            {{ dateText(row) }}<span v-if="row.merged > 1" class="dim">（{{ t('{0} 条合并', [row.merged]) }}）</span>
+          </template>
           <template #body="{ row }"><CountTag :row="row" /></template>
         </DataCards>
         <el-table v-else :data="data.records">
@@ -57,7 +60,12 @@
             </template>
           </el-table-column>
           <el-table-column :label="t('主办组织')" prop="org_name" min-width="180" />
-          <el-table-column :label="t('服务日期')" prop="service_date" width="110" />
+          <el-table-column :label="t('服务日期')" width="130">
+            <template #default="{ row }">
+              <div>{{ dateText(row) }}</div>
+              <div v-if="row.merged > 1" class="dim">{{ t('{0} 条合并', [row.merged]) }}</div>
+            </template>
+          </el-table-column>
           <el-table-column :label="t('时长')" prop="hours" width="70" />
           <el-table-column :label="t('备注')" prop="notes" min-width="160" show-overflow-tooltip />
           <el-table-column :label="t('是否计入')" width="120">
@@ -97,6 +105,9 @@ const data = ref(null)
 const load = async () => { data.value = await api.get('/api/credit/me') }
 onMounted(load)
 
+// 同一活动连着几天合成的一条：显示起止日期
+const dateText = row => (row.service_end ? `${row.service_date} ~ ${row.service_end}` : row.service_date)
+
 const ended = computed(() => data.value?.state === 'ended')
 const hasOutOfRange = computed(() => data.value?.records.some(r => r.not_counted === '不在认定范围'))
 
@@ -109,6 +120,12 @@ const ruleText = computed(() => {
   if (r.single.on) parts.push(t('单次不少于 {0} 小时的活动不少于 {1} 次', [r.single.hours, r.single.times]))
   return parts.join(t('；'))
 })
+
+// 还差什么：后端给数字，这里按界面语言拼
+const gapText = computed(() => (data.value?.verdict?.gaps || []).map(([kind, n, h]) => (
+  kind === 'count' ? t('{0} 个活动', [n])
+    : kind === 'hours' ? t('{0} 小时', [n])
+      : t('{0} 次单次不少于 {1} 小时的活动', [n, h]))).join(t('、')))
 
 // 是否计入：计入的打勾，不计入的写原因（不在认定范围 / 待核实 / 已排除）
 const CountTag = (props) => {

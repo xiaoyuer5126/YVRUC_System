@@ -185,6 +185,7 @@ def session_user(db: OrmSession, user: User) -> dict:
         target = db.get(User, user.merged_into_id)
         return {**user.brief(), "merged_to": target.student_id if target else ""}
     dept = vb_dept(db)
+    credit.sync_auto(db, user)
     return {**user.full(), "duty_eligible": duty_eligible(db, user, real=True),
             "vb_dept_name": dept.name if dept is not None else "校青协",
             # 会长团与对外联络部的骨干、部长：前端据此在侧栏露出「意见反馈」（只有志愿者反馈页签）

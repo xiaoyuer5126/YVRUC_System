@@ -100,6 +100,20 @@
                           start-placeholder="入学日" end-placeholder="离校日" style="width:100%" />
           <div class="dim hint">服务日期落在这个区间内的记录才计入，一般填这一届的入学日到离校日。</div>
         </el-form-item>
+        <el-form-item label="开放范围">
+          <div class="patterns">
+            <div class="btn-row">
+              <el-tag v-for="(p, i) in bf.auto_patterns" :key="p" closable
+                      @close="bf.auto_patterns.splice(i, 1)">{{ p }}</el-tag>
+            </div>
+            <div class="btn-row">
+              <el-input v-model="bf.patternDraft" placeholder="如 2024******" style="width:180px"
+                        @keyup.enter="addAutoPattern" />
+              <el-button @click="addAutoPattern">添加</el-button>
+            </div>
+            <div class="dim hint">范围内的学号自动加入名单：保存时加入平台上已有的同学，之后第一次登录的同学登录时加入。写法同批量添加，一次一条。</div>
+          </div>
+        </el-form-item>
         <el-form-item label="截止时间">
           <DateTimeField v-model="bf.deadline" placeholder="不填则手动结束" />
         </el-form-item>
@@ -183,6 +197,7 @@
               <span v-if="row.activity_name">{{ row.activity_name }}</span>
               <span v-else class="dim">志愿北京未填活动名称</span>
               <el-tag v-if="row.source === 'manual'" size="small" effect="plain" class="tag-gap">手动添加</el-tag>
+              <el-tag v-if="row.merge_group" size="small" effect="plain" type="warning" class="tag-gap">合并组 {{ row.merge_group }}</el-tag>
               <div v-if="row.add_reason" class="dim">添加原因：{{ row.add_reason }}</div>
               <div v-if="row.excluded" class="dim">排除原因：{{ row.exclude_reason }}</div>
             </template>
@@ -296,6 +311,7 @@ function openSpan(b) {
 
 // —— 批次 ——
 const blank = () => ({ visible: true, busy: false, id: '', name: '', range: [], deadline: '',
+  auto_patterns: [], patternDraft: '',
   rules: { count_on: false, count: 0, hours_on: false, hours: 0,
            single_on: false, single_hours: 0, single_times: 0 } })
 const bf = ref({ ...blank(), visible: false })
@@ -305,6 +321,7 @@ function openBatch(row) {
   if (row) {
     const r = row.rules
     Object.assign(f, { id: row.id, name: row.name, range: [row.range_start, row.range_end],
+      auto_patterns: [...(row.auto_patterns || [])],
       deadline: row.deadline ? new Date(row.deadline) : '',
       rules: { count_on: r.count.on, count: r.count.value, hours_on: r.hours.on,
                hours: r.hours.value, single_on: r.single.on,
@@ -320,13 +337,24 @@ function localISO(d) {
   return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}T${p(x.getHours())}:${p(x.getMinutes())}:00`
 }
 
+function addAutoPattern() {
+  const p = bf.value.patternDraft.trim()
+  if (!p) return
+  if (!/^[0-9A-Za-z*]+$/.test(p) || /^\*+$/.test(p)) {
+    return ElMessage.warning('写法不对：只能用数字、字母和 *，* 代表任意一位')
+  }
+  if (!bf.value.auto_patterns.includes(p)) bf.value.auto_patterns.push(p)
+  bf.value.patternDraft = ''
+}
+
 async function saveBatch() {
   const f = bf.value
   if (!f.name.trim() || f.range?.length !== 2) return ElMessage.warning('请填写批次名称和认定时间范围')
   f.busy = true
   try {
     const body = { name: f.name, range_start: f.range[0], range_end: f.range[1],
-                   deadline: localISO(f.deadline), rules: f.rules }
+                   deadline: localISO(f.deadline), rules: f.rules,
+                   auto_patterns: f.auto_patterns }
     const b = f.id ? await api.put(`/api/credit/admin/batches/${f.id}`, body)
       : await api.post('/api/credit/admin/batches', body)
     f.visible = false
@@ -502,6 +530,7 @@ async function removeManager(row) {
 .head-note { margin-left: 8px; }
 .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .hint { line-height: 1.5; margin-top: 4px; }
+.patterns { display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .rules { display: flex; flex-direction: column; gap: 8px; }
 .rules .el-checkbox { margin-right: 8px; }
 .preview { margin-top: 12px; line-height: 1.6; word-break: break-all; }

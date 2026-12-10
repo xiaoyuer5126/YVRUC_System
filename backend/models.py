@@ -2347,6 +2347,9 @@ class CreditBatch(Base):
     closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # 截止前提醒发给了哪个截止时间：截止时间改了按新的再提醒一次
     reminded_for: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # 开放范围：学号通配写法的列表。范围内的学号自动进名单——保存时加入已有的人，
+    # 之后第一次登录的同学在登录时加入（见 credit.sync_auto）
+    auto_patterns: Mapped[list] = mapped_column(JSON, default=list)
 
 
 class CreditBatchStudent(Base):

@@ -69,6 +69,7 @@ def _batch_out(b: CreditBatch, **extra) -> dict:
         "deadline": iso(b.deadline), "opened_at": iso(b.opened_at),
         "closed_at": iso(b.closed_at),
         "range_start": b.range_start.isoformat(), "range_end": b.range_end.isoformat(),
+        "auto_patterns": list(b.auto_patterns or []),
         "rules": {
             "count": {"on": b.rule_count_on, "value": b.rule_count},
             "hours": {"on": b.rule_hours_on, "value": b.rule_hours},
@@ -96,9 +97,38 @@ def _record_out(b: CreditBatch, r: CreditRecord, *, admin: bool = False) -> dict
     return d
 
 
+def _unit_out(u: credit.Unit) -> dict:
+    """学生页的一行：合并后的条目。名称、主办组织取第一条，备注去重后拼起来。"""
+    first = u.records[0]
+    notes = list(dict.fromkeys(r.notes for r in u.records if r.notes))
+    return {"id": first.id, "source": first.source, "activity_name": first.activity_name,
+            "org_name": first.org_name,
+            "service_date": u.start.isoformat() if u.start else None,
+            "service_end": u.end.isoformat() if u.end and u.end != u.start else None,
+            "hours": u.hours, "notes": "；".join(notes), "merged": len(u.records),
+            "counted": u.counted, "not_counted": u.reason}
+
+
+def _admin_records(b: CreditBatch, records: list[CreditRecord]) -> list[dict]:
+    """管理端列原始记录（排除落在单条上），合在一起的几条标同一个组号。"""
+    group: dict[str, int] = {}
+    n = 0
+    for u in credit.units(b, records):
+        if len(u.records) > 1:
+            n += 1
+            for r in u.records:
+                group[r.id] = n
+    out = []
+    for r in records:
+        d = _record_out(b, r, admin=True)
+        d["merge_group"] = group.get(r.id)
+        out.append(d)
+    return out
+
+
 def _verdict_out(v: credit.Verdict) -> dict:
     return {"counted": v.counted, "hours": v.hours, "single": v.single,
-            "passed": v.passed, "short": v.short_text()}
+            "passed": v.passed, "short": v.short_text(), "gaps": v.gaps}
 
 
 # ======================= 学生 =======================
@@ -117,7 +147,7 @@ def _me(db: OrmSession, user: User) -> dict:
         "bound": db.get(BvBinding, user.id) is not None,
         "imported_at": iso(imp.imported_at) if imp else None,
         "import_count": imp.import_count if imp else 0,
-        "records": [_record_out(b, r) for r in records],
+        "records": [_unit_out(u) for u in credit.units(b, records)],
         "verdict": _verdict_out(credit.judge(b, records)) if imp else None,
     }
 
@@ -232,6 +262,7 @@ class RulesIn(BaseModel):
 
 class BatchIn(BaseModel):
     name: str = Field(..., min_length=1, max_length=64)
+    auto_patterns: list[str] = Field(default_factory=list, max_length=20)
     range_start: date
     range_end: date
     deadline: str = ""
@@ -254,6 +285,7 @@ def _apply(b: CreditBatch, body: BatchIn) -> None:
     b.rule_hours_on, b.rule_hours = r.hours_on, r.hours
     b.rule_single_on, b.rule_single_hours, b.rule_single_times = (
         r.single_on, r.single_hours, r.single_times)
+    b.auto_patterns = list(dict.fromkeys(_pattern(p) for p in body.auto_patterns if p.strip()))
 
 
 def _counts(db: OrmSession, ids: list[str]) -> dict[str, dict]:
@@ -287,6 +319,8 @@ def create_batch(body: BatchIn, db: OrmSession = Depends(db_session),
     b = CreditBatch(id=uid("crb"), status="draft", created_by=user.id, created_at=now())
     _apply(b, body)
     db.add(b)
+    db.flush()
+    credit.fill_auto(db, b, user)
     audit_log(db, actor=user, action="credit_batch_create", target_type="credit_batch",
               target_id=b.id, target_label=b.name, summary="新建学分认定批次")
     db.commit()
@@ -306,6 +340,7 @@ def update_batch(batch_id: str, body: BatchIn, db: OrmSession = Depends(db_sessi
     """改名称、认定时间范围、截止时间、规则。已导入的人按新规则重算。"""
     b = _batch(db, batch_id)
     _apply(b, body)
+    credit.fill_auto(db, b, user)
     n = credit.rejudge_batch(db, b, user)
     audit_log(db, actor=user, action="credit_batch_update", target_type="credit_batch",
               target_id=b.id, target_label=b.name,
@@ -363,7 +398,8 @@ def copy_batch(batch_id: str, db: OrmSession = Depends(db_session),
         rule_count_on=src.rule_count_on, rule_count=src.rule_count,
         rule_hours_on=src.rule_hours_on, rule_hours=src.rule_hours,
         rule_single_on=src.rule_single_on, rule_single_hours=src.rule_single_hours,
-        rule_single_times=src.rule_single_times, created_by=user.id, created_at=now())
+        rule_single_times=src.rule_single_times, auto_patterns=list(src.auto_patterns or []),
+        created_by=user.id, created_at=now())
     db.add(b)
     audit_log(db, actor=user, action="credit_batch_create", target_type="credit_batch",
               target_id=b.id, target_label=b.name, summary=f"复制学分认定批次「{src.name}」")
@@ -528,7 +564,7 @@ def _person_out(db: OrmSession, b: CreditBatch, u: User) -> dict:
         "imported_at": iso(imp.imported_at) if imp else None,
         "import_count": imp.import_count if imp else 0,
         "judged_at": iso(imp.judged_at) if imp else None,
-        "records": [_record_out(b, r, admin=True) for r in records],
+        "records": _admin_records(b, records),
         "verdict": _verdict_out(credit.judge(b, records)),
     }
 

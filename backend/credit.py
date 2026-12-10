@@ -5,13 +5,13 @@
   · 服务日期落在批次的认定时间范围内（负责人 2026-12-09 定：按服务日期判）；
   · 来自志愿北京的，记录状态是 3。实测只见过 3，其他取值含义没验证过，
     先不计入、在管理端标出来。管理员手动加的不看状态。
-活动数目按记录条数计，同一活动拆成几条就算几条（负责人 2026-12-09 定）。
+活动数目按条数计；同一活动日期连着的几条合成一条再数（见 Unit）。
 """
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import date, timedelta
 
 from sqlalchemy.orm import Session as OrmSession
 
@@ -98,6 +98,40 @@ def pattern_users(db: OrmSession, pattern: str) -> list[str]:
     return [s for (s,) in rows]
 
 
+def pattern_match(pattern: str, student_id: str) -> bool:
+    return len(pattern) == len(student_id) and all(
+        p == "*" or p == c for p, c in zip(pattern, student_id))
+
+
+def fill_auto(db: OrmSession, batch: CreditBatch, actor: User) -> int:
+    """把开放范围内、平台上已有的学号加进名单。"""
+    sids: list[str] = []
+    for p in batch.auto_patterns or []:
+        sids += pattern_users(db, p)
+    return add_students(db, batch, sids, actor)
+
+
+def sync_auto(db: OrmSession, user: User) -> None:
+    """登录时：此人落在哪个未结束批次的开放范围里、名单里还没有，就加进去。
+
+    陆续注册的同学不用管理员再加一遍。管理员手动移除了范围内的人，他下次登录
+    还会被加回来；要排除就把范围改窄。
+    """
+    sid = user.student_id or ""
+    rows = (db.query(CreditBatch)
+            .filter(CreditBatch.status.in_(("draft", "open"))).all())
+    added = False
+    for b in rows:
+        if not any(pattern_match(p, sid) for p in (b.auto_patterns or [])):
+            continue
+        if in_batch(db, b, sid):
+            continue
+        db.add(CreditBatchStudent(batch_id=b.id, student_id=sid, added_by=None))
+        added = True
+    if added:
+        db.commit()
+
+
 def add_students(db: OrmSession, batch: CreditBatch, student_ids, actor: User) -> int:
     have = {s for (s,) in db.query(CreditBatchStudent.student_id)
             .filter_by(batch_id=batch.id).all()}
@@ -151,6 +185,8 @@ class Verdict:
     single: int = 0
     passed: bool = False
     short: list[str] = field(default_factory=list)   # 还差什么，一项一句
+    # 同样的内容拆成数字，前端按界面语言自己拼：[类型, 差几, 单次门槛小时]
+    gaps: list[list] = field(default_factory=list)
 
     def short_text(self) -> str:
         return "、".join(self.short)
@@ -160,23 +196,80 @@ def _num(x: float) -> str:
     return f"{x:g}"
 
 
-def judge(batch: CreditBatch, records: list[CreditRecord]) -> Verdict:
-    """按批次启用的规则判。三条都没启用时，有导入就算达标。"""
-    v = Verdict()
+@dataclass
+class Unit:
+    """判定和学生页按「活动」算的一条：同一志愿北京活动、服务日期连着的几条记录合成一条。
+
+    负责人 2026-12-10 定：同一活动 id、日期连续（隔天，或同一天）的合并，连续多天都并进来；
+    时长相加，算一个活动，「单次时长」也按合并后的判。计入状态不同的不合并
+    （比如一条在认定范围内、下一天在范围外），各自的原因才说得清。
+    """
+    records: list[CreditRecord]
+    reason: str          # 不计入的原因；计入为空
+
+    @property
+    def counted(self) -> bool:
+        return not self.reason
+
+    @property
+    def hours(self) -> float:
+        return round(sum(r.hours or 0 for r in self.records), 2)
+
+    @property
+    def start(self):
+        return self.records[0].service_date
+
+    @property
+    def end(self):
+        return self.records[-1].service_date
+
+
+def units(batch: CreditBatch, records: list[CreditRecord]) -> list[Unit]:
+    """把记录合成按活动算的条目，按开始日期从新到旧排。"""
+    out: list[Unit] = []
+    groups: dict[tuple, list[CreditRecord]] = {}
     for r in records:
-        if counts(batch, r):
+        reason = not_counted_reason(batch, r)
+        if r.source == "bv" and r.bv_activity_id and r.service_date is not None:
+            groups.setdefault((r.bv_activity_id, reason), []).append(r)
+        else:
+            out.append(Unit([r], reason))
+    for (_aid, reason), rows in groups.items():
+        rows.sort(key=lambda x: (x.service_date, x.created_at or now(), x.id or ""))
+        cur = [rows[0]]
+        for r in rows[1:]:
+            if (r.service_date - cur[-1].service_date).days <= 1:
+                cur.append(r)
+            else:
+                out.append(Unit(cur, reason))
+                cur = [r]
+        out.append(Unit(cur, reason))
+    out.sort(key=lambda u: (u.start is not None, u.start or date.min), reverse=True)
+    return out
+
+
+def judge(batch: CreditBatch, records: list[CreditRecord]) -> Verdict:
+    """按批次启用的规则判，按合并后的条目算。三条都没启用时，有导入就算达标。"""
+    v = Verdict()
+    for u in units(batch, records):
+        if u.counted:
             v.counted += 1
-            v.hours += r.hours or 0
-            if batch.rule_single_on and (r.hours or 0) >= batch.rule_single_hours:
+            v.hours += u.hours
+            if batch.rule_single_on and u.hours >= batch.rule_single_hours:
                 v.single += 1
     v.hours = round(v.hours, 2)
     if batch.rule_count_on and v.counted < batch.rule_count:
-        v.short.append(f"{batch.rule_count - v.counted} 个活动")
+        n = batch.rule_count - v.counted
+        v.short.append(f"{n} 个活动")
+        v.gaps.append(["count", n, None])
     if batch.rule_hours_on and v.hours < batch.rule_hours:
-        v.short.append(f"{_num(round(batch.rule_hours - v.hours, 2))} 小时")
+        n = round(batch.rule_hours - v.hours, 2)
+        v.short.append(f"{_num(n)} 小时")
+        v.gaps.append(["hours", n, None])
     if batch.rule_single_on and v.single < batch.rule_single_times:
-        v.short.append(f"{batch.rule_single_times - v.single} 次单次不少于 "
-                       f"{_num(batch.rule_single_hours)} 小时的活动")
+        n = batch.rule_single_times - v.single
+        v.short.append(f"{n} 次单次不少于 {_num(batch.rule_single_hours)} 小时的活动")
+        v.gaps.append(["single", n, batch.rule_single_hours])
     v.passed = not v.short
     return v
 
