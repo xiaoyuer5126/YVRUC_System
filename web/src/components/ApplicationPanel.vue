@@ -14,7 +14,7 @@
           {{ w.shift_name }} · {{ tTime(w.time_text) }}
         </div>
       </div>
-      <el-descriptions v-if="answeredQuestions.length" :column="1" size="small" border>
+      <el-descriptions class="desc-wrap" v-if="answeredQuestions.length" :column="1" size="small" border>
         <el-descriptions-item v-for="q in answeredQuestions" :key="q.id" :label="q.title">
           {{ answerText(q) }}
         </el-descriptions-item>

@@ -521,6 +521,13 @@ export default {
   '领取时间': 'Picked up at',
   '服装已领取，请按要求归还': 'Uniform picked up. Please return it as instructed.',
   '服装已归还，感谢参与': 'Uniform returned. Thanks for volunteering!',
+  '替同学登记': 'Register for others',
+  '选择同学（可多选）': 'Select volunteers (multiple allowed)',
+  '我的组员': 'My team',
+  '其他同学': 'Other volunteers',
+  '确认登记': 'Confirm',
+  '已为 {0} 人登记领取': 'Pickup registered for {0}',
+  '已为 {0} 人登记归还': 'Return registered for {0}',
 
   // —— 我的时长 ——
   '我的志愿时长': 'My Volunteer Hours',

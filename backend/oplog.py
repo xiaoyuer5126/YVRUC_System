@@ -155,6 +155,7 @@ LABELS = {
     'export_notifications': '导出通知记录',
     'export_oplogs': '导出操作日志',
     'scan': '扫码领取/归还',
+    'scan_proxy': '代登记服装',
     'ensure_tasks': '生成领取/归还码',
     'attire_batch': '修改服装领取情况',
     'attire_remind': '提醒领取/归还',

@@ -30,6 +30,31 @@
           </template>
         </el-result>
 
+        <!-- 替同学登记：现场常是一个人捧着一摞衣服替整组领、替整组还。
+             只列这张码此刻能登记的人；组长的组员单独一组排在前面 -->
+        <div v-if="proxyOpts.length" class="proxy" data-test="attire-proxy">
+          <h3 class="proxy-title">{{ t('替同学登记') }}</h3>
+          <el-select v-model="proxySel" multiple filterable size="large"
+                     :placeholder="t('选择同学（可多选）')" style="width:100%">
+            <template v-if="mine.length">
+              <el-option-group :label="t('我的组员')">
+                <el-option v-for="o in mine" :key="o.user_id" :value="o.user_id"
+                           :label="optLabel(o)" />
+              </el-option-group>
+              <el-option-group :label="t('其他同学')">
+                <el-option v-for="o in others" :key="o.user_id" :value="o.user_id"
+                           :label="optLabel(o)" />
+              </el-option-group>
+            </template>
+            <el-option v-else v-for="o in others" :key="o.user_id" :value="o.user_id"
+                       :label="optLabel(o)" />
+          </el-select>
+          <el-button :type="task.action === 'take' ? 'primary' : 'warning'" size="large"
+                     style="width:100%;margin-top:12px"
+                     :disabled="!proxySel.length" :loading="proxyBusy" @click="doProxy">
+            {{ t('确认登记') }}
+          </el-button>
+        </div>
       </template>
       <el-result v-else-if="!loading" icon="warning" :title="t('此码无效')"
                  :sub-title="t('请确认扫的是本次活动的服装码')" />
@@ -92,6 +117,27 @@ onMounted(() => {
   load()
 })
 
+// 姓名按拼音排：库里没有中文排序规则，浏览器的 zh 排序就是拼音序
+const byName = (a, b) => a.name.localeCompare(b.name, 'zh')
+const proxyOpts = computed(() => [...(task.value?.proxy_options || [])].sort(byName))
+const mine = computed(() => proxyOpts.value.filter(o => o.mine))
+const others = computed(() => proxyOpts.value.filter(o => !o.mine))
+const optLabel = o => (o.position ? `${o.name} · ${o.position}` : o.name)
+const proxySel = ref([])
+const proxyBusy = ref(false)
+
+async function doProxy() {
+  proxyBusy.value = true
+  try {
+    const d = await api.post(`/api/attire/scan/${token}/proxy`, { user_ids: proxySel.value })
+    ElMessage.success(t(d.action === 'take' ? '已为 {0} 人登记领取' : '已为 {0} 人登记归还', [d.done]))
+    // 提交前已被别人登记的几位：其余照登，这几位单独说一声
+    if (d.skipped_text) ElMessage.warning(d.skipped_text)
+    proxySel.value = []
+    task.value = await api.get(`/api/attire/task/${token}`, { silent: true })
+  } finally { proxyBusy.value = false }
+}
+
 async function doScan() {
   submitting.value = true
   try {
@@ -109,4 +155,7 @@ async function doScan() {
 .scan-card { width: 100%; max-width: 420px; border-radius: 4px; text-align: center; }
 .ok-icon { font-size: 44px; color: var(--el-color-success); line-height: 1; }
 .foot { margin-top: 16px; line-height: 1.6; }
+.proxy { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--el-border-color-lighter);
+         text-align: left; }
+.proxy-title { margin: 0 0 8px; font-size: 15px; }
 </style>
