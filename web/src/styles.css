@@ -127,6 +127,13 @@ p { margin: 8px 0; }
 .el-table .is-center .cell > * { justify-content: center; }
 /* 三段选择器是为了压过 Element 自己的同名规则 */
 .el-descriptions__body .el-descriptions__table .el-descriptions__cell { line-height: 1.5; }
+/* 详情表的标签列一行写完：表格按内容自动分列宽，值一长就把「服务时段」这类
+   四个字的标签挤成两行。标签是问卷题目这类长短不定的文字时，表上加 desc-wrap
+   照常换行，否则一道长题目会把值挤没 */
+.el-descriptions__body .el-descriptions__table .el-descriptions__label { white-space: nowrap; }
+.desc-wrap .el-descriptions__body .el-descriptions__table .el-descriptions__label {
+  white-space: normal; min-width: 96px;
+}
 
 /* 表单项之间：Element 默认 18px，单行输入框一项就占 50px，十来项的表单要
    翻好几屏。那 18px 是给校验报错留的，平台的表单不用 Element 的校验（提交时

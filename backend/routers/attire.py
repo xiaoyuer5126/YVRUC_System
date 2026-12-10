@@ -19,8 +19,9 @@ from ..audit import log as audit_log
 from ..codes import insert_with_unique_code
 from ..database import db_session
 from ..deps import current_user, require_manager
+from ..locks import user_lock
 from ..models import (Activity, Enrollment, Position, Shift, User, AttireRecord,
-                      AttireTask, iso, now, uid)
+                      AttireTask, iso, now, uid, where_text)
 from ..perm import ensure_activity_manager
 from ..qrcodes import page_qr
 
@@ -50,25 +51,101 @@ def _need_attire_user_ids(db: OrmSession, activity_id: str) -> set[str]:
     return {r[0] for r in rows}
 
 
+def _attire_task(db: OrmSession, token: str) -> AttireTask:
+    task = db.query(AttireTask).filter(AttireTask.token == token.upper()).first()
+    if task is None:
+        raise HTTPException(404, "服装码无效")
+    return task
+
+
+def _positions_text(db: OrmSession, activity_id: str,
+                    user_ids: set[str]) -> dict[str, str]:
+    """每个人在本活动里领服装的岗位，「场次·岗位」，同名的只写一次。
+
+    下拉里同名同学靠它区分；一人报了两个统一发放的岗位就都写上。
+    """
+    rows = (db.query(Enrollment.user_id, Shift, Position)
+            .join(Position, Enrollment.position_id == Position.id)
+            .join(Shift, Enrollment.shift_id == Shift.id)
+            .filter(Enrollment.activity_id == activity_id,
+                    Enrollment.user_id.in_(user_ids),
+                    Enrollment.status == "enrolled",
+                    Position.attire == "issued")
+            .order_by(Shift.sort, Position.sort).all())
+    out: dict[str, list[str]] = {}
+    for user_id, shift, pos in rows:
+        label = where_text(shift, pos)
+        if label not in out.setdefault(user_id, []):
+            out[user_id].append(label)
+    return {k: "、".join(v) for k, v in out.items()}
+
+
+def _my_group_user_ids(db: OrmSession, activity_id: str, user: User) -> set[str]:
+    """user 作为组长管着的组员（同一岗位组里正式报上的人，不含自己）。不是组长为空。"""
+    from .. import enroll_logic as logic
+
+    ids: set[str] = set()
+    for enr in (db.query(Enrollment)
+                .filter(Enrollment.activity_id == activity_id,
+                        Enrollment.user_id == user.id,
+                        Enrollment.status == "enrolled",
+                        Enrollment.is_leader.is_(True),
+                        Enrollment.position_id.isnot(None)).all()):
+        position = db.get(Position, enr.position_id)
+        if position is None:
+            continue
+        pids = [p.id for p in logic.group_positions(db, position)]
+        ids |= {r[0] for r in db.query(Enrollment.user_id)
+                .filter(Enrollment.position_id.in_(pids),
+                        Enrollment.status == "enrolled").all()}
+    ids.discard(user.id)
+    return ids
+
+
+def _proxy_candidates(db: OrmSession, task: AttireTask, user: User) -> set[str]:
+    """这张码此刻能替谁登记：本活动需要领服装的人里，除了自己——
+    领取码：手上没有服装的（没领过，或领过又还了，与本人扫码可再领一致）；
+    归还码：领了还没还的。"""
+    need = _need_attire_user_ids(db, task.activity_id) - {user.id}
+    holding = {r.user_id for r in db.query(AttireRecord)
+               .filter(AttireRecord.activity_id == task.activity_id,
+                       AttireRecord.returned_at.is_(None)).all()}
+    return need - holding if task.action == "take" else need & holding
+
+
+def _proxy_options(db: OrmSession, task: AttireTask, user: User) -> list[dict]:
+    ids = _proxy_candidates(db, task, user)
+    if not ids:
+        return []
+    mine = _my_group_user_ids(db, task.activity_id, user)
+    where = _positions_text(db, task.activity_id, ids)
+    users = db.query(User).filter(User.id.in_(ids)).all()
+    # 姓名的拼音顺序由前端排（浏览器有中文排序规则，库里没有）
+    return [{"user_id": u.id, "name": u.name, "position": where.get(u.id, ""),
+             "mine": u.id in mine} for u in users]
+
+
 # ======================= 学生扫码 =======================
 
 @router.get("/task/{token}")
 def task_info(token: str, db: OrmSession = Depends(db_session),
               user: User = Depends(current_user)):
-    task = db.query(AttireTask).filter(AttireTask.token == token.upper()).first()
-    if task is None:
-        raise HTTPException(404, "服装码无效")
+    task = _attire_task(db, token)
     act = db.get(Activity, task.activity_id)
     rec = (db.query(AttireRecord)
            .filter(AttireRecord.activity_id == task.activity_id,
                    AttireRecord.user_id == user.id).first())
+    need_attire = user.id in _need_attire_user_ids(db, task.activity_id)
     return {
         "activity_title": act.title if act else "",
         "action": task.action, "action_label": task.action_label(),
         "active": task.active,
-        "need_attire": user.id in _need_attire_user_ids(db, task.activity_id),
+        "need_attire": need_attire,
         "taken_at": iso(rec.taken_at) if rec else None,
         "returned_at": iso(rec.returned_at) if rec and rec.returned_at else None,
+        # 替同学登记的候选：自己能扫这张码（需要领服装、码开着）才给
+        "proxy_options": (_proxy_options(db, task, user)
+                          if need_attire and task.active else []),
     }
 
 
@@ -76,13 +153,13 @@ def task_info(token: str, db: OrmSession = Depends(db_session),
 def scan(token: str, db: OrmSession = Depends(db_session),
          user: User = Depends(current_user)):
     """扫码领取／归还。码本身已经指明了动作，不需要再传任何东西。"""
-    task = db.query(AttireTask).filter(AttireTask.token == token.upper()).first()
-    if task is None:
-        raise HTTPException(404, "服装码无效")
+    task = _attire_task(db, token)
     if not task.active:
         raise HTTPException(409, "该服装码已关闭")
     if user.id not in _need_attire_user_ids(db, task.activity_id):
         raise HTTPException(403, "您在本活动的服装不由平台统一发放")
+    # 和别人替他代登的请求排队：两边同时看到「没有记录」会各插一条撞唯一索引
+    user_lock(db, user.id)
 
     rec = (db.query(AttireRecord)
            .filter(AttireRecord.activity_id == task.activity_id,
@@ -92,6 +169,8 @@ def scan(token: str, db: OrmSession = Depends(db_session),
             raise HTTPException(409, "您已经领过服装了")
         if rec is not None:       # 还过又来领：同一场活动允许再领一次
             rec.taken_at = now()
+            rec.taken_by = None
+            rec.taken_method = "scan"
             rec.returned_at = None
             rec.returned_by = None
             rec.returned_method = ""
@@ -107,9 +186,102 @@ def scan(token: str, db: OrmSession = Depends(db_session),
     if rec.returned_at is not None:
         raise HTTPException(409, "您已经归还过了")
     rec.returned_at = now()
+    rec.returned_by = None
     rec.returned_method = "scan"
     db.commit()
     return {"ok": True, "action": "return", "message": "服装已归还，感谢参与"}
+
+
+class ProxyBody(BaseModel):
+    user_ids: list[str]
+
+
+@router.post("/scan/{token}/proxy")
+def scan_proxy(token: str, body: ProxyBody, db: OrmSession = Depends(db_session),
+               user: User = Depends(current_user)):
+    """替同学登记：扫码的人替同一活动里需要领服装的同学登记领取或归还，可多选。
+
+    代登的人自己得能扫这张码（需要领服装、码开着），被代登的人按码的动作
+    限在 _proxy_candidates 那批里。台账记下是谁代登的，被代登的人收到通知，
+    登记错了本人能马上发现。
+    """
+    from ..integrations import msgcenter
+
+    task = _attire_task(db, token)
+    if not task.active:
+        raise HTTPException(409, "该服装码已关闭")
+    if user.id not in _need_attire_user_ids(db, task.activity_id):
+        raise HTTPException(403, "您在本活动的服装不由平台统一发放")
+    ids = list(dict.fromkeys(i for i in body.user_ids if i and i != user.id))
+    if not ids:
+        raise HTTPException(400, "未选择志愿者")
+
+    # 按 id 顺序逐个上锁，和本人扫码、别人同时代登排成队；锁到之后再算候选，
+    # 前一个请求刚登记过的人这时已经不在里面了
+    for i in sorted(ids):
+        user_lock(db, i)
+    allowed = _proxy_candidates(db, task, user)
+    users = {u.id: u for u in db.query(User).filter(User.id.in_(ids)).all()}
+    recs = {r.user_id: r for r in db.query(AttireRecord)
+            .filter(AttireRecord.activity_id == task.activity_id,
+                    AttireRecord.user_id.in_(ids)).all()}
+    taking = task.action == "take"
+    done: list[User] = []
+    skipped: list[str] = []
+    for i in ids:
+        u = users.get(i)
+        if u is None:
+            continue
+        if i not in allowed:
+            skipped.append(u.name)
+            continue
+        rec = recs.get(i)
+        if taking:
+            if rec is None:
+                rec = AttireRecord(id=uid("atr"), activity_id=task.activity_id,
+                                   user_id=i)
+                db.add(rec)
+            rec.taken_at = now()
+            rec.taken_by = user.id
+            rec.taken_method = "proxy"
+            rec.returned_at = None
+            rec.returned_by = None
+            rec.returned_method = ""
+        else:
+            rec.returned_at = now()
+            rec.returned_by = user.id
+            rec.returned_method = "proxy"
+        done.append(u)
+
+    label = task.action_label()
+    if not done and not skipped:        # 选的人都不是平台上的用户
+        raise HTTPException(400, "未选择志愿者")
+    if not done:
+        raise HTTPException(409, PROXY_SKIP_MSG.format(
+            names="、".join(skipped), reason=PROXY_SKIP_REASON[task.action]))
+    act = db.get(Activity, task.activity_id)
+    title = act.title if act else ""
+    for u in done:
+        msgcenter.send_user(db, u, "custom", data={"activity_id": task.activity_id},
+                            title=f"志愿服装已代登记｜{title}",
+                            content=f"{user.name}已替你登记{label}志愿服装。"
+                                    f"如有误，请联系活动负责人。")
+    names = "、".join(u.name for u in done)
+    audit_log(db, actor=user, action="manual_checkin", target_type="attire",
+              target_id=task.activity_id, target_label=title,
+              activity_id=task.activity_id,
+              summary=f"替 {len(done)} 位同学登记{label}服装：{names}")
+    db.commit()
+    return {"ok": True, "action": task.action, "done": len(done),
+            "skipped": skipped,
+            "skipped_text": (PROXY_SKIP_MSG.format(
+                names="、".join(skipped), reason=PROXY_SKIP_REASON[task.action])
+                if skipped else "")}
+
+
+# 选的人在提交前被别人登记了（两人同时代登、本人刚扫过）：其余照登，这几位说一声
+PROXY_SKIP_MSG = "{names}未登记：{reason}"
+PROXY_SKIP_REASON = {"take": "已有领取记录", "return": "已归还"}
 
 
 @router.get("/qr.svg", response_class=Response)
@@ -163,6 +335,16 @@ def attire_board(activity_id: str, db: OrmSession = Depends(db_session),
              for t in db.query(AttireTask)
              .filter(AttireTask.activity_id == activity_id).all()}
 
+    # 代登人姓名：台账「领取 / 归还」列写「由某某代登」，出了错能找到人
+    proxy_ids = {x for r in recs.values() for x, m in
+                 ((r.taken_by, r.taken_method), (r.returned_by, r.returned_method))
+                 if x and m == "proxy"}
+    proxy_names = {u.id: u.name for u in
+                   db.query(User).filter(User.id.in_(proxy_ids)).all()} if proxy_ids else {}
+
+    def proxy_of(by: str | None, method: str) -> str:
+        return proxy_names.get(by, "") if method == "proxy" else ""
+
     items = []
     for uid_ in need | set(recs):
         u = db.get(User, uid_)
@@ -182,6 +364,9 @@ def attire_board(activity_id: str, db: OrmSession = Depends(db_session),
             "returned": bool(r and r.returned_at),
             "taken_at": iso(r.taken_at) if r else None,
             "returned_at": iso(r.returned_at) if r and r.returned_at else None,
+            "taken_proxy": proxy_of(r.taken_by, r.taken_method) if r else "",
+            "returned_proxy": (proxy_of(r.returned_by, r.returned_method)
+                               if r and r.returned_at else ""),
         })
     items.sort(key=lambda x: (x["returned"], not x["taken"], x["name"]))
     taken = sum(1 for x in items if x["taken"])
@@ -233,7 +418,10 @@ def attire_batch(activity_id: str, body: AttireOpBody,
                 db.add(rec)
             else:
                 rec.taken_at = now()
+                rec.taken_by = user.id
+                rec.taken_method = "manual"
                 rec.returned_at = None
+                rec.returned_by = None
                 rec.returned_method = ""
         elif body.action == "return":
             if rec is None:
