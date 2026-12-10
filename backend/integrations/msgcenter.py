@@ -181,7 +181,7 @@ TEMPLATE_PAGE: dict[str, str] = {
 }
 
 # data.route 能直接当页面路径的取值。名单外的不猜，认错页面比不跳更糟。
-ROUTE_PAGES = ("hours", "approvals", "feedback")
+ROUTE_PAGES = ("hours", "approvals", "feedback", "credit")
 # 不能直接当路径的落点。反馈回复是弹窗不是页面：去消息中心，前端读到这个
 # 查询串再把「我的反馈」弹窗打开。少了它，这条通知点开只是标已读。
 # 志愿反馈的处理端是「意见反馈」页的「志愿活动反馈」页签。

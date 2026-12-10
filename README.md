@@ -219,6 +219,7 @@ nginx 看到的是网关地址。nginx 只信 `.env` 里 `YVRUC_GATEWAY_CIDR`（
 | `YVRUC_EXPOSE_DOCS` | 设为 `1` 才暴露 `/docs` 与 `/openapi.json`，默认关闭 |
 | `YVRUC_TIANDITU_TK_SERVER` | 天地图**服务端** tk：管理端地图瓦片转发 + 地名搜索。要在天地图后台登记服务器公网出口 IP；只在后端用，不进前端。留空 = 地图只显示点和圈 |
 | `YVRUC_TIANDITU_DAILY_LIMIT` | 每天向天地图取瓦片的上限，默认 10000（天地图给的额度），到上限直接 503 |
+| `YVRUC_BV2008_BASE_URL` | 志愿北京网址，学分认定导入用，默认 `https://www.bv2008.cn`，一般不用填 |
 | `YVRUC_AI_API_KEY` | 智能起草（活动管理右下角的按钮）用的 key，留空则按钮不出现。贴进去的原文、上传的附件会发给这家服务 |
 | `YVRUC_AI_BASE_URL` / `YVRUC_AI_MODEL` | OpenAI 兼容接口的地址与模型，默认 `https://api.deepseek.com` / `deepseek-flash`（附件里的图片要模型能识图） |
 | `YVRUC_AI_TIMEOUT` | 一次起草最多等几秒，默认 90 |
