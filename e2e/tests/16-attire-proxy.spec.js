@@ -26,10 +26,13 @@ test('志愿者：扫领取码后替同学登记领取', async ({ asUser }) => {
   await page.goto(`/attire/${takeToken}`)
   const box = page.locator('[data-test=attire-proxy]')
   await expect(box).toContainText('替同学登记')
+  // 默认收起：只有标题一行，点开才有选人框
+  await expect(box.locator('.el-select')).toBeHidden()
+  await box.locator('.proxy-title').click()
   await box.locator('.el-select').click()
   await page.locator('.el-select-dropdown:visible .el-select-dropdown__item')
     .filter({ hasText: `${target.user.name} · ` }).first().click()
-  await box.locator('.proxy-title').click()       // 收起下拉
+  await page.locator('.scan-card h2').click()     // 收起下拉（点标题会把整块收起）
   await box.getByRole('button', { name: '确认登记' }).click()
   await toast(page, '已为 1 人登记领取')
   // 登记过的人不再出现在候选里

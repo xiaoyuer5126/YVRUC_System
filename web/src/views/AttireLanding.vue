@@ -31,29 +31,36 @@
         </el-result>
 
         <!-- 替同学登记：现场常是一个人捧着一摞衣服替整组领、替整组还。
-             只列这张码此刻能登记的人；组长的组员单独一组排在前面 -->
+             只列这张码此刻能登记的人；组长的组员单独一组排在前面。
+             默认收起只留一行标题，本人登记按钮才是这页的主角，点标题再展开 -->
         <div v-if="proxyOpts.length" class="proxy" data-test="attire-proxy">
-          <h3 class="proxy-title">{{ t('替同学登记') }}</h3>
-          <el-select v-model="proxySel" multiple filterable size="large"
-                     :placeholder="t('选择同学（可多选）')" style="width:100%">
-            <template v-if="mine.length">
-              <el-option-group :label="t('我的组员')">
-                <el-option v-for="o in mine" :key="o.user_id" :value="o.user_id"
-                           :label="optLabel(o)" />
-              </el-option-group>
-              <el-option-group :label="t('其他同学')">
-                <el-option v-for="o in others" :key="o.user_id" :value="o.user_id"
-                           :label="optLabel(o)" />
-              </el-option-group>
-            </template>
-            <el-option v-else v-for="o in others" :key="o.user_id" :value="o.user_id"
-                       :label="optLabel(o)" />
-          </el-select>
-          <el-button :type="task.action === 'take' ? 'primary' : 'warning'" size="large"
-                     style="width:100%;margin-top:12px"
-                     :disabled="!proxySel.length" :loading="proxyBusy" @click="doProxy">
-            {{ t('确认登记') }}
-          </el-button>
+          <button type="button" class="proxy-title" :aria-expanded="proxyOpen"
+                  @click="proxyOpen = !proxyOpen">
+            <span>{{ t('替同学登记') }}</span>
+            <el-icon class="proxy-arrow" :class="{ open: proxyOpen }"><ArrowRight /></el-icon>
+          </button>
+          <div v-show="proxyOpen" class="proxy-body">
+            <el-select v-model="proxySel" multiple filterable size="large"
+                       :placeholder="t('选择同学（可多选）')" style="width:100%">
+              <template v-if="mine.length">
+                <el-option-group :label="t('我的组员')">
+                  <el-option v-for="o in mine" :key="o.user_id" :value="o.user_id"
+                             :label="optLabel(o)" />
+                </el-option-group>
+                <el-option-group :label="t('其他同学')">
+                  <el-option v-for="o in others" :key="o.user_id" :value="o.user_id"
+                             :label="optLabel(o)" />
+                </el-option-group>
+              </template>
+              <el-option v-else v-for="o in others" :key="o.user_id" :value="o.user_id"
+                         :label="optLabel(o)" />
+            </el-select>
+            <el-button :type="task.action === 'take' ? 'primary' : 'warning'" size="large"
+                       style="width:100%;margin-top:12px"
+                       :disabled="!proxySel.length" :loading="proxyBusy" @click="doProxy">
+              {{ t('确认登记') }}
+            </el-button>
+          </div>
         </div>
       </template>
       <el-result v-else-if="!loading" icon="warning" :title="t('此码无效')"
@@ -66,6 +73,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { ArrowRight } from '@element-plus/icons-vue'
 import { api, fmtDT } from '../api'
 import { auth } from '../store'
 import { t } from '../i18n'
@@ -123,6 +131,7 @@ const proxyOpts = computed(() => [...(task.value?.proxy_options || [])].sort(byN
 const mine = computed(() => proxyOpts.value.filter(o => o.mine))
 const others = computed(() => proxyOpts.value.filter(o => !o.mine))
 const optLabel = o => (o.position ? `${o.name} · ${o.position}` : o.name)
+const proxyOpen = ref(false)
 const proxySel = ref([])
 const proxyBusy = ref(false)
 
@@ -157,5 +166,10 @@ async function doScan() {
 .foot { margin-top: 16px; line-height: 1.6; }
 .proxy { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--el-border-color-lighter);
          text-align: left; }
-.proxy-title { margin: 0 0 8px; font-size: 15px; }
+.proxy-title { display: flex; align-items: center; justify-content: space-between; width: 100%;
+               padding: 0; border: 0; background: none; cursor: pointer;
+               font-size: 15px; color: var(--el-text-color-regular); }
+.proxy-arrow { transition: transform .2s; }
+.proxy-arrow.open { transform: rotate(90deg); }
+.proxy-body { margin-top: 8px; }
 </style>
