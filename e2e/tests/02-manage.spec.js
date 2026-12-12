@@ -218,3 +218,15 @@ test('生成签到码：签到管理里给统一分配的那一批生成', async
   await toast(page, '已生成签到码')
   await expect(page.getByRole('button', { name: /二维码/ }).first()).toBeVisible()
 })
+
+test('补发签退提醒：确认后发送，按结果提示', async ({ asUser }) => {
+  const id = await activityId(admin, '图书馆图书整理周·周六专场')
+  const page = await asUser(ADMIN_ID, 'admin')
+  await page.goto(`/manage/${id}?tab=checkin`)
+  await page.getByRole('button', { name: '补发签退提醒' }).click()
+  await expect(page.locator('.el-message-box:visible')
+    .filter({ hasText: '全部签到码上已签到、尚未签退' })).toBeVisible()
+  await confirmBox(page, '发送')
+  // 演示数据里有没有人签着到不一定：发出去或说暂无，都要有结果提示
+  await toast(page, '尚未签退的志愿者')
+})
