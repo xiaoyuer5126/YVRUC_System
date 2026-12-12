@@ -208,7 +208,7 @@ def auto_advance_activities(db: OrmSession) -> int:
         end = finish_at(db, act, span)
         if act.status == "closed" and end and t > end:
             _advance(db, act, "finished", "finish",
-                     f"全部岗位与签到码已于 {end:%Y-%m-%d %H:%M} 结束，系统自动结束活动")
+                     f"全部岗位已结束、签到码已截止（{end:%Y-%m-%d %H:%M}），系统自动结束活动。")
             notify_finished(db, act)
             changed += 1
     if changed:
