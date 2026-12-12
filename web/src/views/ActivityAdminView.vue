@@ -1606,7 +1606,7 @@
           <el-input v-model="stationForm.leader_task" maxlength="256" show-word-limit
                     placeholder="组长要带队做什么：如 带队进场、清点人数、结束后对账" />
           <div v-if="stationForm.group_name?.trim()" class="dim">
-            一个岗位组共用组长人数、自动设置和这一份任务：保存时会同步到本活动里同组的其他岗位
+            一个岗位组共用组长人数和自动设置组长，也共用这一份任务：保存时会同步到本活动里同组的其他岗位。
           </div>
         </el-form-item>
         <el-form-item v-if="showGroupField" label="岗位组">
