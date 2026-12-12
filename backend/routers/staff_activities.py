@@ -51,6 +51,7 @@ from ..models import (MANAGER_ROLES,
                       join_names, paren, parse_local_dt, uid, where_text)
 from ..serializers import (activity_brief, admin_status_of, answer_attachments,
                            applies_text, load_trees, published_hint)
+from .checkin import carry_over_checkin
 from .screening import answers_out
 
 router = APIRouter(prefix="/api/staff", tags=["staff"])
@@ -3892,10 +3893,13 @@ def move_enrollment(enrollment_id: str, body: MoveBody, bg: BackgroundTasks,
     队列、时段冲突都按场次算，两边都要动。统一分配场次内部换岗位不换场次，
     走的仍是一键分配那条路（assign.apply_plan）。
 
-    管理者什么都能做，只是会收到提示：乙岗位名额不够、本人不满足硬性条件、
-    已经在原岗位签到过，都先回 409，勾「强制」再发就照调并记进留痕；与本人
-    其它报名（含本活动别的岗位）时段重叠回 409（code=time_conflict），
-    带 confirm_conflict 重发。调走之后甲岗位空出的位子按候补顺序递补。
+    管理者什么都能做，只是会收到提示：乙岗位名额不够、本人不满足硬性条件，
+    都先回 409，勾「强制」再发就照调并记进留痕；与本人其它报名（含本活动
+    别的岗位）时段重叠回 409（code=time_conflict），带 confirm_conflict 重发。
+    调走之后甲岗位空出的位子按候补顺序递补。
+
+    他在甲岗位签了到还没签退的，按调岗那一刻签退甲、签到乙，之后在乙的码上
+    签退（见 checkin.carry_over_checkin）。
     """
     enr = db.get(Enrollment, enrollment_id)
     if enr is None:
@@ -3934,12 +3938,14 @@ def move_enrollment(enrollment_id: str, body: MoveBody, bg: BackgroundTasks,
             except ValueError as exc:
                 db.rollback()
                 raise HTTPException(409, str(exc))
+            moved_at = carry_over_checkin(db, enr.user_id, src, src, position, user)
             result["promoted"] = logic.fill_vacancies(db, src)
             db.commit()
         for p in src.positions:
             invalidate_gates(src.id, p.id)
         if notify_items:
             bg.add_task(_notify_assignment_bg, notify_items)
+        result["checkin_moved_at"] = moved_at.strftime("%H:%M") if moved_at else ""
         return result
 
     # 跨场次：两把场次锁按 id 排序一起拿（shift_lock 自己排序，两个请求锁
@@ -3972,12 +3978,6 @@ def move_enrollment(enrollment_id: str, body: MoveBody, bg: BackgroundTasks,
         unmet = logic.unmet_requirements(u, position)
         if unmet:
             reasons.append(f"不满足「{position.name}」的条件：{'；'.join(unmet)}")
-        # 已经在原岗位签到过的人调走，那一段时长仍按签到时的岗位记：
-        # 现场已经发生的事不能改写，但得让负责人知道
-        if db.query(CheckinRecord).filter(
-                CheckinRecord.shift_id == src.id,
-                CheckinRecord.user_id == enr.user_id).count():
-            reasons.append(f"已在「{src.name}」签到过，那一段时长仍按原岗位记")
         if reasons and not body.force:
             raise HTTPException(409, f"{u.name}：{'；'.join(reasons)}。"
                                      f"确认调岗请勾选强制")
@@ -4005,6 +4005,7 @@ def move_enrollment(enrollment_id: str, body: MoveBody, bg: BackgroundTasks,
         # 组长跟着岗位：调走就卸任，新岗位要不要他带队由负责人再指定
         enr.is_leader = False
         db.flush()
+        moved_at = carry_over_checkin(db, enr.user_id, src, dst, position, user)
         if old is not None:
             logic.on_leader_vacated(db, old.id)
         # 只对某些岗位生效的培训/彩排跟着人走（口径同 assign.apply_plan）：
@@ -4034,6 +4035,8 @@ def move_enrollment(enrollment_id: str, body: MoveBody, bg: BackgroundTasks,
                             position_time=position.time_text(),
                             position_loc=position.place(),
                             old_position=from_label,
+                            arrive_line=(MOVED_ARRIVE_LINE if moved_at
+                                         else ARRIVE_LINE),
                             group_line=msgcenter.group_line(position))
         db.commit()
     # 两边各岗位的空位在闸门之外变了：作废计数器，下一个报名按数据库重新对齐
@@ -4043,8 +4046,17 @@ def move_enrollment(enrollment_id: str, body: MoveBody, bg: BackgroundTasks,
     return {"ok": True, "enrollment_id": enr.id, "shift_id": dst.id,
             "position_id": position.id, "position_name": position.name,
             "promoted": promoted, "forced_reasons": reasons,
+            "checkin_moved_at": moved_at.strftime("%H:%M") if moved_at else "",
             "summary": f"已把 {u.name} 调到「{to_label}」"
-                       + (f"，原岗位递补 {promoted} 人" if promoted else "")}
+                       + (f"，原岗位递补 {promoted} 人" if promoted else "")
+                       + (MOVED_SUMMARY.format(time=f"{moved_at:%H:%M}")
+                          if moved_at else "")}
+
+
+# 调岗通知里「怎么到岗」那一句：他在原岗位签着到时，系统已经替他接到新岗位上
+ARRIVE_LINE = "请按新的时间地点到岗签到；"
+MOVED_ARRIVE_LINE = "系统已按调岗时间为您签退原岗位、签到新岗位，服务结束时请扫新岗位的签到码签退；"
+MOVED_SUMMARY = "；已于 {time} 签退原岗位、签到新岗位"
 
 
 def _walkin_target(db: OrmSession, shift_id: str, user: User, body: dict):

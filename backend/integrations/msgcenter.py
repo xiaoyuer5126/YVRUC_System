@@ -78,7 +78,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "岗位调整通知｜{activity}",
         "负责人已将您在「{activity}」中的岗位由「{old_position}」调整为：\n"
         "岗位：{position}\n时间：{position_time}\n地点：{position_loc}\n"
-        "请按新的时间地点到岗签到；如无法参加，请尽快联系负责人。{group_line}"),
+        "{arrive_line}如无法参加，请尽快联系负责人。{group_line}"),
     # 岗位设了（或换了）岗位群码，管理者选择通知岗位上已报上名的人
     "position_group_qr": (
         "请加入岗位群｜{activity}",

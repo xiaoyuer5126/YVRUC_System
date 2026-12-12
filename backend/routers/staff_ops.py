@@ -37,7 +37,7 @@ from ..models import (Activity, ActivitySubscription, CheckinGeo, CheckinRecord,
                       join_names, span_text, uid)
 from ..serializers import (applies_text, iso_of, recruit_scope_phrase,
                            reg_started)
-from .checkin import (active_period, checkout_open, find_record,
+from .checkin import (MOVED, active_period, checkout_open, find_record,
                       group_head, group_tasks, tasks_of_user)
 from .geo import tiles_configured
 
@@ -1476,9 +1476,16 @@ def shift_hours(rec: CheckinRecord, g: Shift, period, t: datetime,
     if g.hours_mode == "none":
         return 0.0, "", None, None
     if g.hours_mode == "fixed":
-        # 到场即按这一段时长：写这一段的起止，不写他实际几点到的
-        return ((period.end_time - period.start_time).total_seconds() / 3600, "",
-                period.start_time, period.end_time)
+        # 到场即按这一段时长：写这一段的起止，不写他实际几点到的。
+        # 中途调岗的那一头按调岗时刻切开（见 checkin.carry_over_checkin）：
+        # 原岗位记到调岗为止，新岗位从调岗起算，两边合起来不会重复记
+        start = (max(rec.checkin_at, period.start_time)
+                 if rec.method == MOVED else period.start_time)
+        end = (min(rec.checkout_at, period.end_time)
+               if rec.checkout_method == MOVED and rec.checkout_at
+               else period.end_time)
+        end = max(start, end)
+        return (end - start).total_seconds() / 3600, "", start, end
     checkout, kind = effective_checkout(rec, g, still_open, fallback)
     if checkout is None:
         end = min(t, fallback)
