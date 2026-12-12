@@ -179,6 +179,67 @@ def test_领过又还了的人不再被催领取(client, admin, db, attire_activ
     assert r.status_code == 400 and "已经领了" in r.json()["detail"]
 
 
+def test_台账卡片口径_应领等于已领加未领_退出的人仍算未归还(
+        client, admin, db, attire_activity, take_student):
+    """2026-12-12 四六级考务：应领 109、已领 109、未归还 109，筛「未领取」却有 1 人。
+
+    原因是「已领」把领了衣服又退出的人也算进去了。现在「已领」「未领」只算应领的人，
+    「已归还」「未归还」算所有领过衣服的人，未归还里单独数出已退出的。
+    """
+    act, a, b = attire_activity
+    need = db.query(Position).filter(Position.name == "引导",
+                                     Position.attire == "issued").join(
+        Shift, Position.shift_id == Shift.id).filter(
+        Shift.activity_id == act.id).one()
+    plain = db.query(Position).filter(Position.shift_id == need.shift_id,
+                                      Position.attire == "own").one()
+    # 再报三人到统一发放的岗位：c 领了后退出，d 领了后被调到自备岗位，e 还没领
+    c, d, e = (student_row(db, take_student()) for _ in range(3))
+    enr = {}
+    for u in (c, d, e):
+        enr[u.id] = Enrollment(id=uid("enr"), activity_id=act.id,
+                               shift_id=need.shift_id, user_id=u.id,
+                               position_id=need.id, status="enrolled",
+                               joined_at=now())
+        db.add(enr[u.id])
+    db.commit()
+    _tokens(client, admin, act)
+    url = f"/api/staff/activities/{act.id}/attire"
+
+    d0 = client.get(url, headers=admin).json()
+    assert (d0["expected"], d0["received"], d0["not_taken"],
+            d0["returned"], d0["outstanding"], d0["outstanding_withdrawn"]) \
+        == (4, 0, 4, 0, 0, 0)
+
+    r = client.post(f"{url}/batch", headers=admin,
+                    json={"action": "take",
+                          "student_ids": [a.student_id, c.student_id, d.student_id]})
+    assert r.json()["done"] == 3
+    client.post(f"{url}/batch", headers=admin,
+                json={"action": "return", "student_ids": [a.student_id]})
+
+    enr[c.id].status = "cancelled"          # c 退出了活动，衣服还在手上
+    enr[d.id].position_id = plain.id        # d 的岗位改成自备，衣服也还在手上
+    db.commit()
+
+    got = client.get(url, headers=admin).json()
+    # 应领只剩 a、e；a 领过（已还）、e 没领
+    assert got["expected"] == 2
+    assert got["received"] == 1 and got["not_taken"] == 1
+    assert got["expected"] == got["received"] + got["not_taken"]
+    # 未归还算 c、d 两人，其中已退出的只有 c
+    assert got["returned"] == 1 and got["outstanding"] == 2
+    assert got["outstanding_withdrawn"] == 1
+
+    rows = {x["student_id"]: x for x in got["items"]}
+    assert rows[c.student_id]["withdrawn"] is True
+    assert rows[c.student_id]["position"] == ""
+    assert rows[d.student_id]["withdrawn"] is False
+    assert rows[d.student_id]["position"] == "内勤"
+    assert rows[e.student_id]["withdrawn"] is False
+    assert b.student_id not in rows             # 自备岗位、没领过的人不进台账
+
+
 def test_非本活动管理者看不到台账(client, initiator, attire_activity):
     act, _a, _b = attire_activity
     assert client.get(f"/api/staff/activities/{act.id}/attire",

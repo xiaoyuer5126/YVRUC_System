@@ -359,6 +359,8 @@ def attire_board(activity_id: str, db: OrmSession = Depends(db_session),
         items.append({
             "name": u.name, "student_id": u.student_id, "college": u.college,
             "position": enr[1].name if enr else "",
+            # 领了衣服后退出了本活动的人：岗位一栏写「已退出」，未归还里单独数出来
+            "withdrawn": enr is None,
             "expected": uid_ in need,
             "taken": r is not None and r.returned_at is None,
             "returned": bool(r and r.returned_at),
@@ -371,11 +373,17 @@ def attire_board(activity_id: str, db: OrmSession = Depends(db_session),
     items.sort(key=lambda x: (x["returned"], not x["taken"], x["name"]))
     taken = sum(1 for x in items if x["taken"])
     returned = sum(1 for x in items if x["returned"])
+    # 卡片口径：「已领」「未领」只算应领的人，保证 应领 = 已领 + 未领；
+    # 「已归还」「未归还」算所有领过衣服的人，含领了之后退出、或岗位改成自备的人，
+    # 这些人的衣服同样要追回来
     # 未领取：岗位统一发放服装、但既没在领也没还过的人
     not_taken = sum(1 for x in items
                     if x["expected"] and not x["taken"] and not x["returned"])
+    outstanding_withdrawn = sum(1 for x in items if x["taken"] and x["withdrawn"])
     return {"tasks": tasks, "expected": len(need), "taken": taken,
+            "received": len(need) - not_taken,
             "returned": returned, "outstanding": taken,
+            "outstanding_withdrawn": outstanding_withdrawn,
             "not_taken": not_taken, "items": items}
 
 
