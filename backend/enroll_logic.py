@@ -12,8 +12,9 @@
   · 名额账本：已报名 + 候补转正待确认（确认窗内位子给他留着）；
   · 候补按 joined_at 排队，退选释放名额 → 队首转正，2 小时确认窗口
     （夜间 23:00–8:00 不计时，且不晚于场次开始，见 promote_confirm_deadline）；
-  · 暂停、名单锁定时候补不自动顶上（见 promotion_blocked）：暂停是在调岗，
-    期间名单不动，恢复时补齐；锁定是名单已敲定，空位由管理者手动转正。
+  · 暂停报名时候补不自动顶上（见 promotion_blocked）：暂停是在调岗，期间
+    名单不动，恢复时补齐。名单确认（代码里叫 locked）不挡报名也不挡递补，
+    只决定正式报名的人这时退出记不记一次「确认后退出」（见 shift_locked）。
 
 调用容量相关函数前必须持有 locks.shift_lock(db, shift_id)，且判定与落库在同一个
 事务里（锁随事务结束而放，见 locks.py）。
@@ -564,13 +565,13 @@ class EnrollLedger(NamedTuple):
     listed: bool         # 活动此刻仍在报名中（排锁期间可能被撤回发布）
     clash: bool          # 本人已有的有效报名与 targets 里某一场时段重叠
     gone: bool           # 要报的岗位已经不在了（锁外解析之后被删掉）
-    shift_flags: tuple   # 场次此刻的暂停、锁定开关，按 SHIFT_FLAGS 的顺序
-    position_flags: tuple  # 岗位此刻的暂停、锁定开关，按 POSITION_FLAGS 的顺序
+    shift_flags: tuple   # 场次此刻的暂停开关，按 SHIFT_FLAGS 的顺序
+    position_flags: tuple  # 岗位此刻的暂停开关，按 POSITION_FLAGS 的顺序
 
 
 # 决定「收不收报名」的那几列（见 closed_reason）：报名锁里随 enroll_ledger 重读一遍
-SHIFT_FLAGS = ("enroll_paused", "list_locked", "lock_hours", "auto_lock_spent")
-POSITION_FLAGS = ("enroll_paused", "list_locked")
+SHIFT_FLAGS = ("enroll_paused",)
+POSITION_FLAGS = ("enroll_paused",)
 
 
 def enroll_ledger(db: OrmSession, activity_id: str, shift_id: str,
@@ -587,8 +588,8 @@ def enroll_ledger(db: OrmSession, activity_id: str, shift_id: str,
     「待分配」，锁外落在它上面的报名排到锁里时它可能已经没了；不看一眼就会
     撞上外键，回一个 500。
 
-    shift_flags / position_flags：暂停、锁定也不进编辑态，锁外判过的「还收报名」
-    排到锁里可能已经不成立了（负责人刚点了暂停，或者过了自动锁定时刻），
+    shift_flags / position_flags：暂停也不进编辑态，锁外判过的「还收报名」
+    排到锁里可能已经不成立了（负责人刚点了暂停），
     交给 take_flags 写回对象后再判一次。
 
     口径与下列函数逐条对齐（改其中一边要同时改另一边）：
@@ -669,7 +670,10 @@ def take_flags(shift: Shift, position: Position, ledger: EnrollLedger) -> None:
         set_committed_value(position, name, value)
 
 
-# ======================= 暂停与名单锁定 =======================
+# ======================= 暂停与名单确认 =======================
+# 名单确认在代码里沿用 locked / lock_* 的名字：开场前 lock_hours 小时自动确认，
+# 管理者也可以手动确认、取消。确认期间报名和候补递补照常，只有正式报名的人
+# 退出时记一次「确认后退出」（cancel_type=locked）。
 
 def lock_at(shift: Shift) -> datetime | None:
     """这一场自动锁定名单的时刻；不自动锁定（N = 0）为 None。"""
@@ -686,10 +690,10 @@ def auto_locked(shift: Shift, t: datetime | None = None) -> bool:
 
 
 def shift_locked(shift: Shift, t: datetime | None = None) -> bool:
-    """这一场的名单此刻是否锁定：手动锁着，或到了自动锁定时刻。
+    """这一场的名单此刻是否已确认：手动确认了，或到了自动确认时刻。
 
-    自动锁定不靠定时任务落库，每次用到时按时刻算：报名、退选、递补拿到的
-    都是这一刻的准确状态，不会因为定时任务慢了一分钟让人钻进来。
+    自动确认不靠定时任务落库，每次用到时按时刻算：退选拿到的是这一刻的准确
+    状态，定时任务慢了一分钟，那一分钟里退出的人也照样记上。
     """
     return shift.list_locked or auto_locked(shift, t)
 
@@ -702,14 +706,11 @@ def position_locked(shift: Shift, position: Position | None) -> bool:
 def closed_reason(shift: Shift, position: Position | None) -> str:
     """这一场 / 这个岗位此刻为什么不收新报名、新候补；收的话返回空串。
 
-    已开场的不在这里拦：那时锁没锁都报不进去，由报名窗口那一关说「已开场」。
+    只有暂停报名会挡；名单确认不挡。已开场的不在这里拦：那时都报不进去，
+    由报名窗口那一关说「已开场」。
     """
     if now() >= shift.start_time:
         return ""
-    if shift_locked(shift):
-        return f"「{shift.volunteer_label()}」名单已锁定，不再接受报名"
-    if position is not None and position.list_locked:
-        return f"岗位「{position.name}」名单已锁定，不再接受报名"
     if shift.enroll_paused:
         return f"「{shift.volunteer_label()}」暂停报名，请过一会儿再来看看"
     if position is not None and position.enroll_paused:
@@ -732,12 +733,12 @@ def reload_shift(db: OrmSession, shift: Shift) -> None:
 
 
 def promotion_blocked(shift: Shift, position: Position | None) -> bool:
-    """候补此刻能不能自动顶上：暂停或锁定（场次或这个岗位）时都不能。
+    """候补此刻能不能自动顶上：场次或这个岗位暂停报名时不能。
 
-    暂停是在调岗，期间名单不动，恢复时 fill_vacancies 补齐；锁定是名单已敲定，
-    空位由管理者手动转正。两者都解除才补，见 staff_activities 的暂停、锁定接口。
+    暂停是在调岗，期间名单不动，恢复时 fill_vacancies 补齐。名单确认不挡递补：
+    确认期间空出的位子照样先给排队的人，不然新来报名的人就插到了他们前面。
     """
-    return (shift.enroll_paused or position_locked(shift, position)
+    return (shift.enroll_paused
             or (position is not None and position.enroll_paused))
 
 
@@ -1082,7 +1083,7 @@ def promote_head(db: OrmSession, shift: Shift,
     """有名额释放时，把候补队首转为「待确认」，开确认窗（2 小时，夜间不计时）并通知。
 
     pick 模式下队列是按岗位分的，只提升该岗位的队首。
-    暂停、锁定时不自动提升（见 promotion_blocked）；场次开场后也不再自动提升，
+    暂停时不自动提升（见 promotion_blocked）；场次开场后也不再自动提升，
     开场后再进来的人赶不上，要不要补人由管理者手动转。
     """
     if promotion_blocked(shift, position) or now() >= shift.start_time:
@@ -1211,7 +1212,6 @@ def expire_stale_promotions(db: OrmSession, user_id: str | None = None) -> int:
     503，学生什么都没做就看到报错。分角色收窄后，锁只落在自己待确认的
     那几场，页面不再替全站背这个锅。
     """
-    from . import notify
     from .locks import shift_lock
 
     q = (db.query(Enrollment)
@@ -1250,10 +1250,6 @@ def expire_stale_promotions(db: OrmSession, user_id: str | None = None) -> int:
                 db.flush()        # 递补要按落库后的人数算（会话不自动 flush）
                 shift = db.get(Shift, sid)
                 reload_shift(db, shift)     # 锁里要判「锁没锁、停没停」，先重读
-                for enr in left:
-                    # 锁定后这个位子不会自动补上：和退选同一个口径告诉管理者
-                    notify.notify_locked_dropout_if_locked(
-                        db, enr, db.get(User, enr.user_id), what="expire")
                 promote_all(db, shift)
             db.commit()
             n += len(left)
@@ -1310,7 +1306,7 @@ def promote_all(db: OrmSession, shift: Shift) -> int:
     """把该场次所有空出名额的队列各提升一位。
 
     pick 模式下队列按岗位分，得逐个岗位看；assign 模式只有一条队。
-    暂停、锁定的场次或岗位不动（见 promotion_blocked）。
+    暂停的场次或岗位不动（见 promotion_blocked）。
     """
     if shift.needs_assign():
         # 队列排在占位岗位上，名额按整场数（见 has_room）

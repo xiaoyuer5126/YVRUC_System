@@ -184,12 +184,18 @@ def test_名单里的岗位清单带时段与统一分配标记(client, admin, r
 def test_普通岗位的候补提示不提场次(client, admin, db, roster_act):
     """一岗一场，对管理者来说它就是一个岗位。"""
     guide = db.get(Shift, roster_act["guide"].shift_id)
+    guide.enroll_paused = True
+    db.commit()
+    d = _roster(client, admin, roster_act["act"].id)
+    hit = next(g for g in d["shifts"] if g["id"] == guide.id)
+    assert "暂停" in hit["auto_promote_stop"]
+    guide.enroll_paused = False
+    # 名单确认不挡递补，不提示
     guide.list_locked = True
     db.commit()
     d = _roster(client, admin, roster_act["act"].id)
     hit = next(g for g in d["shifts"] if g["id"] == guide.id)
-    assert "名单已锁定" in hit["auto_promote_stop"]
-    guide.list_locked = False
+    assert hit["auto_promote_stop"] == ""
     for p in guide.periods:
         p.start_time = now() - timedelta(hours=2)
         p.end_time = now() - timedelta(hours=1)
@@ -197,6 +203,18 @@ def test_普通岗位的候补提示不提场次(client, admin, db, roster_act):
     d = _roster(client, admin, roster_act["act"].id)
     hit = next(g for g in d["shifts"] if g["id"] == guide.id)
     assert hit["auto_promote_stop"].startswith("岗位已开始")
+
+
+def test_没人排过候补的岗位不提示候补已结束(client, admin, db, roster_act):
+    """开场后候补自动结束，可这个岗位一个候补都没有，就不必说。"""
+    secure = db.get(Shift, roster_act["secure"].shift_id)
+    for p in secure.periods:
+        p.start_time = now() - timedelta(hours=2)
+        p.end_time = now() - timedelta(hours=1)
+    db.commit()
+    d = _roster(client, admin, roster_act["act"].id)
+    hit = next(g for g in d["shifts"] if g["id"] == secure.id)
+    assert hit["auto_promote_stop"] == ""
 
 
 def test_不共管这个活动的人看不到名单(client, initiator, roster_act):

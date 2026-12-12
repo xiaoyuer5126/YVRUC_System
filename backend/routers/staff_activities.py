@@ -2247,17 +2247,16 @@ def _toggle_target(db: OrmSession, user: User, shift_id: str | None = None,
     if g.is_attached():
         raise HTTPException(400, "培训/彩排跟着服务场次走，没有单独的报名")
     # 「截止后统一分配」的场次报名、候补都是整场一条队（排在「待分配」上），
-    # 真实岗位上只有分过去的人：单锁一个岗位，空出的位子照样被整场的候补顶上，
-    # 和「锁定后候补不自动转正」对不上
+    # 真实岗位上只有分过去的人：单停一个岗位，整场那条队照样往里补人
     if s is not None and g.needs_assign():
         raise HTTPException(400, "「截止后统一分配」的场次报名和候补都是整场一条队，"
-                                 "请对整个场次暂停或锁定")
+                                 "请对整个场次暂停报名或确认名单")
     return act, g, s
 
 
 def _reopened(db: OrmSession, g: Shift, s: Position | None) -> dict:
-    """解除暂停或锁定之后：两者都解除了就按候补顺序补齐空位；还有一项没解除，
-    候补就不动，有人在排队时提醒管理者为什么没人顶上。
+    """恢复报名之后：场次和岗位都不在暂停中就按候补顺序补齐空位；还有一层
+    在暂停，候补就不动，有人在排队时提醒管理者为什么没人顶上。
 
     调用方持有场次锁，补位和状态变化在同一个事务里提交。
     """
@@ -2268,14 +2267,9 @@ def _reopened(db: OrmSession, g: Shift, s: Position | None) -> dict:
         queue = [e for e in queue if e.position_id == s.id]
     if not any(e.status == "waitlisted" for e in queue):
         return {"promoted": 0, "hint": ""}
-    if logic.shift_locked(g):
-        why = "这一场仍在锁定中"
-    elif g.enroll_paused:
-        why = "这一场仍在暂停中"
-    else:
-        why = f"岗位「{s.name}」仍在{'锁定' if s.list_locked else '暂停'}中"
-    return {"promoted": 0,
-            "hint": f"{why}，候补要等暂停和锁定都解除后才会补位。"}
+    why = ("这一场仍在暂停中" if g.enroll_paused
+           else f"岗位「{s.name}」仍在暂停中")
+    return {"promoted": 0, "hint": f"{why}，恢复报名后候补才会补位。"}
 
 
 def _shift_word(g: Shift) -> str:
@@ -2340,16 +2334,19 @@ def pause_position(position_id: str, body: PauseBody,
     return {"ok": True, "paused": s.enroll_paused, **out}
 
 
+# 名单确认开关的动作词：留痕里写「确认」「取消确认」
+LOCK_VERB = {True: "确认", False: "取消确认"}
+
+
 @router.post("/shifts/{shift_id}/lock")
 def lock_shift(shift_id: str, body: LockBody,
                db: OrmSession = Depends(db_session),
                user: User = Depends(require_manager)):
-    """手动锁定 / 解锁一个场次的名单。
+    """手动确认 / 取消确认一个场次的名单。
 
-    锁定后名单视为基本敲定：不收新报名、新候补，候补不自动顶上（管理者手动
-    转正），此时退出的志愿者记一次「锁定后退出」。解锁时按候补顺序补齐空位；
-    报名没截止的话，同时重新收新报名和新候补。不进编辑态，不通知志愿者；
-    锁上时还缺组长的组提醒管理者一次（见 logic.notify_shift_leader_vacancies）。
+    确认后报名和候补递补照常，正式报名的人此时退出记一次「确认后退出」。
+    不进编辑态，不通知志愿者；确认时还缺组长的组提醒管理者一次（见
+    logic.notify_shift_leader_vacancies）。
     """
     act, g, _ = _toggle_target(db, user, shift_id=shift_id)
     db.commit()
@@ -2359,8 +2356,8 @@ def lock_shift(shift_id: str, body: LockBody,
         logic.set_shift_locked(g, body.locked)
         if body.locked and not was_locked:
             logic.notify_shift_leader_vacancies(db, g)
-        out = _toggle_done(db, user, act, g, None, not body.locked,
-                           f"{'锁定' if body.locked else '解锁'}"
+        out = _toggle_done(db, user, act, g, None, False,
+                           f"{LOCK_VERB[body.locked]}"
                            f"{_shift_word(g)}「{g.name}」的名单")
     return {"ok": True, "locked": logic.shift_locked(g), **out}
 
@@ -2369,14 +2366,14 @@ def lock_shift(shift_id: str, body: LockBody,
 def lock_position(position_id: str, body: LockBody,
                   db: OrmSession = Depends(db_session),
                   user: User = Depends(require_manager)):
-    """手动锁定 / 解锁一个岗位的名单，口径同 lock_shift。岗位没有自动锁定。"""
+    """手动确认 / 取消确认一个岗位的名单，口径同 lock_shift。岗位没有自动确认。"""
     act, g, s = _toggle_target(db, user, position_id=position_id)
     db.commit()
     with shift_lock(db, g.id):
         logic.reload_shift(db, g)
         s.list_locked = body.locked
-        out = _toggle_done(db, user, act, g, s, not body.locked,
-                           f"{'锁定' if body.locked else '解锁'}岗位「{s.name}」的名单")
+        out = _toggle_done(db, user, act, g, s, False,
+                           f"{LOCK_VERB[body.locked]}岗位「{s.name}」的名单")
     return {"ok": True, "locked": s.list_locked, **out}
 
 
@@ -2470,10 +2467,10 @@ def pause_all(activity_id: str, body: PauseBody,
 def lock_all(activity_id: str, body: LockBody,
              db: OrmSession = Depends(db_session),
              user: User = Depends(require_manager)):
-    """一次锁定 / 解锁本活动全部岗位的名单，规则同 lock_shift。
+    """一次确认 / 取消确认本活动全部岗位的名单，规则同 lock_shift。
 
-    缺组长的组合成一条提醒管理者（发给管理者的活动通知一律一个活动一条）；
-    解锁时逐场按候补顺序补齐空位，汇总成一条留痕。
+    缺组长的组合成一条提醒管理者（发给管理者的活动通知一律一个活动一条），
+    汇总成一条留痕。
     """
     act, shifts = _toggle_all_target(db, user, activity_id)
     db.commit()
@@ -2488,15 +2485,9 @@ def lock_all(activity_id: str, body: LockBody,
         db.flush()
         if labels:
             logic.send_leader_vacancy(db, act.id, labels)
-        if not body.locked:
-            for g in shifts:
-                out = _reopened(db, g, None)
-                promoted += out["promoted"]
-                if out["hint"]:
-                    hints.append(f"「{g.name}」：{out['hint']}")
         out = _toggle_all_done(
             db, user, act, shifts,
-            f"{'锁定' if body.locked else '解锁'}全部岗位的名单"
+            f"{LOCK_VERB[body.locked]}全部岗位的名单"
             f"（{len(shifts)} 个）", promoted, hints)
     return {"locked": body.locked, **out}
 
@@ -3597,8 +3588,14 @@ def _roster_position(p: Position, g: Shift, occ: logic.Occupancy,
     }
 
 
-def _roster_shift(act: Activity, g: Shift, occ: logic.Occupancy) -> dict:
-    """名单上这一场的概况：名额、此刻的候补状态。"""
+def _roster_shift(act: Activity, g: Shift, occ: logic.Occupancy,
+                  queued: set[str]) -> dict:
+    """名单上这一场的概况：名额、此刻的候补状态。
+
+    queued 是有人排过候补的场次：还在排的，或开场时候补自动结束的。没人排过
+    候补的场次不说「候补为什么不顶上」——候补队列那一栏会列出一长串
+    「已开始，候补已自动结束」，可这些岗位一个候补都没有。
+    """
     return {"id": g.id, "name": g.name, "time_text": g.span_text(),
             "capacity": g.total_capacity(), "needs_assign": g.needs_assign(),
             "mode": g.mode, "mode_label": g.mode_label(),
@@ -3607,7 +3604,20 @@ def _roster_shift(act: Activity, g: Shift, occ: logic.Occupancy) -> dict:
             "start_time": iso(g.start_time),
             "days": _shift_days(g),
             # 候补为什么此刻不会自动顶上；空串 = 照常递补
-            "auto_promote_stop": _promote_stop_reason(g)}
+            "auto_promote_stop": (_promote_stop_reason(g)
+                                  if g.id in queued else "")}
+
+
+def _queued_shifts(db: OrmSession, shift_ids: list[str]) -> set[str]:
+    """这几场里有人排过候补的：此刻在排（含待确认转正），或开场时候补自动结束。"""
+    if not shift_ids:
+        return set()
+    rows = (db.query(Enrollment.shift_id)
+            .filter(Enrollment.shift_id.in_(shift_ids),
+                    or_(Enrollment.status.in_(("waitlisted", "pending_confirm")),
+                        Enrollment.cancel_type == "unfilled"))
+            .distinct().all())
+    return {r[0] for r in rows}
 
 
 @router.get("/activities/{activity_id}/roster")
@@ -3627,7 +3637,8 @@ def activity_roster(activity_id: str, db: OrmSession = Depends(db_session),
     shifts = act.main_shifts()
     occ = logic.Occupancy(db, act.id)
     out = _roster_payload(db, act, shifts, occ)
-    out["shifts"] = [_roster_shift(act, g, occ) for g in shifts]
+    queued = _queued_shifts(db, [g.id for g in shifts])
+    out["shifts"] = [_roster_shift(act, g, occ, queued) for g in shifts]
     return out
 
 
@@ -3640,7 +3651,7 @@ def roster(shift_id: str, db: OrmSession = Depends(db_session),
     act = db.get(Activity, g.activity_id)
     occ = logic.Occupancy(db, act.id)
     out = _roster_payload(db, act, [g], occ)
-    out["shift"] = _roster_shift(act, g, occ)
+    out["shift"] = _roster_shift(act, g, occ, _queued_shifts(db, [g.id]))
     out["auto_promote_stop"] = out["shift"]["auto_promote_stop"]
     return out
 
@@ -3653,18 +3664,12 @@ def _promote_stop_reason(g: Shift) -> str:
     word = _shift_word(g)
     if now() >= g.start_time:
         return f"{word}已开始，候补已自动结束，需要补人请用补招"
-    if logic.shift_locked(g):
-        return "因名单已锁定，停止候补自动转正，如需补人请在志愿者管理页面手动转正"
     if g.enroll_paused:
         return "报名暂停中，候补暂不顶上，恢复报名时按顺序补齐空位"
-    locked = [p.name for p in g.positions if p.list_locked]
-    paused = [p.name for p in g.positions if p.enroll_paused and not p.list_locked]
-    parts = []
-    if locked:
-        parts.append(f"岗位{'、'.join(locked)}名单已锁定，停止候补自动转正，需要补人请手动转正")
+    paused = [p.name for p in g.positions if p.enroll_paused]
     if paused:
-        parts.append(f"岗位{'、'.join(paused)}暂停中，恢复时按顺序补齐")
-    return "；".join(parts)
+        return f"岗位{'、'.join(paused)}暂停中，恢复时按顺序补齐"
+    return ""
 
 
 def _status_label(enr: Enrollment) -> str:
@@ -3678,7 +3683,7 @@ def promote_manually(enrollment_id: str, db: OrmSession = Depends(db_session),
                      user: User = Depends(require_manager)):
     """管理者手动为候补开确认窗。
 
-    名单锁定、暂停报名时候补不会自动顶上（见 enroll_logic.promotion_blocked），
+    暂停报名时候补不会自动顶上（见 enroll_logic.promotion_blocked），
     要不要补人由负责人判断，但来不来仍由本人定：和自动递补一样开确认窗
     （2 小时、夜间不计时，不晚于场次开始，见 enroll_logic.promote_confirm_deadline）。
     只在开场前可用。

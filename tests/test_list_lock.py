@@ -1,9 +1,10 @@
-"""名单锁定与暂停报名下的候补递补。
+"""名单确认与暂停报名下的报名和候补递补。
 
-锁定：开场前 N 小时自动锁定，或管理者手动锁定场次 / 岗位。锁定后不收新报名、
-新候补，候补不自动顶上（管理者手动转正），此时退出记一次「锁定后退出」。
+名单确认（代码里叫 locked）：开场前 N 小时自动确认，或管理者手动确认场次 /
+岗位。确认后报名、候补递补都照常，正式报名的人此时退出记一次「确认后退出」，
+并通知管理者；退出候补、放弃转正、转正超时不记。
 暂停：调整岗位用，不收新报名、新候补，候补也不顶上；退出不记录。
-暂停和锁定都解除时，按候补顺序补齐空位。
+恢复报名时按候补顺序补齐空位。
 """
 from __future__ import annotations
 
@@ -45,18 +46,18 @@ def _status(db, enr_id):
     return db.get(Enrollment, enr_id).status
 
 
-def _fill_and_queue(client, db, open_group, take_student, *, lock=False, **kw):
+def _fill_and_queue(client, db, open_group, take_student, *, pause=False, **kw):
     """名额 1 的场次：一个人占满，一个人排队。返回 (活动, 场次, 候补学号, 候补的报名 id)。
 
-    lock=True 时报满之后再锁定这一场：候补不会自动顶上，测手动转正用。
+    pause=True 时报满之后再暂停这一场：候补不会自动顶上，测手动转正用。
     """
     act, g = open_group(1, **kw)
     assert _enroll(client, act, g, take_student()).json()["status"] == "enrolled"
     queued = take_student()
     r = _enroll(client, act, g, queued)
     assert r.json()["status"] == "waitlisted"
-    if lock:
-        db.get(Shift, g.id).list_locked = True
+    if pause:
+        db.get(Shift, g.id).enroll_paused = True
         db.commit()
     return act, g, queued, r.json()["enrollment_id"]
 
@@ -84,12 +85,14 @@ def _shift_view(client, act, sid):
 
 # ======================= 自动锁定 =======================
 
-def test_开场前N小时自动锁定_之前照常报名(client, db, open_group, take_student):
+def test_开场前N小时自动确认名单_确认后照常报名(client, db, open_group, take_student):
     act, g = open_group(3, day_offset=0, start_in_hours=10, lock_hours=12)
     sid = take_student()
     r = _enroll(client, act, g, sid)
-    assert r.status_code == 409 and "名单已锁定" in r.json()["detail"]
+    assert r.status_code == 200 and r.json()["status"] == "enrolled", r.text
     assert _shift_view(client, act, sid)["locked"] is True
+    # 确认后退出照记
+    assert _cancel(client, sid, r.json()["enrollment_id"]).json()["effect"] == "locked"
 
     act2, g2 = open_group(3, day_offset=0, start_in_hours=20, lock_hours=12)
     assert _enroll(client, act2, g2, take_student()).status_code == 200
@@ -176,7 +179,8 @@ def test_锁定上限跟着平台设置走(client, admin, db, open_group):
 
 # ======================= 锁定后退出 =======================
 
-def test_锁定后退出被记录_候补不顶上_通知管理者(client, admin, db, open_group, take_student):
+def test_确认后退出被记录_候补照常顶上_通知管理者(client, admin, db, open_group,
+                                          take_student):
     act, g = open_group(1)
     taker = take_student()
     enr_id = _enroll(client, act, g, taker).json()["enrollment_id"]
@@ -185,11 +189,14 @@ def test_锁定后退出被记录_候补不顶上_通知管理者(client, admin,
 
     r = _cancel(client, taker, enr_id)
     assert r.status_code == 200 and r.json()["effect"] == "locked"
+    assert "名单已确认" in r.json()["message"]
     db.expire_all()
     assert db.get(Enrollment, enr_id).cancel_type == "locked"
-    assert _status(db, wl_id) == "waitlisted"
-    assert "名单已锁定" in _roster(client, admin, g)["auto_promote_stop"]
-    assert len(inbox(db, "2025001", f"志愿者退出提醒｜{act.title}")) == 1
+    # 空位先给候补
+    assert _status(db, wl_id) == "pending_confirm"
+    assert _roster(client, admin, g)["auto_promote_stop"] == ""
+    msgs = inbox(db, "2025001", f"志愿者退出提醒｜{act.title}")
+    assert len(msgs) == 1 and "名单确认后退出" in msgs[0].content
 
 
 def test_没锁定时退出不记录_候补照常顶上(client, admin, db, open_group, take_student):
@@ -205,29 +212,31 @@ def test_没锁定时退出不记录_候补照常顶上(client, admin, db, open_
     assert inbox(db, "2025001", f"志愿者退出提醒｜{act.title}") == []
 
 
-def test_锁定后放弃候补转正也通知管理者(client, admin, db, open_group, take_student):
-    """待确认的人放弃转正，位子同样空出来、递补同样停着：和退选一个口径。"""
+def test_确认期间放弃候补转正_不记录不通知_顺延下一位(client, admin, db, open_group,
+                                              take_student):
     act, g = open_group(1, day_offset=0, start_in_hours=40)
-    taker, queued = take_student(), take_student()
+    taker, queued, next_one = take_student(), take_student(), take_student()
     enr_id = _enroll(client, act, g, taker).json()["enrollment_id"]
     wl_id = _enroll(client, act, g, queued).json()["enrollment_id"]
-    # 还没锁定：正式那位退选，候补照常顶上待确认，这一步不该有减员通知
+    nx_id = _enroll(client, act, g, next_one).json()["enrollment_id"]
     assert _cancel(client, taker, enr_id).json()["effect"] == "released"
     db.expire_all()
     assert _status(db, wl_id) == "pending_confirm"
-    assert inbox(db, "2025001", f"志愿者退出提醒｜{act.title}") == []
 
     _lock(client, admin, "shifts", g.id)
     r = _cancel(client, queued, wl_id)
     assert r.status_code == 200 and r.json()["effect"] == "abandoned", r.text
-    msgs = inbox(db, "2025001", f"志愿者退出提醒｜{act.title}")
-    assert len(msgs) == 1, msgs
-    assert "放弃了" in msgs[0].content and "停止候补自动转正" in msgs[0].content
+    db.expire_all()
+    assert db.get(Enrollment, wl_id).cancel_type == "abandoned"
+    assert _status(db, nx_id) == "pending_confirm"
+    assert inbox(db, "2025001", f"志愿者退出提醒｜{act.title}") == []
+    # 退出候补也不记
+    assert _cancel(client, next_one, nx_id).json()["effect"] == "abandoned"
 
 
-def test_锁定后转正超时也通知管理者_日报也计(client, admin, db, open_group, take_student,
-                                        monkeypatch):
-    """超时未确认同样空出一个位子；这条顺带补上留痕，日报里也数得出来。"""
+def test_确认期间转正超时不通知_日报照计(client, admin, db, open_group, take_student,
+                                    monkeypatch):
+    """超时未确认空出的位子照常顺延；不发减员提醒，日报里照样数得出来。"""
     from backend import config, enroll_logic, scheduled
     from backend.models import Notification
 
@@ -244,10 +253,8 @@ def test_锁定后转正超时也通知管理者_日报也计(client, admin, db,
     assert enroll_logic.expire_stale_promotions(db) == 1
     db.expire_all()
     assert db.get(Enrollment, wl_id).cancel_type == "expired"
-    msgs = inbox(db, "2025001", f"志愿者退出提醒｜{act.title}")
-    assert len(msgs) == 1 and "确认超时" in msgs[0].content, msgs
+    assert inbox(db, "2025001", f"志愿者退出提醒｜{act.title}") == []
 
-    # 日报也数这一条
     monkeypatch.setattr(config, "ROSTER_DIGEST_HOUR", 0)
     scheduled.send_roster_digests(db)
     notes = (db.query(Notification)
@@ -305,24 +312,34 @@ def test_报名截止后锁定前候补照常递补(client, admin, db, open_grou
     assert _status(db, wl_id) == "pending_confirm"
 
 
-def test_解锁时按候补顺序补齐_重新收报名(client, admin, db, open_group, take_student):
+def test_确认期间空位先给候补_候补排完再收新报名(client, admin, db, open_group,
+                                           take_student):
     act, g = open_group(2)
     a, b = take_student(), take_student()
     ea = _enroll(client, act, g, a).json()["enrollment_id"]
     eb = _enroll(client, act, g, b).json()["enrollment_id"]
     w1 = _enroll(client, act, g, take_student()).json()["enrollment_id"]
-    w2 = _enroll(client, act, g, take_student()).json()["enrollment_id"]
     _lock(client, admin, "shifts", g.id)
-    assert _enroll(client, act, g, take_student()).status_code == 409
+    # 满员时新来的人进候补队尾
+    w2 = _enroll(client, act, g, take_student())
+    assert w2.status_code == 200 and w2.json()["status"] == "waitlisted"
+    w2 = w2.json()["enrollment_id"]
     _cancel(client, a, ea)
     _cancel(client, b, eb)
-    assert _status(db, w1) == "waitlisted" and _status(db, w2) == "waitlisted"
-
-    d = _lock(client, admin, "shifts", g.id, False)
-    assert d["promoted"] == 2 and d["hint"] == ""
     assert _status(db, w1) == "pending_confirm" and _status(db, w2) == "pending_confirm"
     # 位子都给了候补，新来的人只能排候补
     assert _enroll(client, act, g, take_student()).json()["status"] == "waitlisted"
+
+    # 候补排完了，空出来的位子开放给新报名
+    act2, g2 = open_group(1)
+    c = take_student()
+    ec = _enroll(client, act2, g2, c).json()["enrollment_id"]
+    _lock(client, admin, "shifts", g2.id)
+    _cancel(client, c, ec)
+    assert _enroll(client, act2, g2, take_student()).json()["status"] == "enrolled"
+
+    d = _lock(client, admin, "shifts", g.id, False)
+    assert d["promoted"] == 0 and d["hint"] == ""
 
 
 def test_锁定期间确认窗里的人照常确认(client, admin, db, open_group, take_student):
@@ -342,7 +359,7 @@ def test_锁定期间确认窗里的人照常确认(client, admin, db, open_grou
 
 # ======================= 岗位锁定 =======================
 
-def test_锁定岗位只管这个岗位(client, admin, db, open_group, take_student):
+def test_确认岗位名单只管这个岗位(client, admin, db, open_group, take_student):
     act, g = open_group(1)
     other = Position(id=uid("p"), shift_id=g.id, name="检录", quota=1,
                      waitlist_quota=3, sort=1, **POSITION_TEXT)
@@ -357,15 +374,11 @@ def test_锁定岗位只管这个岗位(client, admin, db, open_group, take_stud
     _lock(client, admin, "positions", pid)
 
     r = _enroll(client, act, g, take_student(), pid)
-    assert r.status_code == 409 and "岗位「测试岗位」名单已锁定" in r.json()["detail"]
+    assert r.status_code == 200 and r.json()["status"] == "waitlisted", r.text
     assert _cancel(client, a, ea).json()["effect"] == "locked"
     assert _cancel(client, b, eb).json()["effect"] == "released"
-    assert _status(db, wa) == "waitlisted"
-    assert _status(db, wb) == "pending_confirm"
-
-    d = _lock(client, admin, "positions", pid, False)
-    assert d["promoted"] == 1
     assert _status(db, wa) == "pending_confirm"
+    assert _status(db, wb) == "pending_confirm"
 
 
 # ======================= 暂停 =======================
@@ -389,22 +402,14 @@ def test_暂停期间候补不顶上_恢复时补齐(client, admin, db, open_gro
     assert _status(db, queued) == "pending_confirm"
 
 
-def test_既暂停又锁定_只解除其一不补并提醒(client, admin, db, open_group, take_student):
+def test_暂停中确认名单_恢复报名时照常补齐(client, admin, db, open_group, take_student):
     act, g = open_group(1)
     a = take_student()
     first = _enroll(client, act, g, a).json()["enrollment_id"]
     queued = _enroll(client, act, g, take_student()).json()["enrollment_id"]
     _pause(client, admin, "shifts", g.id)
     _lock(client, admin, "shifts", g.id)
-    _cancel(client, a, first)
-
-    d = _pause(client, admin, "shifts", g.id, False)
-    assert d["promoted"] == 0 and "仍在锁定中" in d["hint"]
-    assert _status(db, queued) == "waitlisted"
-
-    _pause(client, admin, "shifts", g.id)
-    d = _lock(client, admin, "shifts", g.id, False)
-    assert d["promoted"] == 0 and "仍在暂停中" in d["hint"]
+    assert _cancel(client, a, first).json()["effect"] == "locked"
     assert _status(db, queued) == "waitlisted"
 
     d = _pause(client, admin, "shifts", g.id, False)
@@ -509,11 +514,11 @@ def test_发布时补位排不上锁_汇总照发并提示(client, admin, db, op
 
 # ======================= 手动转正 =======================
 
-def test_锁定后管理者手动转正仍要本人确认(client, admin, db, open_group, take_student):
+def test_暂停时管理者手动转正仍要本人确认(client, admin, db, open_group, take_student):
     act, g, queued, wl_id = _fill_and_queue(client, db, open_group, take_student,
-                                            lock=True)
+                                            pause=True)
     assert _raise_quota(client, admin, act, g, 2)["promoted"] == 0, \
-        "锁定期间不该自动转正"
+        "暂停期间不该自动转正"
     assert [x["enrollment_id"] for x in _roster(client, admin, g)["waitlist"]] == [wl_id]
 
     r = client.post(f"/api/staff/enrollments/{wl_id}/promote", headers=admin)
@@ -529,7 +534,7 @@ def test_锁定后管理者手动转正仍要本人确认(client, admin, db, ope
 
 def test_没空位时不能手动转正(client, admin, db, open_group, take_student):
     act, g, _queued, wl_id = _fill_and_queue(client, db, open_group, take_student,
-                                             lock=True)
+                                             pause=True)
     r = client.post(f"/api/staff/enrollments/{wl_id}/promote", headers=admin)
     assert r.status_code == 409 and "名额" in r.json()["detail"]
 
@@ -623,8 +628,7 @@ def test_一键暂停全部岗位_恢复时逐场补齐(client, admin, db, open_
     assert log.summary == "恢复全部岗位的报名（2 个），递补 2 人"
 
 
-def test_一键锁定全部岗位_解锁时逐场补齐(client, admin, db, open_group,
-                                        take_student):
+def test_一键确认全部岗位名单(client, admin, db, open_group, take_student):
     act, g = open_group(1)
     g2 = _second_post(db, act, g)
     a1, e1, w1 = _fill_one(client, act, g, take_student)
@@ -636,16 +640,18 @@ def test_一键锁定全部岗位_解锁时逐场补齐(client, admin, db, open_
     assert [db.get(Shift, x.id).list_locked for x in (g, g2)] == [True, True]
     for x in (g, g2):
         r = _enroll(client, act, x, take_student())
-        assert r.status_code == 409 and "名单已锁定" in r.json()["detail"]
-    # 锁定后退出照记，候补不顶上
+        assert r.status_code == 200 and r.json()["status"] == "waitlisted", r.text
+    # 确认后退出照记，候补照常顶上
     assert _cancel(client, a1, e1).json()["effect"] == "locked"
     assert _cancel(client, a2, e2).json()["effect"] == "locked"
-    assert _status(db, w1) == "waitlisted" and _status(db, w2) == "waitlisted"
+    assert _status(db, w1) == "pending_confirm" and _status(db, w2) == "pending_confirm"
+    log = (db.query(AuditLog)
+           .filter(AuditLog.target_id == act.id, AuditLog.action == "update")
+           .order_by(AuditLog.created_at.desc()).first())
+    assert log.summary.startswith("确认全部岗位的名单")
 
     d = _all(client, admin, act, "lock-all", {"locked": False})
-    assert (d["promoted"], d["hint"]) == (2, "")
-    assert _status(db, w1) == "pending_confirm"
-    assert _status(db, w2) == "pending_confirm"
+    assert d["locked"] is False
 
 
 def test_一键锁定缺组长的几个组合成一条提醒(client, admin, db, open_group,
