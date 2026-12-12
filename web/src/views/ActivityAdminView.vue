@@ -712,6 +712,9 @@
                   <span>{{ x.position_name || x.shift_name || '待分配' }}</span>
                   <span v-if="x.time_text">{{ x.time_text }}</span>
                 </div>
+                <div v-if="x.cancelled_at" class="wl-row wl-sub dim">
+                  <span>{{ fmtDT(x.cancelled_at) }}</span>
+                </div>
               </div>
               <el-empty v-if="!rosterRows('cancelled').length" :image-size="60"
                         :description="rosterEmpty('cancelled')" />
@@ -2492,8 +2495,9 @@ async function loadLogs() {
     logs.value = d.items || []
   } finally { logsLoading.value = false }
 }
-// 口径同 models.Enrollment 的 cancel_type；空串是负责人那边取消的
-const cancelType = x => ({ normal: '退选', locked: '锁定后退出', expired: '确认超时',
+// 口径同 models.Enrollment 的 cancel_type；空串是负责人那边取消的。
+// 从候补里退出的也记 normal，后端按人员变动流水另给 quit_queue
+const cancelType = x => x.quit_queue ? '退出候补' : ({ normal: '退选', locked: '锁定后退出', expired: '确认超时',
                            abandoned: '放弃候补', rejected: '未录取',
                            unfilled: '未能递补',
                            not_chosen: '未选中',
