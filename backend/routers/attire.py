@@ -143,9 +143,8 @@ def task_info(token: str, db: OrmSession = Depends(db_session),
         "need_attire": need_attire,
         "taken_at": iso(rec.taken_at) if rec else None,
         "returned_at": iso(rec.returned_at) if rec and rec.returned_at else None,
-        # 替同学登记的候选：自己能扫这张码（需要领服装、码开着）才给
-        "proxy_options": (_proxy_options(db, task, user)
-                          if need_attire and task.active else []),
+        # 替同学登记的候选：码开着就给，扫码的人参不参加这个活动都行
+        "proxy_options": _proxy_options(db, task, user) if task.active else [],
     }
 
 
@@ -199,19 +198,18 @@ class ProxyBody(BaseModel):
 @router.post("/scan/{token}/proxy")
 def scan_proxy(token: str, body: ProxyBody, db: OrmSession = Depends(db_session),
                user: User = Depends(current_user)):
-    """替同学登记：扫码的人替同一活动里需要领服装的同学登记领取或归还，可多选。
+    """替同学登记：扫到码的人替本活动里需要领服装的同学登记领取或归还，可多选。
 
-    代登的人自己得能扫这张码（需要领服装、码开着），被代登的人按码的动作
-    限在 _proxy_candidates 那批里。台账记下是谁代登的，被代登的人收到通知，
-    登记错了本人能马上发现。
+    代登的人不必参加这个活动：码贴在现场桌上，扫得到就说明人在现场，帮忙
+    发放的同学也能登记。被代登的人按码的动作限在 _proxy_candidates 那批里。
+    台账记下是谁代登的，被代登的人收到通知，登记错了本人能马上发现；码开关
+    由管理者控制，活动结束关码即可。
     """
     from ..integrations import msgcenter
 
     task = _attire_task(db, token)
     if not task.active:
         raise HTTPException(409, "该服装码已关闭")
-    if user.id not in _need_attire_user_ids(db, task.activity_id):
-        raise HTTPException(403, "您在本活动的服装不由平台统一发放")
     ids = list(dict.fromkeys(i for i in body.user_ids if i and i != user.id))
     if not ids:
         raise HTTPException(400, "未选择志愿者")
