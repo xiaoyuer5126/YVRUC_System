@@ -150,17 +150,9 @@ def active_period(g: Shift, t: datetime):
     return (g.current_period(t) or g.next_period(t) or periods[-1])
 
 
-def resolve_task(db: OrmSession, g: Shift, position_id: str | None,
-                 t: datetime | None = None) -> CheckinTask | None:
-    """这一场次、这个岗位、此刻该认哪张签到任务：优先本岗位那张码，
-    没有就退回这一段的统一码。
-
-    「我的报名」那边亮不亮按钮、这边落不落记录，两边必须指向同一个任务——
-    各判各的，就会出现「按钮亮的是定位签到、提交时算的却是扫码那张」。
-    """
-    period = active_period(g, t or now())
-    if period is None:
-        return None
+def _period_task(db: OrmSession, g: Shift, period,
+                 position_id: str | None) -> CheckinTask | None:
+    """这一段里这个岗位认哪张码：优先本岗位那张，没有就退回这一段的统一码。"""
     tasks = (db.query(CheckinTask)
              .filter(CheckinTask.shift_id == g.id,
                      CheckinTask.period_id == period.id,
@@ -170,6 +162,61 @@ def resolve_task(db: OrmSession, g: Shift, position_id: str | None,
         return None
     return (next((x for x in tasks if x.position_id == position_id), None)
             or next((x for x in tasks if not x.position_id), None) or tasks[0])
+
+
+def _has_open_record(db: OrmSession, g: Shift, period, task: CheckinTask,
+                     user_id: str) -> bool:
+    """他在这一段（时间灵活的场次：这张码）签了到、还没签退。"""
+    q = db.query(CheckinRecord).filter(CheckinRecord.user_id == user_id,
+                                       CheckinRecord.shift_id == g.id,
+                                       CheckinRecord.checkout_at.is_(None))
+    if g.flexible_time:
+        q = q.filter(CheckinRecord.task_id == task.id)
+    else:
+        q = q.filter(CheckinRecord.period_id == period.id)
+    return q.first() is not None
+
+
+def resolve_slot(db: OrmSession, g: Shift, position_id: str | None,
+                 user_id: str | None = None, t: datetime | None = None):
+    """此刻这个人该认哪一段、哪张码，返回 (段, 码)；码可能为 None。
+
+    按**码的可签时段**选，不只看服务时段：前一段 9:00 结束、它的码开到 9:30，
+    9:05 时还得认前一段，人才签得了退（2026-12-12 四六级考务现场碰上过）。
+    几段的码可签时段叠在一起时：在其中一段签了到、还没签退的人认那一段（签退），
+    其他人认最后开的那一段（签到）。
+    此刻没有哪张码能签，退回 active_period 那一段，好让调用方说清「还没开 / 已过」。
+    """
+    t = t or now()
+    usable = []
+    for p in g.sorted_periods():
+        task = _period_task(db, g, p, position_id)
+        if task is None:
+            continue
+        start, end = task.window(p)
+        if start <= t <= end:
+            usable.append((p, task))
+    if usable:
+        if user_id is not None:
+            for p, task in usable:
+                if _has_open_record(db, g, p, task, user_id):
+                    return p, task
+        return usable[-1]
+    period = active_period(g, t)
+    if period is None:
+        return None, None
+    return period, _period_task(db, g, period, position_id)
+
+
+def resolve_task(db: OrmSession, g: Shift, position_id: str | None,
+                 user_id: str | None = None,
+                 t: datetime | None = None) -> CheckinTask | None:
+    """这一场次、这个岗位、这个人此刻该认哪张签到任务（见 resolve_slot）。
+
+    「我的报名」那边亮不亮按钮、这边落不落记录，两边必须指向同一个任务——
+    各判各的，就会出现「按钮亮的是定位签到、提交时算的却是扫码那张」。
+    """
+    return resolve_slot(db, g, position_id, user_id, t)[1]
 
 
 def find_record(db: OrmSession, user_id: str, g: Shift,
@@ -444,7 +491,7 @@ def geo_checkin(enrollment_id: str, body: GeoBody,
     if g is None or act is None:
         raise HTTPException(404, "岗位不存在")
 
-    task = resolve_task(db, g, enr.position_id)
+    task = resolve_task(db, g, enr.position_id, user.id)
     if task is None:
         raise HTTPException(409, "本岗位还没有签到任务，请联系负责人")
     geo = geo_anchor(db, task)

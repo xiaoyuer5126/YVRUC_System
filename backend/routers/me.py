@@ -51,7 +51,7 @@ def _checkin_state(db: OrmSession, enr: Enrollment, g: Shift) -> dict:
     """
     from .checkin import geo_anchor, resolve_task
 
-    task = resolve_task(db, g, enr.position_id)
+    task = resolve_task(db, g, enr.position_id, enr.user_id)
     if task is None:
         return {"state": "none", "method": "scan", "open": False}
     method = "geo" if geo_anchor(db, task) else "scan"
@@ -75,8 +75,7 @@ def _enrollment_row(db: OrmSession, enr: Enrollment) -> dict:
     act = db.get(Activity, enr.activity_id)
     g = db.get(Shift, enr.shift_id)
     st = db.get(Position, enr.position_id) if enr.position_id else None
-    from .checkin import (active_period, checkin_count, find_record,
-                          resolve_task)
+    from .checkin import checkin_count, find_record, resolve_slot
 
     # 多时段的场次：哪几段已经签到、签退，报名卡片上逐段给出来，不让人猜
     # 「这一场的签到做完了没有」。一人一段一条记录，按段号对上
@@ -86,9 +85,11 @@ def _enrollment_row(db: OrmSession, enr: Enrollment) -> dict:
     # 时间灵活的场次一张码一轮：签到/签退按钮跟着现在开着的那张码走，这张码上
     # 没有他的记录就是「签到」（新的一轮）；签过几轮另给 checkin_count。
     # 一般场次看的是此刻该签的那一段，上一段的记录不能算成「已经签过了」
-    period = active_period(g, now())
+    # 按码的可签时段选段（见 checkin.resolve_slot）：前一段服务结束、码还开着，
+    # 仍看前一段，签退按钮和「已签到」才对得上
+    period, slot_task = resolve_slot(db, g, enr.position_id, enr.user_id)
     if g.flexible_time:
-        task = resolve_task(db, g, enr.position_id)
+        task = slot_task
         rec = find_record(db, enr.user_id, g, task)
     else:
         task = None
