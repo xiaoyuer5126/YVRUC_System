@@ -277,9 +277,9 @@ async function remind() {
 .nums.narrow { grid-template-columns: repeat(6, 1fr); gap: 8px; }
 .nums.narrow .num { grid-column: span 2; }
 .nums.narrow .num:nth-child(n+4) { grid-column: span 3; }
-.nums.narrow .num :deep(.el-card__body) { padding: 10px 4px; }
+.nums.narrow .num :deep(.el-card__body) { padding: 8px 4px; }
 .num { text-align: center; border-radius: 4px; }
-.num small { display: block; font-size: 12px; margin-top: 2px; }
+.num small { display: block; font-size: 12px; margin-top: 4px; }
 .num b { font-size: 26px; color: var(--ruc-red); }
 .num.warn b { color: var(--el-color-warning); }
 .att-time { display: inline-flex; flex-direction: column; vertical-align: top; }
