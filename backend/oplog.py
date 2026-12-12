@@ -262,6 +262,7 @@ LABELS = {
     'resolve_appeal': '处理时长申诉',
     'decide_hours_request': '处理时长修改审批',
     'send_reminder': '手动提醒签到',
+    'send_checkout_reminder': '手动提醒签退',
     'create_task': '生成签到码',
     'create_group_task': '生成分岗位签到码',
     'export_activities_summary': '导出活动汇总',

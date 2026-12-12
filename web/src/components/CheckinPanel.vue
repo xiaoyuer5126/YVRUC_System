@@ -1008,7 +1008,7 @@ async function sendCheckoutReminder() {
   try {
     const d = await api.post(`/api/staff/activities/${actId.value}/checkout-reminder`)
     ElMessage.success(`已向本活动 ${d.count} 位已签到、尚未签退的志愿者发送签退提醒`)
-  } finally { checkoutReminding.value = false }
+  } catch { /* 错误已提示 */ } finally { checkoutReminding.value = false }
 }
 
 async function toggle(row) {

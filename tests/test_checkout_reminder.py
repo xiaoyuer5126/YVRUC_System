@@ -113,7 +113,8 @@ def test_补发签退提醒_服务已结束写已于(client, admin, db, open_gro
 
 def test_补发签退提醒_码关了或过了截止就没人可发(client, admin, db, open_group,
                                        take_student):
-    act, g = _ending(open_group)
+    # 离结束还远：不让这条记录留给后面用例里的定时提醒
+    act, g = _ending(open_group, minutes_left=60)
     _task(db, act, g, until=now() + timedelta(minutes=40), active=False)
     sid = take_student()
     _signed_in(db, act, g, sid)
