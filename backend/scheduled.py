@@ -980,6 +980,33 @@ CHECKOUT_DEADLINE_LINE = ("可在 {deadline} 前{how}签退；如服务时间有
 CHECKOUT_NO_CODE_LINE = "目前没有可用的签退码，请联系活动管理者为您签退。"
 
 
+def remind_checkout(db: OrmSession, act: Activity, g: Shift,
+                    period: ShiftPeriod, rec, task, t: datetime) -> bool:
+    """给一条签了到、没签退的记录发签退提醒。task 是他此刻该扫的那张码，没有
+    开着的码时为 None。这一段已经结束（管理者事后补发）时说「已于几点结束」。"""
+    from .models import CheckinGeo
+
+    u = db.get(User, rec.user_id)
+    if u is None:
+        return False
+    end = task.window(period)[1] if task is not None else None
+    if end is not None and end > t:
+        geo = db.query(CheckinGeo).filter(CheckinGeo.task_id == task.id).first()
+        line = CHECKOUT_DEADLINE_LINE.format(
+            deadline=f"{end:%H:%M}", how="定位" if geo else "扫码")
+    else:
+        line = CHECKOUT_NO_CODE_LINE
+    where = (f"{g.volunteer_label()}（{period.text()}）"
+             if len(g.periods) > 1 else g.volunteer_label())
+    tense = "将于" if period.end_time > t else "已于"
+    msgcenter.send_user(db, u, "checkout_reminder",
+                        data={"activity_id": act.id},
+                        activity=act.title, shift=where,
+                        end=f"{tense} {period.end_time:%H:%M} 结束",
+                        deadline_line=line)
+    return True
+
+
 def send_checkout_reminders(db: OrmSession) -> int:
     """每一段结束前 CHECKOUT_REMINDER_MINUTES 分钟，提醒这一段签了到、还没签退的人。
 
@@ -991,7 +1018,7 @@ def send_checkout_reminders(db: OrmSession) -> int:
     时间待定/长期的场次按码一轮一轮签，没有「快结束了」这个时刻，也不提醒。
     每段只发一次（ShiftPeriod.checkout_reminder_sent_at），已经结束的段不补发。
     """
-    from .models import CheckinGeo, CheckinRecord, CheckinTask
+    from .models import CheckinRecord, CheckinTask
 
     t = now()
     rows = (db.query(ShiftPeriod, Shift)
@@ -1016,27 +1043,11 @@ def send_checkout_reminders(db: OrmSession) -> int:
                 .filter(CheckinRecord.shift_id == g.id,
                         CheckinRecord.period_id == period.id,
                         CheckinRecord.checkout_at.is_(None)).all())
-        where = (f"{g.volunteer_label()}（{period.text()}）"
-                 if len(g.periods) > 1 else g.volunteer_label())
         for rec in recs:
-            u = db.get(User, rec.user_id)
-            if u is None:
-                continue
             task = (next((x for x in tasks if x.position_id == rec.position_id
                           and rec.position_id), None)
                     or next((x for x in tasks if x.position_id is None), None))
-            end = task.window(period)[1] if task is not None else None
-            if end is not None and end > t:
-                geo = db.query(CheckinGeo).filter(CheckinGeo.task_id == task.id).first()
-                line = CHECKOUT_DEADLINE_LINE.format(
-                    deadline=f"{end:%H:%M}", how="定位" if geo else "扫码")
-            else:
-                line = CHECKOUT_NO_CODE_LINE
-            msgcenter.send_user(db, u, "checkout_reminder",
-                                data={"activity_id": act.id},
-                                activity=act.title, shift=where,
-                                end=f"{period.end_time:%H:%M}", deadline_line=line)
-            sent += 1
+            sent += remind_checkout(db, act, g, period, rec, task, t)
         logger.info("场次「%s」%s 签退提醒已发送 %d 人", g.name, period.text(),
                     len(recs))
     if rows:
