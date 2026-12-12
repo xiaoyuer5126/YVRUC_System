@@ -10,7 +10,7 @@
             {{ row.activity.title }}
           </b>
           <EnrollStatusTag :row="row" />
-          <el-tag v-if="row.status === 'enrolled' && row.list_locked" size="small" type="info">{{ t('名单已锁定') }}</el-tag>
+          <el-tag v-if="row.status === 'enrolled' && row.list_locked" size="small" type="info">{{ t('名单已确认') }}</el-tag>
         </div>
         <div class="dim">{{ row.activity.location }}</div>
         <div class="mob-line">
@@ -138,7 +138,7 @@
       <el-table-column :label="t('状态')" width="150">
         <template #default="{ row }">
           <EnrollStatusTag :row="row" />
-          <el-tag v-if="row.status === 'enrolled' && row.list_locked" size="small" type="info">{{ t('名单已锁定') }}</el-tag>
+          <el-tag v-if="row.status === 'enrolled' && row.list_locked" size="small" type="info">{{ t('名单已确认') }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column :label="t('签到')" width="120">
@@ -173,7 +173,7 @@
     </el-table>
 
     <el-alert type="info" :closable="false">
-      <p style="margin:0;font-size:12.5px;line-height:1.6">{{ t('退选规则：每个岗位会按页面说明在设定时间锁定名单，负责人也可能提前锁定；志愿者名单敲定后退出会被记录一次。') }}</p>
+      <p style="margin:0;font-size:12.5px;line-height:1.6">{{ t('退选规则：每个岗位会按设定的时间自动确认名单，负责人也可能提前确认；名单确认后退出岗位会被记录一次。') }}</p>
     </el-alert>
 
     <GroupQrDialog ref="groupQr" />
@@ -388,7 +388,7 @@ async function cancel(row) {
   } catch { /* 取不到就按页面上这份算，服务端仍会按锁后的规矩处理 */ }
   const locked = fresh.status === 'enrolled' && fresh.list_locked
   await ElMessageBox.confirm(
-    t(locked ? '名单已锁定，此时退出会被记录一次。确定退出吗？' : '确定退选吗？'),
+    t(locked ? '名单已确认，此时退出会被记录一次。确定退出吗？' : '确定退选吗？'),
     t('确认退选'), { type: 'warning' })
   const d = await api.del(`/api/activities/enrollments/${row.id}`)
   ElMessage[d.effect === 'locked' ? 'warning' : 'success'](t(d.message))

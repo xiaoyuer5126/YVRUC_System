@@ -12,8 +12,8 @@
  *   招募范围 Open to            报名问卷 sign-up form      意向岗位 preferred positions
  *   录取 select（已录取 Selected / 未录取 Not selected）    调剂 reassignment
  *   候补 waitlist（名）/ waitlisted（形）                   候补转正 spot offered
- *   确认转正 Accept spot        退选 withdraw              锁定后退出 Withdrew after roster lock
- *   名单锁定 roster locked      签到 / 签退 check in / check out（动），check-in / check-out（名）
+ *   确认转正 Accept spot        退选 withdraw              确认后退出 Withdrew after roster confirmed
+ *   名单确认 roster confirmed   签到 / 签退 check in / check out（动），check-in / check-out（名）
  *   签到码 check-in code        时间灵活 flexible hours    志愿时长 volunteer hours
  *   核准 approve                申诉 appeal                劳务 paid work
  *   组长 team leader            培训 / 彩排 training / rehearsal
@@ -246,7 +246,7 @@ export default {
     'You may be reassigned only if a position is short of people. The organizer can see your preference.',
   '候补人员可能被调整至有空缺的岗位；负责人可查看您的意愿':
     'Waitlisted volunteers may be moved to a position with openings. The organizer can see your preference.',
-  '名单已锁定': 'Roster locked',
+  '名单已确认': 'Roster confirmed',
   '已报名（岗位待分配）': 'Signed up (position pending)',
   '报名暂停': 'Sign-up paused',
   '已开场': 'Started',
@@ -260,7 +260,7 @@ export default {
   '待分配': 'Unassigned',
   '按时间报名': 'Sign up by time',
   '{0} · 岗位在报名截止后统一分配': '{0} · positions assigned after sign-up closes',
-  '开场前 {0} 小时锁定名单': 'Roster locks {0} h before start',
+  '开场前 {0} 小时确认名单': 'Roster confirmed {0} h before start',
   '您的岗位': 'Your position',
   '您的岗位：': 'Your position: ',
   '地点：': 'Location: ',
@@ -406,8 +406,8 @@ export default {
   '撤回后可以重新申请。确定撤回吗？': 'You can apply again later. Withdraw your application?',
   '确定退选吗？': 'Withdraw from this session?',
   '确认退选': 'Withdraw',
-  '名单已锁定，此时退出会被记录一次。确定退出吗？':
-    'The roster is locked. Withdrawing now will go on your record. Withdraw anyway?',
+  '名单已确认，此时退出会被记录一次。确定退出吗？':
+    'The roster is confirmed. Withdrawing now will go on your record. Withdraw anyway?',
   '本次名额有限，暂未能安排您参加，期待下次活动再见。':
     'Spots were limited this time and we couldn’t include you. Hope to see you next time!',
   '已提交，负责人处理后将通知您': 'Submitted. You will be notified once the organizer has reviewed it.',
@@ -521,6 +521,7 @@ export default {
   '领取时间': 'Picked up at',
   '服装已领取，请按要求归还': 'Uniform picked up. Please return it as instructed.',
   '服装已归还，感谢参与': 'Uniform returned. Thanks for volunteering!',
+  '您无需领取本活动的服装，可在下方替同学登记。': 'You don’t need to collect a uniform for this activity. You can record pickups or returns for others below.',
   '替同学登记': 'Register for others',
   '选择同学（可多选）': 'Select volunteers (multiple allowed)',
   '我的组员': 'My team',
@@ -659,7 +660,7 @@ export default {
   '确认超时': 'Offer expired',
   '未录取': 'Not selected',
   '已取消': 'Cancelled',
-  '锁定后退出': 'Withdrew after roster lock',
+  '确认后退出': 'Withdrew after roster confirmed',
   '待筛选': 'Under review',
   '服务中': 'On duty',
   '已签到': 'Checked in',
@@ -720,7 +721,7 @@ export default {
   '名额已满，已为您加入候补队列。': 'The session is full. You have been added to the waitlist.',
   '已放弃候补转正，名额顺延下一位。': 'Spot declined. It goes to the next person on the waitlist.',
   '已退出候补队列。': 'You have left the waitlist.',
-  '已退出。名单已锁定，本次退出已记录。': 'Withdrawn. The roster was locked, so this goes on your record.',
+  '已退出。名单已确认，本次退出已记录。': 'Withdrawn. The roster was confirmed, so this goes on your record.',
   '退选成功。': 'Withdrawn.',
   '申请已提交。报名截止后由负责人筛选，结果会通知您。':
     'Application submitted. The organizer selects volunteers after sign-up closes, and you will be notified of the result.',
@@ -884,7 +885,7 @@ export default {
   '招募校区': 'Campuses',
   '招募学段': 'Degree levels',
   '招募学院': 'Schools',
-  '开场前自动锁定（小时）': 'Roster lock (hours before start)',
+  '开场前自动确认名单（小时）': 'Roster confirmation (hours before start)',
   '时间灵活（可多次签到）': 'Flexible hours (multiple check-ins)',
   '时长认定': 'Hours counting',
   '需要组长': 'Needs team leader',
@@ -962,7 +963,7 @@ export default {
   '本岗位第 {0} 次签到': '(check-in #{0} for this position)',
   '时段结束时间': 'end of the time slot',
   '岗位 / 时段': 'Position / time',
-  '退选规则：每个岗位会按页面说明在设定时间锁定名单，负责人也可能提前锁定；志愿者名单敲定后退出会被记录一次。': 'Withdrawal rules: each position’s roster locks at the time stated on the activity page, and the organizer may lock it earlier. Withdrawing after the roster is finalized goes on your record.',
+  '退选规则：每个岗位会按设定的时间自动确认名单，负责人也可能提前确认；名单确认后退出岗位会被记录一次。': 'Withdrawal rules: each position’s roster is confirmed automatically at the set time, and the organizer may confirm it earlier. Withdrawing after the roster is confirmed goes on your record.',
   '随岗位的报名产生': 'Added with your position sign-up',
   '随岗位的报名产生；不能参加请到活动页请假': 'Added with your position sign-up. If you can’t attend, report an absence on the activity page.',
   '参与活动数': 'Activities',

@@ -197,10 +197,10 @@ onMounted(async () => {
   } catch { /* 拿不到就只按场次筛 */ }
 })
 
-// 状态筛选的「已领取」是领了还没还的人，表格里那一类标「未归还」
+// 筛选项与表格里的状态标签同一套叫法：领了还没还的就是「未归还」
 const STATE_OPTIONS = [
   { value: '', label: '全部状态' }, { value: 'not_taken', label: '未领取' },
-  { value: 'taken', label: '已领取' }, { value: 'returned', label: '已归还' },
+  { value: 'taken', label: '未归还' }, { value: 'returned', label: '已归还' },
 ]
 const flt = ref({ q: '', position: '', state: '' })
 const stateOf = r => (r.returned ? 'returned' : r.taken ? 'taken' : 'not_taken')

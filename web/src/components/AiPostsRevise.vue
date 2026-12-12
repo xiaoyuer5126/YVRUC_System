@@ -63,7 +63,7 @@ const LABELS = {
   training_note: '培训内容', needs_leader: '需要组长', leader_task: '组长任务',
   group_name: '岗位组', attire: '志愿服装', attire_note: '服装备注',
   pay_optional: '可选劳务', pay_note: '劳务备注', note: '备注',
-  hours_mode: '时长认定', lock_hours: '开场前锁定',
+  hours_mode: '时长认定', lock_hours: '开场前确认名单',
 }
 const ATTIRE = { none: '无要求', issued: '统一发放', own: '志愿者自备' }
 const HOURS = { fixed: '固定计时', checkin: '扫码计时', none: '不计时长' }
@@ -77,7 +77,7 @@ function show(key, v) {
   if (typeof v === 'boolean') return v ? '是' : '否'
   if (key === 'attire') return ATTIRE[v] || v
   if (key === 'hours_mode') return HOURS[v] || v
-  if (key === 'lock_hours') return v ? `${v} 小时` : '不自动锁定'
+  if (key === 'lock_hours') return v ? `${v} 小时` : '不自动确认'
   return v === '' || v === null || v === undefined ? '（空）' : String(v)
 }
 

@@ -1089,7 +1089,7 @@ async function cancelEnroll(g) {
   const locked = g.my_enrollment.status === 'enrolled' && myListLocked(g)
   try {
     await ElMessageBox.confirm(
-      t(locked ? '名单已锁定，此时退出会被记录一次。确定退出吗？' : '确定退选吗？'),
+      t(locked ? '名单已确认，此时退出会被记录一次。确定退出吗？' : '确定退选吗？'),
       t('确认退选'), { type: 'warning', confirmButtonText: t('确定'), cancelButtonText: t('取消') })
   } catch { return }
   const d = await api.del(`/api/activities/enrollments/${enrId}`)

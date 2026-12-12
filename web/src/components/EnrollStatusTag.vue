@@ -9,7 +9,7 @@
                 :value="deadlineTs">
     <template #prefix><el-tag type="danger">{{ t('转正确认剩') }}</el-tag>&nbsp;</template>
   </el-countdown>
-  <el-tag v-else-if="row.cancel_type === 'locked'" type="danger">{{ t('锁定后退出') }}</el-tag>
+  <el-tag v-else-if="row.cancel_type === 'locked'" type="danger">{{ t('确认后退出') }}</el-tag>
   <el-tag v-else type="info">{{ cancelLabel }}</el-tag>
 </template>
 

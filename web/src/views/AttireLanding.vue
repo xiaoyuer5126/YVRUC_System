@@ -7,7 +7,12 @@
         <h2 style="margin:8px 0 4px">{{ task.activity_title }}</h2>
         <p class="dim" style="margin:0 0 12px">{{ t(task.action === 'take' ? '服装领取码' : '服装归还码') }}</p>
 
-        <template v-if="!done">
+        <!-- 没参加这个活动的同学扫到码，多半是来帮忙发放的：不显示本人领取那块，
+             直接给替同学登记 -->
+        <p v-if="!task.need_attire" class="dim" style="margin:0">
+          {{ t('您无需领取本活动的服装，可在下方替同学登记。') }}
+        </p>
+        <template v-else-if="!done">
           <el-descriptions :column="1" border size="small">
             <el-descriptions-item :label="t('当前状态')">
               <el-tag size="small" :type="stateType">{{ stateText }}</el-tag>
@@ -114,6 +119,8 @@ async function load() {
   loading.value = true
   try {
     task.value = await api.get(`/api/attire/task/${token}`, { silent: true })
+    // 自己不用领的人来这页只为替同学登记，那块直接展开
+    if (!task.value.need_attire) proxyOpen.value = true
   } catch { task.value = null } finally { loading.value = false }
 }
 onMounted(() => {

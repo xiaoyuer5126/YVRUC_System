@@ -31,7 +31,6 @@
       {{ ctx.queuedHere(g, s) ? t('排队中…') : t(s.remaining > 0 ? '选中' : '候补') }}
     </el-button>
     <el-button v-else-if="s.eligible === false" size="small" disabled>{{ t('不符合条件') }}</el-button>
-    <el-button v-else-if="g.locked || s.list_locked" size="small" disabled>{{ t('名单已锁定') }}</el-button>
     <el-button v-else-if="ctx.paused.value || g.enroll_paused || s.enroll_paused"
                size="small" disabled>{{ t('报名暂停') }}</el-button>
     <!-- 满员只能候补：橙色描边，和报上后「候补第 N 位」的标签同色，跟「选中」分得开 -->
