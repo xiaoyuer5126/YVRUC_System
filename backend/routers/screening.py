@@ -762,7 +762,7 @@ def _accept_one(db: OrmSession, act: Activity, app: Application, u: User,
     taken = {t.id for t, _g, _p in chosen}
     for e in rows:
         if e.id not in taken:
-            e.status, e.cancel_type = "cancelled", "not_chosen"
+            e.status, e.cancel_type, e.cancelled_at = "cancelled", "not_chosen", now()
     app.status = "accepted"
     app.decided_by, app.decided_at = manager.id, now()
     db.flush()

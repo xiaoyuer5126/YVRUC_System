@@ -3465,18 +3465,23 @@ def _roster_payload(db: OrmSession, act: Activity, shifts: list[Shift],
         db.query(FormQuestion).filter(FormQuestion.activity_id == act.id)
         .order_by(FormQuestion.sort).all())
 
-    def rows_of(status, newest_first: bool = False, limit: int | None = None):
-        q = (db.query(Enrollment)
-             .filter(Enrollment.shift_id.in_(shift_ids or [""]),
-                     Enrollment.status == status)
-             .order_by(Enrollment.joined_at.desc() if newest_first
-                       else Enrollment.joined_at))
-        return (q.limit(limit) if limit else q).all()
+    def rows_of(status):
+        return (db.query(Enrollment)
+                .filter(Enrollment.shift_id.in_(shift_ids or [""]),
+                        Enrollment.status == status)
+                .order_by(Enrollment.joined_at).all())
 
     groups = {
         "enrolled": rows_of("enrolled"),
-        # 退选记录只看最近的：整个活动一张名单，一场二十条会把页面撑满
-        "cancelled": rows_of("cancelled", newest_first=True, limit=20),
+        # 退选记录只看最近退出的 20 条：整个活动一张名单，全列出来会把页面撑满。
+        # 按退出时间排，不按报名时间：报名早、刚退出的人要排在最前。
+        # 没记退出时间的老记录放最后，彼此之间按报名时间倒序
+        "cancelled": (db.query(Enrollment)
+                      .filter(Enrollment.shift_id.in_(shift_ids or [""]),
+                              Enrollment.status == "cancelled")
+                      .order_by(Enrollment.cancelled_at.desc().nulls_last(),
+                                Enrollment.joined_at.desc())
+                      .limit(20).all()),
         "waitlist": (db.query(Enrollment)
                      .filter(Enrollment.shift_id.in_(shift_ids or [""]),
                              Enrollment.status.in_(("waitlisted",
@@ -3520,6 +3525,7 @@ def _roster_payload(db: OrmSession, act: Activity, shifts: list[Shift],
             "confirm_deadline": iso(e.confirm_deadline),
             "status": e.status,
             "cancel_type": e.cancel_type,
+            "cancelled_at": iso(e.cancelled_at),
         }
 
     waitlist, seen = [], defaultdict(int)
@@ -3531,6 +3537,15 @@ def _roster_payload(db: OrmSession, act: Activity, shifts: list[Shift],
         seen[key] += 1
         row["queue_position"] = seen[key]
         waitlist.append(row)
+    # 从候补里退出的人，报名记录上和正常退选一样记 cancel_type=normal，
+    # 只有人员变动流水分得开（quit_queue）。口径照流水，老记录也认得出来
+    cancelled_ids = [e.id for e in groups["cancelled"]]
+    quit_queue = {tid for (tid,) in (
+        db.query(AuditLog.target_id)
+        .filter(AuditLog.activity_id == act.id,
+                AuditLog.action == "quit_queue",
+                AuditLog.target_type == "enrollment",
+                AuditLog.target_id.in_(cancelled_ids)).all())} if cancelled_ids else set()
     # 人员变动流水：活动前一天少了几个人，得看得见是谁、什么时候退的
     changes = (db.query(AuditLog)
                .filter(AuditLog.activity_id == act.id,
@@ -3550,7 +3565,8 @@ def _roster_payload(db: OrmSession, act: Activity, shifts: list[Shift],
                                                       key=lambda s: s.sort)],
         "enrolled": [user_row(e) for e in groups["enrolled"]],
         "waitlist": waitlist,
-        "cancelled": [user_row(e) for e in groups["cancelled"]],
+        "cancelled": [{**user_row(e), "quit_queue": e.id in quit_queue}
+                      for e in groups["cancelled"]],
         "checked_in_count": len(checked),
     }
 
