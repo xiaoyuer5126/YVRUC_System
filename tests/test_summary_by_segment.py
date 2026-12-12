@@ -37,9 +37,9 @@ def test_事后补录的时长跟着活动走(client, db, take_student):
     council = login(client, COUNCIL)
     act, g = _activity(db, "跨月一笔", dt("11-30 09:00"), dt("11-30 12:00"))
     _enroll(db, act, g, take_student())
-    # 同一笔：11/30 签到 2.2 小时，12/02 又补录 1.4 小时
+    # 同一笔：11/30 签到 2.3 小时，12/02 又补录 1.4 小时（合计 3 小时 42 分 → 4）
     _hours(db, act, take_student(),
-           _seg(2.2, g.start_time),
+           _seg(2.3, g.start_time),
            _seg(1.4, dt("12-02 09:00"), kind="manual", label="补录"))
     _hours(db, act, take_student(), _seg(1.2, g.start_time))
 
