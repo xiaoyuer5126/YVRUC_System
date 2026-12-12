@@ -11,7 +11,6 @@
 """
 from __future__ import annotations
 
-import math
 import secrets
 import string
 import uuid
@@ -1567,6 +1566,10 @@ def segment_out(fields: dict) -> dict:
     return out
 
 
+# 时长结算：整 0.5 小时之外余下的分钟数到了这个数就进一个单位，不到就舍去
+HOURS_ROUND_UP_MINUTES = 10
+
+
 class HoursSegment(Base):
     """一笔时长里的一段明细。
 
@@ -1581,7 +1584,7 @@ class HoursSegment(Base):
     那次核定或改判。要改就重新核定、重新判。
 
     段是账的依据：hours 记原始值，一笔的合计恒等于各段之和（见
-    _sync_hours_from_segments）。取整到 0.5 只发生在对外结算那一步（见
+    _sync_hours_from_segments）。取整（见 round_hours）只发生在对外结算那一步（见
     HoursRecord.split），段上的数不动——对账时明细和合计才对得上。
     """
     __tablename__ = "hours_segments"
@@ -1654,7 +1657,7 @@ class HoursRecord(Base):
     appeal_deadline / hours_locked_at）：一场活动的账一起结，不必逐条记状态。
 
     一笔账由若干段（HoursSegment）组成：hours 恒等于各段之和（原始值）；对外
-    结算的两半（志愿时长 / 劳务，各自向上取整到 0.5）见 split()。
+    结算的两半（志愿时长 / 劳务，各自按 round_hours 取整）见 split()。
     """
     __tablename__ = "hours_records"
     __table_args__ = (
@@ -1736,7 +1739,7 @@ class HoursRecord(Base):
 
     def settle_to(self, target: float, *, kind: str, label: str,
                   date: datetime) -> None:
-        """把这一笔的结算合计定成 target（先向上取整到 0.5）：差额记在 kind 那一段上。
+        """把这一笔的结算合计定成 target（先按 round_hours 取整）：差额记在 kind 那一段上。
 
         管理者核定时改的数、申诉改判的数都是「这一笔就是这么多」，不是「再加
         这么多」，所以同一种调整段只留一段：按差额改写它，差额为 0 就删掉。
@@ -1750,7 +1753,7 @@ class HoursRecord(Base):
         segs = self.live_segments()
         seg = next((s for s in segs if s.kind == kind), None)
         other = self.settle((s.hours, s.is_pay()) for s in segs if s is not seg)
-        delta = round(self.ceil_half(target) - sum(other), 2)
+        delta = round(self.round_hours(target) - sum(other), 2)
         if seg is None:
             if delta:
                 self.add_segment(kind=kind, date=date, hours=delta, label=label,
@@ -1774,18 +1777,25 @@ class HoursRecord(Base):
         return round(sum(float(s.hours or 0) for s in segments), 2)
 
     @staticmethod
-    def ceil_half(value: float) -> float:
-        """向上取整到 0.5。
+    def round_hours(value: float) -> float:
+        """按结算规则取整到 0.5 小时（30 分钟）一个单位。
 
-        取整前先把「两倍」收到六位小数：二进制存不下 0.1 这种数，两段 2.5 与 2
-        相加会算出 4.500000000000001，直接向上取整就平白多出 0.5。段上的数都
-        写到两位，收六位碰不到真值。
+        整单位之外余下的分钟数：不足 10 分钟舍去，10 分钟及以上进一个单位。
+        比如 2 小时 9 分记 2，2 小时 10 分记 2.5，2 小时 40 分记 3。
+
+        先换成分钟并收到四位小数：段上的数写到两位小时，二进制存不下 0.1 这种数，
+        两段 2.5 与 2 相加会算出 4.500000000000001，不收一下余数就成了一个极小的
+        正数。
         """
-        return math.ceil(round(value * 2, 6)) / 2
+        minutes = round(value * 60, 4)
+        units, rest = divmod(minutes, 30)
+        if rest >= HOURS_ROUND_UP_MINUTES:
+            units += 1
+        return units / 2
 
     @staticmethod
     def settle(items) -> tuple[float, float]:
-        """一笔账拆成（志愿时长, 劳务）：两半各自向上取整到 0.5，再相加。
+        """一笔账拆成（志愿时长, 劳务）：两半各自按 round_hours 取整，再相加。
 
         items 是 (原始小时数, 是否劳务) 的序列。管理端那张现算的总表还没落库，
         也走这里：取整的规则只此一处，界面上看到的和导出去的才对得上。两半之和
@@ -1806,7 +1816,7 @@ class HoursRecord(Base):
         """
         if volunteer < 0:
             volunteer, paid = 0.0, max(0.0, paid + volunteer)
-        return HoursRecord.ceil_half(volunteer), HoursRecord.ceil_half(paid)
+        return HoursRecord.round_hours(volunteer), HoursRecord.round_hours(paid)
 
     def split(self) -> tuple[float, float]:
         """这一笔拆成（志愿时长, 劳务）。"""

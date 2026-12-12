@@ -835,7 +835,7 @@ def test_明细写的是实际签到签退那一段不是场次时段(client, ad
     小时数却只有 2 小时出头，谁看都得问一句。写实际那一段，数就解释得通。
 
     明细里的小时数是**原始值**（2 小时 10 分 → 2.17），只有合计才按
-    「向上取整到 0.5」换算成 2.5——取整是给整笔账定的政策，明细记的是事实。
+    结算规则（零头满 10 分钟进到 0.5）换算成 2.5——取整是给整笔账定的政策，明细记的是事实。
     """
     act, g, u = served
     late = g.start_time + timedelta(minutes=40)
@@ -846,7 +846,7 @@ def test_明细写的是实际签到签退那一段不是场次时段(client, ad
 
     _confirm(client, admin, act, approve=False)
     row = _record(client, login(client, u.student_id))
-    assert row["hours"] == 2.5                     # 合计：2 小时 10 分向上取整
+    assert row["hours"] == 2.5                     # 合计：2 小时 10 分，零头满 10 分钟进位
     assert row["parts"][0]["hours"] == 2.17        # 明细：实际那一段
     # 跨不跨零点格式不同（见 span_text），跑用例的钟点不同，这段可能跨天
     assert row["parts"][0]["time"] == span_text(late, left)

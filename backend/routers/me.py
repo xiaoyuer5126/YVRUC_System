@@ -438,7 +438,7 @@ def my_hours(db: OrmSession = Depends(db_session), user=Depends(current_user)):
                     # 补记录活动不公开：前端别给它挂活动详情的链接
                     "record_only": bool(act and act.is_record()),
                     "party_school": r.activity_id in party,
-                    # 显示的是结算合计：志愿时长与劳务各自向上取整到 0.5 之后的和，
+                    # 显示的是结算合计：志愿时长与劳务各自取整之后的和，
                     # 各段的原始值在 parts 里（见 HoursRecord.split）
                     "hours": r.settled_hours(), "parts": parts,
                     "counted_hours": r.counted_hours(), "pay_hours": r.pay_hours(),

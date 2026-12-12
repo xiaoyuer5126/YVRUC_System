@@ -1629,7 +1629,7 @@ def compute_hours(db: OrmSession, act: Activity,
             continue
         u = db.get(User, uid_)
         existing = mine.get(uid_)
-        # 这一行现在算几小时：按结算口径（两半各自向上取整到 0.5）合起来，
+        # 这一行现在算几小时：按结算口径（两半各自按 round_hours 取整）合起来，
         # 跟导出去、锁定时用的是同一套数
         counted, pay = HoursRecord.settle(
             [(float(s["hours"]), part_is_pay(s["kind"], s["reward"]))
@@ -2013,7 +2013,7 @@ def hours_confirm(activity_id: str, body: HoursConfirmBody | None = None,
             db.add(rec)
         before = existing.settled_hours() if existing is not None else None
         _align_shift_segments(rec, computed_segments.get(user_id, []))
-        if hours is not None and rec.settled_hours() != HoursRecord.ceil_half(hours):
+        if hours is not None and rec.settled_hours() != HoursRecord.round_hours(hours):
             # 管理者给的数就是这一笔的结算合计：差额记成一段核定调整（见
             # HoursRecord.settle_to），改回签到算出的数时那段调整随之去掉。
             # 跟表上一样就什么也不动——「勾选几个人确认」发回来的就是表上那个数。
