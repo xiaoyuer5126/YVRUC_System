@@ -27,11 +27,21 @@ from ..locks import shift_lock, user_lock
 from ..models import (Activity, Application, Attachment, Enrollment, FormQuestion, Position, Shift, User, join_names, now, uid)
 from ..perm import ensure_activity_manager, is_activity_manager
 from ..serializers import answer_attachments, application_out, reg_started
+from ..stage import structure_open
 from .materials import ANSWER_FILE_TYPES, VIDEO_TYPES, is_video
 
 router = APIRouter(prefix="/api", tags=["screening"])
 
-EDITABLE_FORM_STATUSES = ("draft", "pending", "approved")
+
+
+def form_lock_reason(db: OrmSession, act: Activity) -> str:
+    """报名问卷为什么不能改；能改时为空串。
+
+    没发布的随便改；发布之后到报名开始前 1 小时、名单上还没人时也能直接改
+    （见 stage.prereg_open）。再往后已经有人按这份表填了，改题等于改答案，
+    调整状态里也不能改。
+    """
+    return "" if structure_open(db, act) else "活动已公开，报名问卷不能再改"
 
 
 def _act(db: OrmSession, activity_id: str, *, screened: bool = True) -> Activity:
@@ -74,7 +84,8 @@ def staff_form(activity_id: str, db: OrmSession = Depends(db_session),
                user: User = Depends(require_manager)):
     ensure_activity_manager(db, user, activity_id)
     act = _act(db, activity_id, screened=False)
-    return {"editable": act.status in EDITABLE_FORM_STATUSES,
+    reason = form_lock_reason(db, act)
+    return {"editable": not reason, "lock_reason": reason,
             "questions": [q.out() for q in _questions(db, activity_id)],
             # 出题时要挑「这道题问哪些岗位的人」，把岗位按场次给出来。
             # 只列真实岗位：占位岗位（「待分配」）是 assign 场次里装「还没安排的
@@ -94,13 +105,14 @@ def staff_form(activity_id: str, db: OrmSession = Depends(db_session),
 def save_form(activity_id: str, body: FormBody,
               db: OrmSession = Depends(db_session),
               user: User = Depends(require_manager)):
-    """整份表一次保存。发布之后锁定——已经有人按这份表填了，改题等于改答案。"""
+    """整份表一次保存。什么时候锁定见 form_lock_reason。"""
     ensure_activity_manager(db, user, activity_id)
     act = _act(db, activity_id, screened=False)
     if act.is_record():
         raise HTTPException(409, "时长补录活动无报名，不设报名问卷")
-    if act.status not in EDITABLE_FORM_STATUSES:
-        raise HTTPException(409, "活动已公开，报名问卷不能再改")
+    reason = form_lock_reason(db, act)
+    if reason:
+        raise HTTPException(409, reason)
     existing = {q.id: q for q in _questions(db, activity_id)}
     # 本题能挂的岗位：本活动现在还有的岗位，按 id 取
     positions = {p.id: p for g in act.shifts for p in g.positions}

@@ -7,6 +7,9 @@
       <el-button :disabled="over" @click="openReminder">
         <el-icon><Bell /></el-icon>&nbsp;补发签到提醒
       </el-button>
+      <el-button :disabled="over" :loading="checkoutReminding" @click="sendCheckoutReminder">
+        <el-icon><Bell /></el-icon>&nbsp;补发签退提醒
+      </el-button>
       <span class="dim">
         {{ hoursFrozen ? '时长已封账，签到记录不再改动'
            : over ? '活动已结束，不再发码；漏签的人仍可在下方手动补签'
@@ -991,6 +994,21 @@ async function sendReminder() {
       + (d.batch_id ? '（要求签收）' : ''))
     reminderDlg.value = false
   } finally { reminding.value = false }
+}
+
+// 补发签退提醒按整个活动发，不随上面选的岗位走：现场催签退通常是全场一起催
+const checkoutReminding = ref(false)
+async function sendCheckoutReminder() {
+  try {
+    await ElMessageBox.confirm(
+      '将向本活动当前开启的全部签到码上已签到、尚未签退的志愿者发送签退提醒。',
+      '补发签退提醒', { confirmButtonText: '发送', cancelButtonText: '取消' })
+  } catch { return }
+  checkoutReminding.value = true
+  try {
+    const d = await api.post(`/api/staff/activities/${actId.value}/checkout-reminder`)
+    ElMessage.success(`已向本活动 ${d.count} 位已签到、尚未签退的志愿者发送签退提醒`)
+  } catch { /* 错误已提示 */ } finally { checkoutReminding.value = false }
 }
 
 async function toggle(row) {

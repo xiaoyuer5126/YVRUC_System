@@ -129,11 +129,11 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "您报名的「{activity}」· {shift} 即将开始。\n"
         "{position_line}地点：{loc}\n"
         "请按要求到岗签到，服务结束后及时签退。"),
-    # 签退提醒：这一段快结束了，签了到的人别忘了签退。deadline_line 说几点前能
-    # 自己签，没有开着的码时改说找管理者
+    # 签退提醒：这一段快结束了，签了到的人别忘了签退。end 是「将于/已于 HH:MM
+    # 结束」，deadline_line 说几点前能自己签，没有开着的码时改说找管理者
     "checkout_reminder": (
         "志愿活动签退提醒｜{activity}",
-        "您在「{activity}」·「{shift}」的服务将于 {end} 结束。\n"
+        "您在「{activity}」·「{shift}」的服务{end}。\n"
         "{deadline_line}"),
     # 催签收：本身不要签收，否则催一次就多一条待办，5 个人的批次会变成 10 条
     "ack_reminder": (

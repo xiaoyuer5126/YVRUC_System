@@ -27,7 +27,8 @@ from .. import enroll_logic as logic
 from .. import watch
 from .. import (assign, config, copying, downloads, editing, filestore,
                 hours as hours_flow, rules, scoring, uploads)
-from ..stage import ensure_hours_editable, ensure_not_finished
+from ..stage import (ensure_hours_editable, ensure_not_finished, prereg_open,
+                     structure_open)
 from ..audit import diff_changes, log as audit_log, value_text
 from ..database import db_session
 from ..deps import current_user_download, require_council, require_manager
@@ -706,6 +707,8 @@ def start_editing(activity_id: str, db: OrmSession = Depends(db_session),
         raise HTTPException(409, "补记录活动没有场次与岗位可调整")
     if act.is_unpublished():
         raise HTTPException(409, "活动还没有发布，可直接修改，无需暂停报名")
+    if prereg_open(db, act):
+        raise HTTPException(409, "报名还没有开始，可直接修改，无需进入调整状态")
     if act.editing_since is not None:
         who = db.get(User, act.editing_by)
         raise HTTPException(409, f"{who.name if who else '其他管理者'} "
@@ -1968,15 +1971,16 @@ POSITION_FIELDS = {"name": "岗位名", "location": "地点", "quota": "名额",
 def _ensure_editing(db: OrmSession, activity_id: str) -> Activity:
     """改场次/岗位之前，活动必须处于编辑态。
 
-    没发布的活动（草稿、待审批、待发布）随便改——还没公开，没人报名。
-    已发布之后每一次改动都可能
+    没发布的活动（草稿、待审批、待发布）随便改——还没公开，没人报名；
+    已发布但离报名开始还远、名单上没人的也一样（见 stage.prereg_open）。
+    再往后每一次改动都可能
     让学生看到半成品：名额改到一半、岗位删了又建。所以强制走
     「调整岗位 → 改 → 保存并发布」这条路，改动期间报名暂停，
     保存时把这批改动一次性通知到人。
     """
     act = _act(db, activity_id)
     ensure_not_finished(act)
-    if not act.is_unpublished() and act.editing_since is None:
+    if not structure_open(db, act) and act.editing_since is None:
         raise HTTPException(
             409, "请先点击右上角「调整岗位（暂停报名）」，再修改场次与岗位")
     return act

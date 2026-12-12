@@ -23,9 +23,11 @@ from ..models import (Activity, ActivitySubscription, Application, Enrollment,
                       like_pattern, now, parse_local_dt, uid)
 from ..perm import is_activity_manager, managed_activity_ids
 from ..qrcodes import page_qr
+from ..stage import prereg_lock_at, prereg_open
 from .. import pubcache
 from ..serializers import (activity_detail, brief_parts, display_status_expr,
-                           recruit_scope_text, reg_started, with_times)
+                           iso_of, recruit_scope_text, reg_started,
+                           with_times)
 from .approvals import can_review
 
 router = APIRouter(prefix="/api/activities", tags=["activities"])
@@ -335,6 +337,10 @@ def get_activity(activity_id: str,
                           cached=not (manager or review))
     out["manager"] = manager
     out["review_preview"] = review
+    # 报名开始前不进调整状态就能改岗位和问卷，到这一刻为止；不能直接改时为空
+    if manager:
+        out["prereg_lock_at"] = (iso_of(prereg_lock_at(act))
+                                 if prereg_open(db, act) else None)
     # 「撤回发布」按钮：有人报名、候补、待确认或申请中时置灰，悬停说人数
     if manager and act.status in ("published", "closed"):
         out["unpublish_blockers"] = logic.occupying_count(db, act.id)

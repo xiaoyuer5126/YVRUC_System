@@ -75,6 +75,67 @@ def test_没有开着的码时请他找管理者签退(db, open_group, take_stud
     assert len(msgs) == 1 and "联系活动管理者为您签退" in msgs[0].content
 
 
+def test_管理者补发签退提醒_只发开着的码上没签退的人(client, admin, db, open_group,
+                                       take_student):
+    """补发不看离结束多久，也不占定时提醒那一次；发给整个活动开着的码。"""
+    act, g = _ending(open_group, minutes_left=60)
+    until = now() + timedelta(hours=2)
+    _task(db, act, g, until=until)
+    stay, gone = take_student(), take_student()
+    _signed_in(db, act, g, stay)
+    _signed_in(db, act, g, gone, out=True)
+
+    r = client.post(f"/api/staff/activities/{act.id}/checkout-reminder",
+                    headers=admin)
+    assert r.status_code == 200, r.text
+    assert r.json()["count"] == 1
+    msgs = inbox(db, stay, TITLE)
+    assert len(msgs) == 1
+    assert f"将于 {g.periods[0].end_time:%H:%M} 结束" in msgs[0].content
+    assert f"可在 {until:%H:%M} 前扫码签退" in msgs[0].content
+    assert inbox(db, gone, TITLE) == []
+    # 定时提醒照常在结束前发
+    db.expire_all()
+    assert db.get(Shift, g.id).periods[0].checkout_reminder_sent_at is None
+
+
+def test_补发签退提醒_服务已结束写已于(client, admin, db, open_group, take_student):
+    act, g = open_group(3, day_offset=0, start_in_hours=-4)   # 一小时前结束
+    _task(db, act, g, until=now() + timedelta(minutes=20))
+    sid = take_student()
+    _signed_in(db, act, g, sid)
+    r = client.post(f"/api/staff/activities/{act.id}/checkout-reminder",
+                    headers=admin)
+    assert r.status_code == 200, r.text
+    msgs = inbox(db, sid, TITLE)
+    assert len(msgs) == 1 and "已于" in msgs[0].content
+
+
+def test_补发签退提醒_码关了或过了截止就没人可发(client, admin, db, open_group,
+                                       take_student):
+    # 离结束还远：不让这条记录留给后面用例里的定时提醒
+    act, g = _ending(open_group, minutes_left=60)
+    _task(db, act, g, until=now() + timedelta(minutes=40), active=False)
+    sid = take_student()
+    _signed_in(db, act, g, sid)
+    url = f"/api/staff/activities/{act.id}/checkout-reminder"
+    r = client.post(url, headers=admin)
+    assert r.status_code == 400 and "暂无已签到、尚未签退" in r.json()["detail"]
+
+    task = db.query(CheckinTask).filter(CheckinTask.shift_id == g.id).one()
+    task.active, task.valid_to = True, now() - timedelta(minutes=1)
+    db.commit()
+    assert client.post(url, headers=admin).status_code == 400
+    assert inbox(db, sid, TITLE) == []
+
+
+def test_补发签退提醒_不管这个活动的人不能发(client, initiator, open_group):
+    act, _ = _ending(open_group)
+    r = client.post(f"/api/staff/activities/{act.id}/checkout-reminder",
+                    headers=initiator)
+    assert r.status_code == 403
+
+
 def test_离结束还早不提醒(db, open_group, take_student):
     act, g = _ending(open_group, minutes_left=60)
     _task(db, act, g, until=now() + timedelta(hours=2))
