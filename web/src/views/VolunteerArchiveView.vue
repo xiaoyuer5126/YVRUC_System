@@ -11,7 +11,7 @@
           <el-option v-for="c in colleges" :key="c" :value="c" :label="c" />
         </el-select>
         <el-button type="primary" @click="reload">查询</el-button>
-        <span class="dim">记录参与过的活动、违规记录与锁定后退出次数等，按规则换算为平台提示分，仅供参考，不作为报名限制</span>
+        <span class="dim">记录参与过的活动、违规记录与名单确认后退出次数等，按规则换算为平台提示分，仅供参考，不作为报名限制</span>
       </div>
 
       <DataCards v-if="narrow" :rows="users" title-key="name" v-loading="loading"

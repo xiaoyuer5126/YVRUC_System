@@ -40,8 +40,7 @@
         <el-checkbox-group v-model="form.position_ids">
           <div v-for="x in options" :key="x.p.id" class="pos-line">
             <el-checkbox :value="x.p.id"
-                         :disabled="x.p.eligible === false || x.g.enroll_paused || x.p.enroll_paused
-                                    || x.g.locked || x.p.list_locked">
+                         :disabled="x.p.eligible === false || x.g.enroll_paused || x.p.enroll_paused">
               {{ x.label }}
             </el-checkbox>
             <span>{{ tTime(x.g.time_text) }}</span>
@@ -50,9 +49,9 @@
             <span v-if="x.g.needs_assign" class="dim">{{ t('报名后统一安排具体岗位') }}</span>
             <el-tag v-if="x.g.periods.length > 1" size="small" type="warning" effect="plain">{{ t('共 {0} 个时段 · 需全部参加', [x.g.periods.length]) }}</el-tag>
             <el-tag v-if="x.g.flexible_time" size="small" type="success" effect="plain">{{ t('时间灵活·可多次签到') }}</el-tag>
-            <span v-if="x.g.locked || x.p.list_locked" class="dim">{{ t('名单已锁定') }}</span>
-            <span v-else-if="x.g.enroll_paused || x.p.enroll_paused" class="dim">{{ t('暂停报名') }}</span>
+            <span v-if="x.g.enroll_paused || x.p.enroll_paused" class="dim">{{ t('暂停报名') }}</span>
             <span v-else-if="x.p.eligible === false" class="dim">{{ t('不符合条件：{0}', [tTags(x.p.ineligible_reason)]) }}</span>
+            <span v-else-if="x.g.locked || x.p.list_locked" class="dim">{{ t('名单已确认') }}</span>
           </div>
         </el-checkbox-group>
         <el-button type="primary" style="margin-top:12px" :loading="loadingStep"

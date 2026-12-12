@@ -30,7 +30,7 @@
                 <el-tag v-if="c.full" size="small" type="success">已满</el-tag>
                 <template v-if="c.slots.length === 1">
                   <el-tag v-if="c.slots[0].paused" size="small" type="warning">暂停报名</el-tag>
-                  <el-tag v-if="c.slots[0].locked" size="small" type="info">名单已锁定</el-tag>
+                  <el-tag v-if="c.slots[0].locked" size="small" type="info">名单已确认</el-tag>
                 </template>
                 <el-tag v-if="c.total.waitlist" size="small" type="info">候补 {{ c.total.waitlist }}</el-tag>
                 <el-tag v-if="c.unassigned" size="small" type="info" effect="plain">
@@ -53,7 +53,7 @@
                   {{ g.time }}
                   <el-tag v-if="g.full" size="small" type="success" effect="plain">满</el-tag>
                   <el-tag v-if="g.paused" size="small" type="warning" effect="plain">暂停</el-tag>
-                  <el-tag v-if="g.locked" size="small" type="info" effect="plain">锁定</el-tag>
+                  <el-tag v-if="g.locked" size="small" type="info" effect="plain">已确认</el-tag>
                   <span v-if="g.waitlist" class="dim">候补 {{ g.waitlist }}</span>
                 </span>
                 <div class="ov-bar">
@@ -71,7 +71,7 @@
               <span class="ov-pname">
                 {{ p.group ? p.group + ' · ' : '' }}{{ p.name }}
                 <el-tag v-if="p.paused" size="small" type="warning" effect="plain">暂停</el-tag>
-                <el-tag v-if="p.locked" size="small" type="info" effect="plain">锁定</el-tag>
+                <el-tag v-if="p.locked" size="small" type="info" effect="plain">已确认</el-tag>
                 <span v-if="p.waitlist" class="dim">候补 {{ p.waitlist }}</span>
               </span>
               <div class="ov-bar">
@@ -133,7 +133,7 @@ const fullSlots = computed(() => cards.value.reduce((n, c) => n + c.total.full_s
 const stats = x => [
   x.due ? { k: '签到', v: `${x.arrived}/${x.due}` } : null,
   x.not_checked_out ? { k: '未签退', v: x.not_checked_out, warn: true } : null,
-  x.locked_quit ? { k: '锁定后退出', v: x.locked_quit, warn: true } : null,
+  x.locked_quit ? { k: '确认后退出', v: x.locked_quit, warn: true } : null,
 ].filter(Boolean)
 
 const kpis = computed(() => {
@@ -163,7 +163,7 @@ const kpis = computed(() => {
     { label: '未签退', value: c.not_checked_out, tone: c.not_checked_out ? 'warn' : '' },
     hours,
     vio,
-    { label: '锁定后退出', value: x.locked_quit, tone: x.locked_quit ? 'warn' : '' },
+    { label: '确认后退出', value: x.locked_quit, tone: x.locked_quit ? 'warn' : '' },
     ...(x.reg_started ? [subs] : []),
   ]
 })

@@ -80,7 +80,7 @@
             <span class="dim" style="margin-right:8px">开场前</span>
             <el-input-number v-model="form.lock_hours" :min="0" :max="rules.lock_hours_max"
                              :disabled="!on.lock_hours" />
-            <span class="dim" style="margin-left:8px">小时自动锁定（0 = 不自动锁定）</span>
+            <span class="dim" style="margin-left:8px">小时自动确认名单（0 = 不自动确认）</span>
             <div v-if="mixed('lock_hours')" class="dim">原来是多个值</div>
           </template>
           <template v-else-if="f.key === 'hours_mode'">
@@ -97,7 +97,7 @@
       </div>
     </el-form>
     <el-alert v-if="slotCount" type="info" show-icon :closable="false"
-              :title="`选中的岗位里有 ${slotCount} 个在报名后统一分配的批次里：备注、计时方式、自动锁定是整批共用的，改了作用到它所在的那一批`" />
+              :title="`选中的岗位里有 ${slotCount} 个在报名后统一分配的批次里：备注、计时方式、自动确认名单是整批共用的，改了作用到它所在的那一批`" />
     <template #footer>
       <el-button @click="emit('update:modelValue', false)">取消</el-button>
       <el-button type="primary" :loading="saving" :disabled="!picked.length" @click="save">
@@ -139,7 +139,7 @@ const FIELDS = [
   { key: 'group_name', label: '岗位组' },
   { key: 'attire_all', label: '志愿服装' },
   { key: 'pay', label: '报酬方式' },
-  { key: 'lock_hours', label: '锁定名单' },
+  { key: 'lock_hours', label: '确认名单' },
   { key: 'hours_mode', label: '时长认定' },
   { key: 'note', label: '备注' },
 ]

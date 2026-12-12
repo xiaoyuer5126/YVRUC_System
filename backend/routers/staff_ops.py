@@ -37,7 +37,7 @@ from ..models import (Activity, ActivitySubscription, CheckinGeo, CheckinRecord,
                       join_names, span_text, uid)
 from ..serializers import (applies_text, iso_of, recruit_scope_phrase,
                            reg_started)
-from .checkin import (active_period, checkout_open, find_record,
+from .checkin import (MOVED, active_period, checkout_open, find_record,
                       group_head, group_tasks, tasks_of_user)
 from .geo import tiles_configured
 
@@ -1476,9 +1476,16 @@ def shift_hours(rec: CheckinRecord, g: Shift, period, t: datetime,
     if g.hours_mode == "none":
         return 0.0, "", None, None
     if g.hours_mode == "fixed":
-        # 到场即按这一段时长：写这一段的起止，不写他实际几点到的
-        return ((period.end_time - period.start_time).total_seconds() / 3600, "",
-                period.start_time, period.end_time)
+        # 到场即按这一段时长：写这一段的起止，不写他实际几点到的。
+        # 中途调岗的那一头按调岗时刻切开（见 checkin.carry_over_checkin）：
+        # 原岗位记到调岗为止，新岗位从调岗起算，两边合起来不会重复记
+        start = (max(rec.checkin_at, period.start_time)
+                 if rec.method == MOVED else period.start_time)
+        end = (min(rec.checkout_at, period.end_time)
+               if rec.checkout_method == MOVED and rec.checkout_at
+               else period.end_time)
+        end = max(start, end)
+        return (end - start).total_seconds() / 3600, "", start, end
     checkout, kind = effective_checkout(rec, g, still_open, fallback)
     if checkout is None:
         end = min(t, fallback)
@@ -1629,7 +1636,7 @@ def compute_hours(db: OrmSession, act: Activity,
             continue
         u = db.get(User, uid_)
         existing = mine.get(uid_)
-        # 这一行现在算几小时：按结算口径（两半各自向上取整到 0.5）合起来，
+        # 这一行现在算几小时：按结算口径（两半各自按 round_hours 取整）合起来，
         # 跟导出去、锁定时用的是同一套数
         counted, pay = HoursRecord.settle(
             [(float(s["hours"]), part_is_pay(s["kind"], s["reward"]))
@@ -2013,7 +2020,7 @@ def hours_confirm(activity_id: str, body: HoursConfirmBody | None = None,
             db.add(rec)
         before = existing.settled_hours() if existing is not None else None
         _align_shift_segments(rec, computed_segments.get(user_id, []))
-        if hours is not None and rec.settled_hours() != HoursRecord.ceil_half(hours):
+        if hours is not None and rec.settled_hours() != HoursRecord.round_hours(hours):
             # 管理者给的数就是这一笔的结算合计：差额记成一段核定调整（见
             # HoursRecord.settle_to），改回签到算出的数时那段调整随之去掉。
             # 跟表上一样就什么也不动——「勾选几个人确认」发回来的就是表上那个数。

@@ -35,7 +35,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     "signup_success": (
         "志愿活动报名成功｜{activity}",
         "您已成功报名「{activity}」· {shift}。\n时间：{time}\n{detail}"
-        "\n\n如无法参加，请尽早退选；名单锁定后退出将被记录。"),
+        "\n\n如无法参加，请尽早退选；名单确认后退出将被记录。"),
     "waitlist_queued": (
         "已加入候补｜{activity}",
         "「{activity}」· {shift} 名额已满，您已报名候补，当前队列第 {pos} 位。"
@@ -78,7 +78,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "岗位调整通知｜{activity}",
         "负责人已将您在「{activity}」中的岗位由「{old_position}」调整为：\n"
         "岗位：{position}\n时间：{position_time}\n地点：{position_loc}\n"
-        "请按新的时间地点到岗签到；如无法参加，请尽快联系负责人。{group_line}"),
+        "{arrive_line}如无法参加，请尽快联系负责人。{group_line}"),
     # 岗位设了（或换了）岗位群码，管理者选择通知岗位上已报上名的人
     "position_group_qr": (
         "请加入岗位群｜{activity}",
@@ -93,6 +93,14 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     "leader_appointed": (
         "您已成为岗位组长｜{activity}",
         "您在「{activity}」已被负责人选为岗位「{position}」组长。\n"
+        "时间：{position_time}\n地点：{position_loc}\n"
+        "组长任务：{leader_task}\n"
+        "请提前与负责人对接现场安排。"),
+    # 组开了「按意愿自动设组长」时自动设上的（见 enroll_logic.auto_leader_on_join）：
+    # 没有人点过按钮，所以第一句要说清为什么是他
+    "leader_auto": (
+        "您已成为岗位组长｜{activity}",
+        "您报名时表示愿意担任组长，现已成为「{activity}」·「{position}」的组长。\n"
         "时间：{position_time}\n地点：{position_loc}\n"
         "组长任务：{leader_task}\n"
         "请提前与负责人对接现场安排。"),
@@ -121,6 +129,12 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "您报名的「{activity}」· {shift} 即将开始。\n"
         "{position_line}地点：{loc}\n"
         "请按要求到岗签到，服务结束后及时签退。"),
+    # 签退提醒：这一段快结束了，签了到的人别忘了签退。deadline_line 说几点前能
+    # 自己签，没有开着的码时改说找管理者
+    "checkout_reminder": (
+        "志愿活动签退提醒｜{activity}",
+        "您在「{activity}」·「{shift}」的服务将于 {end} 结束。\n"
+        "{deadline_line}"),
     # 催签收：本身不要签收，否则催一次就多一条待办，5 个人的批次会变成 10 条
     "ack_reminder": (
         "志愿通知待签收提醒｜{title}",
@@ -148,11 +162,13 @@ TEMPLATE_LABELS: dict[str, str] = {
     "activity_changed": "活动变更",
     "activity_finished": "活动结束",
     "leader_appointed": "组长任命",
+    "leader_auto": "组长自动任命",
     "walkin_added": "补招",
     "walkin_recorded": "补录志愿者",
     "reg_open_reminder": "报名提醒",
     "new_activity": "上新提醒",
     "checkin_reminder": "签到提醒",
+    "checkout_reminder": "签退提醒",
     "ack_reminder": "签收催办",
     "custom": "其他",
 }
@@ -174,10 +190,12 @@ TEMPLATE_PAGE: dict[str, str] = {
     "walkin_added": "/my",
     "walkin_recorded": "/my",
     "leader_appointed": "/my",
+    "leader_auto": "/my",
     "hours_approved": "/hours",
     "hours_locked": "/hours",
     # 提醒签到是叫人去现场、看自己去哪一场，活动详情页反而要再点一层
     "checkin_reminder": "/my",
+    "checkout_reminder": "/my",
 }
 
 # data.route 能直接当页面路径的取值。名单外的不猜，认错页面比不跳更糟。

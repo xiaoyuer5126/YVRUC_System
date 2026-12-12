@@ -17,7 +17,8 @@ from . import pubcache, rules
 from .enroll_logic import (Occupancy, active_rows, reusable_answers, applies_to_shift, conflicts_among,
                            conflict_pairs, partners_of, shift_labels,
                            dedupe_conflicts,
-                           enroll_deadline, group_leader_task, group_needs_leader, lock_at,
+                           enroll_deadline, group_leader_auto, group_leader_count,
+                           group_leader_task, group_needs_leader, lock_at,
                            shift_counts, unmet_for_tags, waitlist_position)
 from .models import (Activity, ActivitySubscription, Application, Attachment,
                      AuditLog, Enrollment, FormQuestion, Position, Shift,
@@ -505,8 +506,8 @@ def _position_public(p: Position, g: Shift, siblings: list[Position],
         "service_task": p.service_task,
         "position_requirement": p.position_requirement,
         "group_name": p.group_name,
-        # 组长任务：指名组长时要告诉他做什么（任命通知里也带一份）。一个组
-        # 共用一名组长、也共用一份任务，所以按组给
+        # 组长任务：指名组长时要告诉他做什么（任命通知里也带一份）。一份任务
+        # 是整组的，几位组长做的是同一件事，所以按组给
         "leader_task": group_leader_task(siblings),
         "is_placeholder": p.is_placeholder,
         "enroll_paused": p.enroll_paused,
@@ -517,10 +518,13 @@ def _position_public(p: Position, g: Shift, siblings: list[Position],
         # 材料数量始终公开：让人知道「报名后有 3 份培训材料」是招募信息，
         # 内容本身才需要报名后才能看
         "material_count": n_materials,
-        # 组长按「组」取：同组岗位共用一名组长
+        # 组长按「组」取：同组岗位共用组长
         "group_positions": ([x.name for x in siblings]
                             if len(siblings) > 1 else []),
         "needs_leader": group_needs_leader(siblings),
+        # 本组要几位组长、要不要按报名意愿自动设上：也是按组给的一份
+        "leader_count": group_leader_count(siblings),
+        "leader_auto": group_leader_auto(siblings),
     }
 
 
@@ -750,7 +754,12 @@ def _detail_public(db: OrmSession, act: Activity) -> dict:
 
 
 def _leaders(db: OrmSession, activity_id: str) -> dict[str, User]:
-    """本活动各岗位的组长：{岗位 id: 用户}，一条 SQL。"""
+    """本活动各岗位的组长：{岗位 id: 报名最早的那位组长}，一条 SQL。
+
+    岗位卡上只摆一位联络人（见 _for_viewer 里的 leader_name）：一个组可以有
+    好几位组长，而报了名的人要知道的是「现场先找谁」，列一串名字反而不知道
+    该找谁。
+    """
     rows = (db.query(Enrollment.position_id, User)
             .join(User, User.id == Enrollment.user_id)
             .filter(Enrollment.activity_id == activity_id,

@@ -1,4 +1,4 @@
-// 管理者：建活动 → 提审 → 设岗位冲突 → 审批（同一个新建的活动顺着走），锁定名单、调岗、批量补招、生成签到码
+// 管理者：建活动 → 提审 → 设岗位冲突 → 审批（同一个新建的活动顺着走），确认名单、调岗、批量补招、生成签到码
 // （各用一个演示活动）。都用管理员 2025001。
 import { test, expect, login, api, ADMIN_ID, activityId, roster, toast, confirmBox,
          field, pickTime, choose, localTime, PNG } from '../lib.js'
@@ -144,14 +144,14 @@ test.describe.serial('新建活动到审批通过', () => {
   })
 })
 
-test('锁定名单：岗位设置里锁定「校园讲解」', async ({ asUser }) => {
+test('确认名单：岗位设置里确认「校园讲解」的名单', async ({ asUser }) => {
   const id = await activityId(admin, '校园开放日·招生咨询志愿讲解')
   const page = await asUser(ADMIN_ID, 'admin')
   await page.goto(`/manage/${id}?tab=tree`)
-  await page.getByRole('button', { name: '锁定名单' }).first().click()
-  await confirmBox(page, '锁定')
-  await toast(page, '已锁定')
-  await expect(page.getByRole('button', { name: '解锁名单' }).first()).toBeVisible()
+  await page.getByRole('button', { name: '确认名单' }).first().click()
+  await confirmBox(page, '确认')
+  await toast(page, '已确认')
+  await expect(page.getByRole('button', { name: '取消确认' }).first()).toBeVisible()
 })
 
 test('调岗：把检录服务的一位志愿者调到医疗辅助', async ({ asUser }) => {

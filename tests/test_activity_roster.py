@@ -13,7 +13,7 @@ import pytest
 from backend.models import (Activity, ActivityManager, AuditLog, CheckinRecord,
                             CheckinTask, Enrollment, Notification, Position,
                             Shift, User, new_checkin_token, now, uid)
-from conftest import ADMIN, POSITION_TEXT, mk_shift, student_row
+from conftest import ADMIN, POSITION_TEXT, login, mk_shift, student_row
 
 # 场次按天错开，和别的用例、别的夹具都不撞时段
 _days = itertools.count(700, 4)
@@ -184,12 +184,18 @@ def test_名单里的岗位清单带时段与统一分配标记(client, admin, r
 def test_普通岗位的候补提示不提场次(client, admin, db, roster_act):
     """一岗一场，对管理者来说它就是一个岗位。"""
     guide = db.get(Shift, roster_act["guide"].shift_id)
+    guide.enroll_paused = True
+    db.commit()
+    d = _roster(client, admin, roster_act["act"].id)
+    hit = next(g for g in d["shifts"] if g["id"] == guide.id)
+    assert "暂停" in hit["auto_promote_stop"]
+    guide.enroll_paused = False
+    # 名单确认不挡递补，不提示
     guide.list_locked = True
     db.commit()
     d = _roster(client, admin, roster_act["act"].id)
     hit = next(g for g in d["shifts"] if g["id"] == guide.id)
-    assert "名单已锁定" in hit["auto_promote_stop"]
-    guide.list_locked = False
+    assert hit["auto_promote_stop"] == ""
     for p in guide.periods:
         p.start_time = now() - timedelta(hours=2)
         p.end_time = now() - timedelta(hours=1)
@@ -197,6 +203,18 @@ def test_普通岗位的候补提示不提场次(client, admin, db, roster_act):
     d = _roster(client, admin, roster_act["act"].id)
     hit = next(g for g in d["shifts"] if g["id"] == guide.id)
     assert hit["auto_promote_stop"].startswith("岗位已开始")
+
+
+def test_没人排过候补的岗位不提示候补已结束(client, admin, db, roster_act):
+    """开场后候补自动结束，可这个岗位一个候补都没有，就不必说。"""
+    secure = db.get(Shift, roster_act["secure"].shift_id)
+    for p in secure.periods:
+        p.start_time = now() - timedelta(hours=2)
+        p.end_time = now() - timedelta(hours=1)
+    db.commit()
+    d = _roster(client, admin, roster_act["act"].id)
+    hit = next(g for g in d["shifts"] if g["id"] == secure.id)
+    assert hit["auto_promote_stop"] == ""
 
 
 def test_不共管这个活动的人看不到名单(client, initiator, roster_act):
@@ -299,14 +317,85 @@ def test_组长调岗后卸任(client, admin, db, roster_act):
                         Enrollment.is_leader.is_(True)).all())
 
 
-def test_已在原岗位签到过的人调走要确认(client, admin, db, roster_act):
+def _open_task(db, act, p: Position) -> CheckinTask:
+    """岗位上一张此刻就能扫的码。"""
+    g = db.get(Shift, p.shift_id)
+    admin = student_row(db, ADMIN)
+    task = CheckinTask(id=uid("tsk"), activity_id=act.id, shift_id=g.id,
+                       period_id=g.periods[0].id, mode="shift",
+                       token=new_checkin_token(), created_by=admin.id,
+                       valid_from=now() - timedelta(hours=1),
+                       valid_to=now() + timedelta(hours=1))
+    db.add(task)
+    db.commit()
+    return task
+
+
+def test_签到未签退的人调岗_原岗位签退新岗位签到(client, admin, db, roster_act):
+    """签了到还没签退就被调走：按调岗时刻签退原岗位、签到新岗位，
+    之后他扫新岗位的码就是签退。"""
     enr = roster_act["enr_member"]
-    _checkin(db, roster_act["act"], roster_act["guide"],
-             db.get(Enrollment, enr.id).user_id)
+    user_id = db.get(Enrollment, enr.id).user_id
+    _checkin(db, roster_act["act"], roster_act["guide"], user_id)
+    task = _open_task(db, roster_act["act"], roster_act["secure"])
     r = _move(client, admin, enr.id, roster_act["secure"].id)
-    assert r.status_code == 409 and "签到" in r.json()["detail"]
-    r = _move(client, admin, enr.id, roster_act["secure"].id, force=True)
+    assert r.status_code == 200, r.text         # 不再要求勾强制
+    out = r.json()
+    assert out["checkin_moved_at"] and "签退原岗位" in out["summary"]
+    db.expire_all()
+    old = (db.query(CheckinRecord)
+           .filter(CheckinRecord.shift_id == roster_act["guide"].shift_id,
+                   CheckinRecord.user_id == user_id).one())
+    assert old.checkout_at is not None and old.checkout_method == "moved"
+    new = (db.query(CheckinRecord)
+           .filter(CheckinRecord.shift_id == roster_act["secure"].shift_id,
+                   CheckinRecord.user_id == user_id).one())
+    assert new.checkout_at is None and new.method == "moved"
+    assert new.position_id == roster_act["secure"].id
+    assert new.task_id == task.id and new.checkin_at == old.checkout_at
+    msg = (db.query(Notification)
+           .filter(Notification.user_id == user_id,
+                   Notification.template_key == "position_moved").one())
+    assert "签到新岗位" in msg.content and "{" not in msg.content
+
+    # 过了最短间隔，他在新岗位扫码：签退
+    new.checkin_at = now() - timedelta(minutes=40)
+    db.commit()
+    stu = login(client, db.get(User, user_id).student_id)
+    r = client.post(f"/api/checkin/task/{task.token}", headers=stu)
     assert r.status_code == 200, r.text
+    assert r.json()["action"] == "checkout"
+
+
+def test_签退过的人调岗不动签到记录(client, admin, db, roster_act):
+    enr = roster_act["enr_member"]
+    user_id = db.get(Enrollment, enr.id).user_id
+    _checkin(db, roster_act["act"], roster_act["guide"], user_id)
+    rec = (db.query(CheckinRecord)
+           .filter(CheckinRecord.user_id == user_id).one())
+    rec.checkout_at = now()
+    rec.checkout_method = "scan"
+    db.commit()
+    _open_task(db, roster_act["act"], roster_act["secure"])
+    r = _move(client, admin, enr.id, roster_act["secure"].id)
+    assert r.status_code == 200, r.text
+    assert r.json()["checkin_moved_at"] == ""
+    db.expire_all()
+    assert (db.query(CheckinRecord)
+            .filter(CheckinRecord.user_id == user_id).count()) == 1
+    assert db.get(CheckinRecord, rec.id).checkout_method == "scan"
+
+
+def test_新岗位还没有码时只签退原岗位(client, admin, db, roster_act):
+    enr = roster_act["enr_member"]
+    user_id = db.get(Enrollment, enr.id).user_id
+    _checkin(db, roster_act["act"], roster_act["guide"], user_id)
+    r = _move(client, admin, enr.id, roster_act["secure"].id)
+    assert r.status_code == 200, r.text
+    assert r.json()["checkin_moved_at"] == ""
+    db.expire_all()
+    rows = db.query(CheckinRecord).filter(CheckinRecord.user_id == user_id).all()
+    assert len(rows) == 1 and rows[0].checkout_method == "moved"
 
 
 def test_可以调进统一分配的待分配里(client, admin, db, roster_act):

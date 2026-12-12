@@ -750,6 +750,9 @@ def _accept_one(db: OrmSession, act: Activity, app: Application, u: User,
         target.assign_forced = bool(unmet)
         # 立即落库：同一批后面的人判名额时要数得到他
         db.flush()
+        # 录取才算进了这个组：按意愿自动设组长的组缺人时当场设上。
+        # 同一批里后面的人要数得到他，所以逐个录完就设，不留到最后
+        logic.auto_leader_on_join(db, target)
         # 普通岗位一岗一场，场次名就是岗位名，写一遍就够；统一分配写批名
         if g.needs_assign():
             lines.append(f"「{g.volunteer_label()}」{g.span_text()} · "

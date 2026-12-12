@@ -501,8 +501,9 @@ def test_代登候选只列需要领服装的人且组长的组员带标记(clie
     opts = _options(client, login(client, p["mate"].student_id), tokens["take"])
     assert p["leader"].id in opts and not any(o["mine"] for o in opts.values())
 
-    # 自备的人自己扫不了，也就没有候选
-    assert _options(client, login(client, p["own"].student_id), tokens["take"]) == {}
+    # 自备的人、没参加这个活动的人扫码也能替别人登记，候选里不含自己
+    own = _options(client, login(client, p["own"].student_id), tokens["take"])
+    assert set(own) == {p["leader"].id, p["mate"].id, p["member"].id, p["other"].id}
 
 
 def test_代登领取多选_记代登人并通知本人(client, admin, db, proxy_activity):
@@ -575,9 +576,9 @@ def test_代登资格与名单校验(client, admin, db, proxy_activity):
     from backend.models import AttireTask
 
     act, tokens, p = proxy_activity
-    # 自己服装不由平台发的人不能替别人登记
+    # 自己服装不由平台发的人也能替别人登记
     r = _proxy(client, login(client, p["own"].student_id), tokens["take"], [p["mate"]])
-    assert r.status_code == 403 and "不由平台统一发放" in r.json()["detail"]
+    assert r.status_code == 200 and r.json()["done"] == 1, r.text
 
     h = login(client, p["leader"].student_id)
     # 不在服装名单的人（自备岗位）登记不上
@@ -617,3 +618,17 @@ def test_代登留操作日志(client, db, proxy_activity):
 def _ledger_row_or_none(client, admin, act, student_id):
     d = client.get(f"/api/staff/activities/{act.id}/attire", headers=admin).json()
     return next((x for x in d["items"] if x["student_id"] == student_id), None)
+
+
+def test_没参加活动的同学也能代登(client, db, proxy_activity, take_student):
+    """帮忙发放的同学不一定报了这个活动：扫得到码就能替人登记，本人收到通知。"""
+    act, tokens, p = proxy_activity
+    helper = take_student()
+    h = login(client, helper)
+    opts = _options(client, h, tokens["take"])
+    assert p["mate"].id in opts and p["own"].id not in opts
+    r = _proxy(client, h, tokens["take"], [p["mate"], p["member"]])
+    assert r.status_code == 200 and r.json()["done"] == 2, r.text
+    # 他自己扫码领取仍然不行：他不在服装名单里
+    r = client.post(f"/api/attire/scan/{tokens['take']}", headers=h)
+    assert r.status_code == 403

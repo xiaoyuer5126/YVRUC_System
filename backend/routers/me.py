@@ -194,7 +194,7 @@ def my_team(enrollment_id: str, db: OrmSession = Depends(db_session),
             user=Depends(current_user)):
     """组长看本组组员的联系方式。
 
-    范围是**同一岗位组**（同一活动里组名相同的岗位共用一名组长，不同时段也算），
+    范围是**同一岗位组**（同一活动里组名相同的岗位共用组长，不同时段也算），
     这正是组长的管辖范围。这是把一批同学的手机号给另一个同学，所以每次查看
     都留痕——志愿者侧看不到这条记录，出事时管理员查得到。
     """
@@ -438,7 +438,7 @@ def my_hours(db: OrmSession = Depends(db_session), user=Depends(current_user)):
                     # 补记录活动不公开：前端别给它挂活动详情的链接
                     "record_only": bool(act and act.is_record()),
                     "party_school": r.activity_id in party,
-                    # 显示的是结算合计：志愿时长与劳务各自向上取整到 0.5 之后的和，
+                    # 显示的是结算合计：志愿时长与劳务各自取整之后的和，
                     # 各段的原始值在 parts 里（见 HoursRecord.split）
                     "hours": r.settled_hours(), "parts": parts,
                     "counted_hours": r.counted_hours(), "pay_hours": r.pay_hours(),

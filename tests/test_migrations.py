@@ -262,15 +262,17 @@ def _old_shape(session):
               digest_sent_on=day_of(base), flexible_time=False, sort=3,
               requirement_tags={"校区": ["中关村校区", "苏州校区"]})
     session.add(g)
+    session.flush()
+    # 时段表、报名表后来也加过列，同样按旧库里有的列插
     periods = []
     for i in range(2):
-        p = ShiftPeriod(id=uid("sp"), shift_id=g.id, sort=i,
-                        start_time=base + timedelta(days=i),
-                        end_time=base + timedelta(days=i, hours=3),
-                        reminder_sent_at=base - timedelta(days=2))
-        session.add(p)
+        start = base + timedelta(days=i)
+        end = base + timedelta(days=i, hours=3)
+        p = old_row(session, ShiftPeriod, id=uid("sp"), shift_id=g.id, sort=i,
+                    start_time=start, end_time=end,
+                    reminder_sent_at=base - timedelta(days=2))
+        p.start_time, p.end_time = start, end
         periods.append(p)
-    session.flush()
     # 岗位表后来加过列（group_qr），按旧库里有的列插，见 old_row
     kept, moved_b, moved_c = (
         old_row(session, Position, id=uid("p"), shift_id=g.id, name=name,
@@ -280,23 +282,23 @@ def _old_shape(session):
         for i, name in enumerate(("甲", "乙", "丙")))
 
     # 正式报名在「乙」，候补在「丙」
-    session.add(Enrollment(id=uid("enr"), activity_id=act.id, shift_id=g.id,
-                           user_id=users[0].id, position_id=moved_b.id,
-                           status="enrolled", joined_at=now()))
-    session.add(Enrollment(id=uid("enr"), activity_id=act.id, shift_id=g.id,
-                           user_id=users[1].id, position_id=moved_c.id,
-                           status="waitlisted", joined_at=now()))
+    old_row(session, Enrollment, id=uid("enr"), activity_id=act.id, shift_id=g.id,
+            user_id=users[0].id, position_id=moved_b.id,
+            status="enrolled", joined_at=now())
+    old_row(session, Enrollment, id=uid("enr"), activity_id=act.id, shift_id=g.id,
+            user_id=users[1].id, position_id=moved_c.id,
+            status="waitlisted", joined_at=now())
     # 申请中的意向：勾了「甲」和「丙」，意向记录上写的是首选「甲」
     session.add(Application(id=uid("app"), activity_id=act.id,
                             user_id=users[2].id, answers={},
                             wanted_positions=[kept.id, moved_c.id]))
-    session.add(Enrollment(id=uid("enr"), activity_id=act.id, shift_id=g.id,
-                           user_id=users[2].id, position_id=kept.id,
-                           status="applied", joined_at=now()))
+    old_row(session, Enrollment, id=uid("enr"), activity_id=act.id, shift_id=g.id,
+            user_id=users[2].id, position_id=kept.id,
+            status="applied", joined_at=now())
     # 没写岗位的意向：整场都行，拆开后每个岗位都该有一条
-    session.add(Enrollment(id=uid("enr"), activity_id=act.id, shift_id=g.id,
-                           user_id=users[3].id, position_id=None,
-                           status="applied", joined_at=now()))
+    old_row(session, Enrollment, id=uid("enr"), activity_id=act.id, shift_id=g.id,
+            user_id=users[3].id, position_id=None,
+            status="applied", joined_at=now())
 
     whole = CheckinTask(id=uid("tsk"), activity_id=act.id, shift_id=g.id,
                         period_id=periods[0].id, mode="shift", token="AAA111",

@@ -37,7 +37,8 @@ _SHIFT_KEYS = ("name", "location", "mode", "kind", "applies_to_positions",
 
 _POSITION_KEYS = ("name", "location", "quota", "waitlist_quota",
                   "requirement_tags", "service_task", "position_requirement",
-                  "training_note", "needs_leader", "leader_task", "attire",
+                  "training_note", "needs_leader", "leader_task",
+                  "leader_count", "leader_auto", "attire",
                   "attire_note", "pay_optional", "pay_note", "group_name",
                   "is_placeholder", "sort")
 

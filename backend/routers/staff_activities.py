@@ -51,6 +51,7 @@ from ..models import (MANAGER_ROLES,
                       join_names, paren, parse_local_dt, uid, where_text)
 from ..serializers import (activity_brief, admin_status_of, answer_attachments,
                            applies_text, load_trees, published_hint)
+from .checkin import carry_over_checkin
 from .screening import answers_out
 
 router = APIRouter(prefix="/api/staff", tags=["staff"])
@@ -1412,10 +1413,10 @@ def _clean_lock_hours(v) -> int:
     try:
         n = int(v)
     except (TypeError, ValueError):
-        raise HTTPException(400, "自动锁定时间必须是整数小时") from None
+        raise HTTPException(400, "自动确认时间必须是整数小时") from None
     if not 0 <= n <= rules.LOCK_HOURS_MAX:
-        raise HTTPException(400, f"自动锁定时间要在 0～{rules.LOCK_HOURS_MAX} 小时之间"
-                                 f"（0 = 不自动锁定）")
+        raise HTTPException(400, f"自动确认时间要在 0～{rules.LOCK_HOURS_MAX} 小时之间"
+                                 f"（0 = 不自动确认）")
     return n
 
 
@@ -1658,7 +1659,8 @@ def _split_batch(db: OrmSession, act: Activity, g: Shift,
         for sp in old_periods:
             nsp = ShiftPeriod(id=uid("sp"), shift_id=ng.id, start_time=sp.start_time,
                               end_time=sp.end_time, sort=sp.sort,
-                              reminder_sent_at=sp.reminder_sent_at)
+                              reminder_sent_at=sp.reminder_sent_at,
+                              checkout_reminder_sent_at=sp.checkout_reminder_sent_at)
             ng.periods.append(nsp)
             period_map[sp.id] = nsp.id
         db.flush()
@@ -1734,7 +1736,7 @@ def create_shift(activity_id: str, body: ShiftBody, bg: BackgroundTasks,
 SHIFT_FIELDS = {"name": "名称",
                 "note": "备注",
                 "location": "地点", "hours_mode": "时长认定",
-                "requirement_tags": "条件要求", "lock_hours": "开场前自动锁定（小时）",
+                "requirement_tags": "条件要求", "lock_hours": "开场前自动确认名单（小时）",
                 "flexible_time": "时间灵活（可多次签到）"}
 # 库里 name/location 是 String(n)、note 是 String(512)：修改是 PATCH 任意字段，
 # 超了直接写库会撞列宽 500
@@ -1932,6 +1934,12 @@ class PositionFields(BaseModel):
     needs_leader: bool = False
     # 需要组长时必填：组长要带队做什么
     leader_task: str = Field(default="", max_length=256)
+    # 下面两项勾了「需要组长」时生效，且整组共用一份（见 _sync_group_leader_setup）：
+    # 本组要几位组长，以及要不要按报名意愿自动设上
+    leader_count: int = Field(default=logic.LEADER_COUNT_MIN,
+                              ge=logic.LEADER_COUNT_MIN,
+                              le=logic.LEADER_COUNT_MAX)
+    leader_auto: bool = False
     attire: str = "none"                 # none / issued / own
     # 统一发放或自备时必填
     attire_note: str = Field(default="", max_length=256)
@@ -1948,7 +1956,8 @@ class PositionBody(PositionFields):
 POSITION_FIELDS = {"name": "岗位名", "location": "地点", "quota": "名额",
                    "group_name": "岗位组",
                    "waitlist_quota": "候补名额", "needs_leader": "需要组长",
-                   "leader_task": "组长任务",
+                   "leader_task": "组长任务", "leader_count": "组长人数",
+                   "leader_auto": "按意愿自动设组长",
                    "attire": "志愿服装", "attire_note": "服装备注",
                    "pay_optional": "可选劳务", "pay_note": "劳务备注",
                    "requirement_tags": "条件要求",
@@ -1980,7 +1989,7 @@ _POSITION_MAX = {"name": 128, "location": 128, "group_name": 64,
 
 
 def _sync_group_leader_task(db: OrmSession, s: Position) -> int:
-    """岗位组共用一名组长，组长任务也只有一份：把它对齐到全组。
+    """岗位组的组长任务整组一份（几位组长做的是同一件事）：把它对齐到全组。
 
     这个岗位没写就沿用组里已有的那份，写了就覆盖全组。否则同组各写一份，
     任命通知只念得到其中一个，另几份白写。不分组的岗位自成一组，不用管。
@@ -1999,6 +2008,32 @@ def _sync_group_leader_task(db: OrmSession, s: Position) -> int:
     for p in changed:
         p.leader_task = task
     return len(changed)
+
+
+# 整组共用一份的组长设置：几位组长、要不要按意愿自动设
+_GROUP_LEADER_SETUP = ("leader_count", "leader_auto")
+
+
+def _sync_group_leader_setup(db: OrmSession, s: Position,
+                             given: set[str]) -> None:
+    """「本组要几位组长」和「按意愿自动设组长」是整组一份：对齐到全组。
+
+    given 是这次保存点名给到的字段。给了就覆盖全组；没给就反过来沿用组里
+    现有的那份——往一个已经要两位组长的组里加岗位时，新岗位带的是默认值
+    （一位），覆盖过去会把这个组的设置悄悄抹平。不分组的岗位自成一组，不用管。
+    """
+    if not (s.group_name or "").strip():
+        return
+    siblings = [p for p in logic.group_positions(db, s) if p.id != s.id]
+    if not siblings:
+        return
+    for key, read in (("leader_count", logic.group_leader_count),
+                      ("leader_auto", logic.group_leader_auto)):
+        if key in given:
+            for p in siblings:
+                setattr(p, key, getattr(s, key))
+        else:
+            setattr(s, key, read(siblings))
 
 
 def _require_position_text(s: Position) -> None:
@@ -2032,6 +2067,9 @@ def _validate_position(db: OrmSession, g: Shift, s: Position):
         raise HTTPException(400, "岗位名额必须大于 0")
     if s.waitlist_quota < 0:
         raise HTTPException(400, "候补名额不能是负数")
+    if not (logic.LEADER_COUNT_MIN <= s.leader_count <= logic.LEADER_COUNT_MAX):
+        raise HTTPException(400, f"本组组长人数只能是 {logic.LEADER_COUNT_MIN}～"
+                                 f"{logic.LEADER_COUNT_MAX} 位")
     # 同上：只跟已报名的真人比。空着没填的位子不该挡住与名额无关的修改
     enrolled = logic.position_enrolled_count(db, s.id) if s.id else 0
     if s.quota < enrolled:
@@ -2051,6 +2089,7 @@ def _build_position(db: OrmSession, g: Shift, body: PositionFields) -> Position:
                 waitlist_quota=body.waitlist_quota,
                 needs_leader=body.needs_leader,
                 leader_task=body.leader_task.strip(),
+                leader_count=body.leader_count, leader_auto=body.leader_auto,
                 attire=body.attire, attire_note=body.attire_note.strip(),
                 pay_optional=body.pay_optional, pay_note=body.pay_note.strip(),
                 group_name=body.group_name.strip(),
@@ -2060,8 +2099,11 @@ def _build_position(db: OrmSession, g: Shift, body: PositionFields) -> Position:
                 training_note=body.training_note.strip(),
                 sort=len(g.positions))
     _validate_position(db, g, s)
-    # 加进已有的岗位组时，没写组长任务就沿用这个组已有的那份
+    # 加进已有的岗位组时，没写组长任务就沿用这个组已有的那份；组长人数与
+    # 「按意愿自动设组长」只有这次点名给了才覆盖全组
     _sync_group_leader_task(db, s)
+    _sync_group_leader_setup(db, s,
+                             body.model_fields_set & set(_GROUP_LEADER_SETUP))
     _require_position_text(s)
     db.add(s)
     db.flush()   # 让 group 关系可用，供 time_text() 使用
@@ -2110,7 +2152,7 @@ def create_position(shift_id: str, body: PositionBody,
                          if source else ""),
               visible=True)
     db.commit()
-    # 组长只有一个人：同组岗位的时段不完全相同时提醒一句，岗位照常保存
+    # 一个人只站一个时段：同组岗位的时段不完全相同时提醒一句，岗位照常保存
     return {"id": s.id, "warning": logic.group_time_warning(db, s)}
 
 
@@ -2134,9 +2176,9 @@ def _apply_position_body(db: OrmSession, g: Shift, s: Position,
             continue
         if key == "requirement_tags":
             s.requirement_tags = _clean_requirement_tags(body[key], "岗位")
-        elif key in ("quota", "waitlist_quota"):
-            # 名额填错（小数、文字、布尔）直接写库或比较时，要么报 500 要么
-            # 悄悄算出个怪结果，统一在这里换成 400
+        elif key in ("quota", "waitlist_quota", "leader_count"):
+            # 名额、组长人数填错（小数、文字、布尔）直接写库或比较时，要么报 500
+            # 要么悄悄算出个怪结果，统一在这里换成 400
             setattr(s, key, _as_int(body[key], POSITION_FIELDS[key]))
         else:
             value = body[key]
@@ -2151,11 +2193,12 @@ def _apply_position_body(db: OrmSession, g: Shift, s: Position,
             setattr(s, key, value)
     _validate_position(db, g, s)
     synced = _sync_group_leader_task(db, s)
+    _sync_group_leader_setup(db, s, set(body) & set(_GROUP_LEADER_SETUP))
     _require_position_text(s)
 
     # 组长开关变化要落到人身上：关掉了还留着组长标记，导出表和大屏就会
     # 显示一个「不存在的岗位角色」。打开了不马上提醒：名单锁定时统一提醒
-    # 缺组长的组；名单已经锁定的才立即提醒（见 logic.on_leader_vacated）。
+    # 组长不够数的组；名单已经锁定的才立即提醒（见 logic.on_leader_vacated）。
     if s.needs_leader != before_raw["needs_leader"]:
         if s.needs_leader:
             db.flush()
@@ -2200,10 +2243,10 @@ def update_position(position_id: str, body: dict, bg: BackgroundTasks,
                          if synced else ""),
               changes=changes,
               # 组长任务改的是「这一组」的事，留痕却挂在被编辑的那个岗位上
-              # （兄弟岗位是静默同步的）。组长可能正好在兄弟岗位上，按岗位发
-              # 他就收不到，把他的 id 记进 affected，通知那一层照发
-              affected=([lead.user_id]
-                        if synced and (lead := logic.group_leader(db, s)) else None),
+              # （兄弟岗位是静默同步的）。组长可能正好站在兄弟岗位上，按岗位发
+              # 他就收不到，把几位组长的 id 都记进 affected，通知那一层照发
+              affected=([x.user_id for x in logic.group_leaders(db, s)]
+                        if synced else None),
               visible=True)
     db.commit()
     if (s.quota, s.waitlist_quota) != before_quota:
@@ -2246,17 +2289,16 @@ def _toggle_target(db: OrmSession, user: User, shift_id: str | None = None,
     if g.is_attached():
         raise HTTPException(400, "培训/彩排跟着服务场次走，没有单独的报名")
     # 「截止后统一分配」的场次报名、候补都是整场一条队（排在「待分配」上），
-    # 真实岗位上只有分过去的人：单锁一个岗位，空出的位子照样被整场的候补顶上，
-    # 和「锁定后候补不自动转正」对不上
+    # 真实岗位上只有分过去的人：单停一个岗位，整场那条队照样往里补人
     if s is not None and g.needs_assign():
         raise HTTPException(400, "「截止后统一分配」的场次报名和候补都是整场一条队，"
-                                 "请对整个场次暂停或锁定")
+                                 "请对这一批岗位暂停报名或确认名单")
     return act, g, s
 
 
 def _reopened(db: OrmSession, g: Shift, s: Position | None) -> dict:
-    """解除暂停或锁定之后：两者都解除了就按候补顺序补齐空位；还有一项没解除，
-    候补就不动，有人在排队时提醒管理者为什么没人顶上。
+    """恢复报名之后：场次和岗位都不在暂停中就按候补顺序补齐空位；还有一层
+    在暂停，候补就不动，有人在排队时提醒管理者为什么没人顶上。
 
     调用方持有场次锁，补位和状态变化在同一个事务里提交。
     """
@@ -2267,14 +2309,9 @@ def _reopened(db: OrmSession, g: Shift, s: Position | None) -> dict:
         queue = [e for e in queue if e.position_id == s.id]
     if not any(e.status == "waitlisted" for e in queue):
         return {"promoted": 0, "hint": ""}
-    if logic.shift_locked(g):
-        why = "这一场仍在锁定中"
-    elif g.enroll_paused:
-        why = "这一场仍在暂停中"
-    else:
-        why = f"岗位「{s.name}」仍在{'锁定' if s.list_locked else '暂停'}中"
-    return {"promoted": 0,
-            "hint": f"{why}，候补要等暂停和锁定都解除后才会补位。"}
+    why = ("这一场仍在暂停中" if g.enroll_paused
+           else f"岗位「{s.name}」仍在暂停中")
+    return {"promoted": 0, "hint": f"{why}，恢复报名后候补才会补位。"}
 
 
 def _shift_word(g: Shift) -> str:
@@ -2339,16 +2376,19 @@ def pause_position(position_id: str, body: PauseBody,
     return {"ok": True, "paused": s.enroll_paused, **out}
 
 
+# 名单确认开关的动作词：留痕里写「确认」「取消确认」
+LOCK_VERB = {True: "确认", False: "取消确认"}
+
+
 @router.post("/shifts/{shift_id}/lock")
 def lock_shift(shift_id: str, body: LockBody,
                db: OrmSession = Depends(db_session),
                user: User = Depends(require_manager)):
-    """手动锁定 / 解锁一个场次的名单。
+    """手动确认 / 取消确认一个场次的名单。
 
-    锁定后名单视为基本敲定：不收新报名、新候补，候补不自动顶上（管理者手动
-    转正），此时退出的志愿者记一次「锁定后退出」。解锁时按候补顺序补齐空位；
-    报名没截止的话，同时重新收新报名和新候补。不进编辑态，不通知志愿者；
-    锁上时还缺组长的组提醒管理者一次（见 logic.notify_shift_leader_vacancies）。
+    确认后报名和候补递补照常，正式报名的人此时退出记一次「确认后退出」。
+    不进编辑态，不通知志愿者；确认时还缺组长的组提醒管理者一次（见
+    logic.notify_shift_leader_vacancies）。
     """
     act, g, _ = _toggle_target(db, user, shift_id=shift_id)
     db.commit()
@@ -2358,8 +2398,8 @@ def lock_shift(shift_id: str, body: LockBody,
         logic.set_shift_locked(g, body.locked)
         if body.locked and not was_locked:
             logic.notify_shift_leader_vacancies(db, g)
-        out = _toggle_done(db, user, act, g, None, not body.locked,
-                           f"{'锁定' if body.locked else '解锁'}"
+        out = _toggle_done(db, user, act, g, None, False,
+                           f"{LOCK_VERB[body.locked]}"
                            f"{_shift_word(g)}「{g.name}」的名单")
     return {"ok": True, "locked": logic.shift_locked(g), **out}
 
@@ -2368,14 +2408,14 @@ def lock_shift(shift_id: str, body: LockBody,
 def lock_position(position_id: str, body: LockBody,
                   db: OrmSession = Depends(db_session),
                   user: User = Depends(require_manager)):
-    """手动锁定 / 解锁一个岗位的名单，口径同 lock_shift。岗位没有自动锁定。"""
+    """手动确认 / 取消确认一个岗位的名单，口径同 lock_shift。岗位没有自动确认。"""
     act, g, s = _toggle_target(db, user, position_id=position_id)
     db.commit()
     with shift_lock(db, g.id):
         logic.reload_shift(db, g)
         s.list_locked = body.locked
-        out = _toggle_done(db, user, act, g, s, not body.locked,
-                           f"{'锁定' if body.locked else '解锁'}岗位「{s.name}」的名单")
+        out = _toggle_done(db, user, act, g, s, False,
+                           f"{LOCK_VERB[body.locked]}岗位「{s.name}」的名单")
     return {"ok": True, "locked": s.list_locked, **out}
 
 
@@ -2469,10 +2509,10 @@ def pause_all(activity_id: str, body: PauseBody,
 def lock_all(activity_id: str, body: LockBody,
              db: OrmSession = Depends(db_session),
              user: User = Depends(require_manager)):
-    """一次锁定 / 解锁本活动全部岗位的名单，规则同 lock_shift。
+    """一次确认 / 取消确认本活动全部岗位的名单，规则同 lock_shift。
 
-    缺组长的组合成一条提醒管理者（发给管理者的活动通知一律一个活动一条）；
-    解锁时逐场按候补顺序补齐空位，汇总成一条留痕。
+    缺组长的组合成一条提醒管理者（发给管理者的活动通知一律一个活动一条），
+    汇总成一条留痕。
     """
     act, shifts = _toggle_all_target(db, user, activity_id)
     db.commit()
@@ -2487,15 +2527,9 @@ def lock_all(activity_id: str, body: LockBody,
         db.flush()
         if labels:
             logic.send_leader_vacancy(db, act.id, labels)
-        if not body.locked:
-            for g in shifts:
-                out = _reopened(db, g, None)
-                promoted += out["promoted"]
-                if out["hint"]:
-                    hints.append(f"「{g.name}」：{out['hint']}")
         out = _toggle_all_done(
             db, user, act, shifts,
-            f"{'锁定' if body.locked else '解锁'}全部岗位的名单"
+            f"{LOCK_VERB[body.locked]}全部岗位的名单"
             f"（{len(shifts)} 个）", promoted, hints)
     return {"locked": body.locked, **out}
 
@@ -2747,7 +2781,7 @@ def delete_position(position_id: str,
 # 岗位接口里落在场次那一层的字段。地点与条件只认岗位上的那份（见 Position），
 # 名额与候补在岗位上，场次名跟着岗位名走，所以这三样都不在这里
 POST_SHIFT_FIELDS = {"note": "备注", "hours_mode": "时长认定",
-                     "lock_hours": "开场前自动锁定（小时）",
+                     "lock_hours": "开场前自动确认名单（小时）",
                      "flexible_time": "时间灵活（可多次签到）"}
 
 
@@ -2804,7 +2838,7 @@ def create_post(activity_id: str, body: PostBody,
     """新建一个岗位：同一个事务里建好它自己的那一场和岗位本身。
 
     返回岗位 id、场次 id，以及同组岗位时段不一致时的那句 warning
-    （组长只有一个人，照常保存）。
+    （一个人只站一个时段，照常保存）。
     """
     ensure_activity_manager(db, user, activity_id)
     act = _ensure_editing(db, activity_id)
@@ -2855,10 +2889,10 @@ def update_post(position_id: str, body: dict, bg: BackgroundTasks,
                          if synced else ""),
               changes=changes,
               # 组长任务改的是「这一组」的事，留痕却挂在被编辑的那个岗位上
-              # （兄弟岗位是静默同步的）。组长可能正好在兄弟岗位上，按岗位发
-              # 他就收不到，把他的 id 记进 affected，通知那一层照发
-              affected=([lead.user_id]
-                        if synced and (lead := logic.group_leader(db, s)) else None),
+              # （兄弟岗位是静默同步的）。组长可能正好站在兄弟岗位上，按岗位发
+              # 他就收不到，把几位组长的 id 都记进 affected，通知那一层照发
+              affected=([x.user_id for x in logic.group_leaders(db, s)]
+                        if synced else None),
               visible=True)
     db.commit()
     if (s.quota, s.waitlist_quota) != before_quota:
@@ -2875,7 +2909,7 @@ BATCH_POSITION_KEYS = [k for k in POSITION_FIELDS if k != "quota"]
 # 挂在场次上的那几项。普通岗位的场次就是它自己；统一分配里分好的岗位，这几项
 # 是整批共用的，改一个岗位等于改整批
 BATCH_SHIFT_KEYS = {"note": "备注", "hours_mode": "时长认定",
-                    "lock_hours": "开场前自动锁定（小时）"}
+                    "lock_hours": "开场前自动确认名单（小时）"}
 
 
 class BatchItem(BaseModel):
@@ -2972,9 +3006,9 @@ def batch_update_positions(activity_id: str, body: BatchBody,
                               + (f"（组长任务已同步到同组另 {synced} 个岗位）"
                                  if synced else ""),
                       changes=changes,
-                      # 口径同 update_post：组长可能在兄弟岗位上，记进 affected 才收得到
-                      affected=([lead.user_id]
-                                if synced and (lead := logic.group_leader(db, s)) else None),
+                      # 口径同 update_post：组长可能站在兄弟岗位上，记进 affected 才收得到
+                      affected=([x.user_id for x in logic.group_leaders(db, s)]
+                                if synced else None),
                       visible=True)
         touched.append((g, s, before_quota))
     db.flush()
@@ -3583,6 +3617,10 @@ def _roster_position(p: Position, g: Shift, occ: logic.Occupancy,
         "id": p.id, "name": p.name, "quota": p.quota,
         "location": p.location,
         "needs_leader": p.needs_leader,
+        # 组长人数与「按意愿自动设组长」整组一份，保存时就对齐到全组了
+        # （见 _sync_group_leader_setup），这里照岗位上记的发
+        "leader_count": p.leader_count,
+        "leader_auto": p.leader_auto,
         "group_name": p.group_name,
         "is_placeholder": p.is_placeholder,
         "requirement_desc": p.requirement_desc() or "不限",
@@ -3596,8 +3634,14 @@ def _roster_position(p: Position, g: Shift, occ: logic.Occupancy,
     }
 
 
-def _roster_shift(act: Activity, g: Shift, occ: logic.Occupancy) -> dict:
-    """名单上这一场的概况：名额、此刻的候补状态。"""
+def _roster_shift(act: Activity, g: Shift, occ: logic.Occupancy,
+                  queued: set[str]) -> dict:
+    """名单上这一场的概况：名额、此刻的候补状态。
+
+    queued 是有人排过候补的场次：还在排的，或开场时候补自动结束的。没人排过
+    候补的场次不说「候补为什么不顶上」——候补队列那一栏会列出一长串
+    「已开始，候补已自动结束」，可这些岗位一个候补都没有。
+    """
     return {"id": g.id, "name": g.name, "time_text": g.span_text(),
             "capacity": g.total_capacity(), "needs_assign": g.needs_assign(),
             "mode": g.mode, "mode_label": g.mode_label(),
@@ -3606,7 +3650,20 @@ def _roster_shift(act: Activity, g: Shift, occ: logic.Occupancy) -> dict:
             "start_time": iso(g.start_time),
             "days": _shift_days(g),
             # 候补为什么此刻不会自动顶上；空串 = 照常递补
-            "auto_promote_stop": _promote_stop_reason(g)}
+            "auto_promote_stop": (_promote_stop_reason(g)
+                                  if g.id in queued else "")}
+
+
+def _queued_shifts(db: OrmSession, shift_ids: list[str]) -> set[str]:
+    """这几场里有人排过候补的：此刻在排（含待确认转正），或开场时候补自动结束。"""
+    if not shift_ids:
+        return set()
+    rows = (db.query(Enrollment.shift_id)
+            .filter(Enrollment.shift_id.in_(shift_ids),
+                    or_(Enrollment.status.in_(("waitlisted", "pending_confirm")),
+                        Enrollment.cancel_type == "unfilled"))
+            .distinct().all())
+    return {r[0] for r in rows}
 
 
 @router.get("/activities/{activity_id}/roster")
@@ -3626,7 +3683,8 @@ def activity_roster(activity_id: str, db: OrmSession = Depends(db_session),
     shifts = act.main_shifts()
     occ = logic.Occupancy(db, act.id)
     out = _roster_payload(db, act, shifts, occ)
-    out["shifts"] = [_roster_shift(act, g, occ) for g in shifts]
+    queued = _queued_shifts(db, [g.id for g in shifts])
+    out["shifts"] = [_roster_shift(act, g, occ, queued) for g in shifts]
     return out
 
 
@@ -3639,7 +3697,7 @@ def roster(shift_id: str, db: OrmSession = Depends(db_session),
     act = db.get(Activity, g.activity_id)
     occ = logic.Occupancy(db, act.id)
     out = _roster_payload(db, act, [g], occ)
-    out["shift"] = _roster_shift(act, g, occ)
+    out["shift"] = _roster_shift(act, g, occ, _queued_shifts(db, [g.id]))
     out["auto_promote_stop"] = out["shift"]["auto_promote_stop"]
     return out
 
@@ -3652,18 +3710,12 @@ def _promote_stop_reason(g: Shift) -> str:
     word = _shift_word(g)
     if now() >= g.start_time:
         return f"{word}已开始，候补已自动结束，需要补人请用补招"
-    if logic.shift_locked(g):
-        return "因名单已锁定，停止候补自动转正，如需补人请在志愿者管理页面手动转正"
     if g.enroll_paused:
         return "报名暂停中，候补暂不顶上，恢复报名时按顺序补齐空位"
-    locked = [p.name for p in g.positions if p.list_locked]
-    paused = [p.name for p in g.positions if p.enroll_paused and not p.list_locked]
-    parts = []
-    if locked:
-        parts.append(f"岗位{'、'.join(locked)}名单已锁定，停止候补自动转正，需要补人请手动转正")
+    paused = [p.name for p in g.positions if p.enroll_paused]
     if paused:
-        parts.append(f"岗位{'、'.join(paused)}暂停中，恢复时按顺序补齐")
-    return "；".join(parts)
+        return f"岗位{'、'.join(paused)}暂停中，恢复时按顺序补齐"
+    return ""
 
 
 def _status_label(enr: Enrollment) -> str:
@@ -3677,7 +3729,7 @@ def promote_manually(enrollment_id: str, db: OrmSession = Depends(db_session),
                      user: User = Depends(require_manager)):
     """管理者手动为候补开确认窗。
 
-    名单锁定、暂停报名时候补不会自动顶上（见 enroll_logic.promotion_blocked），
+    暂停报名时候补不会自动顶上（见 enroll_logic.promotion_blocked），
     要不要补人由负责人判断，但来不来仍由本人定：和自动递补一样开确认窗
     （2 小时、夜间不计时，不晚于场次开始，见 enroll_logic.promote_confirm_deadline）。
     只在开场前可用。
@@ -3727,11 +3779,16 @@ class LeaderBody(BaseModel):
 def set_leader(enrollment_id: str, body: LeaderBody,
                db: OrmSession = Depends(db_session),
                user: User = Depends(require_manager)):
-    """指定或取消组长。组长由管理者指定：一键分配会在方案里建议一位
-    （愿任组长、报名最早的），也要管理者发布时经这里设上。
+    """指定或取消组长。一键分配会在方案里建议几位（愿任组长、报名最早的），
+    也要管理者发布时经这里设上。
 
-    一个组只能有一个组长——指定新人时先把原来的摘掉，否则导出表和大屏会
-    出现两个组长。
+    一个组要几位组长由岗位上的「组长人数」定（见 logic.group_leader_count）：
+    还没满就直接加；只要一位时再指定新人就是换人，原组长当场卸任——这是
+    管理者点下去的本意，再让他先取消一次是多一步。要好几位时满了就拦下来，
+    否则「换掉谁」只有系统知道，导出表和大屏上会冒出一个管理者没选的人。
+
+    取消时记一笔 leader_unset：自动设组长的组里，不记的话刚撤掉的人下一秒
+    就被按意愿补回去。手动取消也不触发补位，只照旧提醒空缺。
     """
     enr = db.get(Enrollment, enrollment_id)
     if enr is None:
@@ -3749,15 +3806,20 @@ def set_leader(enrollment_id: str, body: LeaderBody,
                                  f"请先在岗位设置中勾选「需要组长」")
     target = db.get(User, enr.user_id)
 
+    want = logic.group_leader_count(siblings)
     if body.is_leader:
-        sibling_ids = [x.id for x in logic.group_positions(db, position)]
-        previous = (db.query(Enrollment)
-                    .filter(Enrollment.position_id.in_(sibling_ids),
-                            Enrollment.is_leader.is_(True),
-                            Enrollment.id != enr.id).all())
+        others = [x for x in logic.group_leaders(db, position) if x.id != enr.id]
+        previous = []
+        if len(others) >= want:
+            if want > 1:
+                raise HTTPException(409, f"本组已有 {want} 位组长，"
+                                         f"请先取消一位组长的设置。")
+            previous = others
         for row in previous:
             row.is_leader = False
         enr.is_leader = True
+        # 管理者亲手指定的人，之后的自动补位不该再跳过他
+        enr.leader_unset = False
         was = "、".join(db.get(User, r.user_id).name for r in previous)
         scope = logic.leader_scope_label(siblings, position)
         summary = (f"指定 {target.name} 为「{scope}」组长"
@@ -3771,15 +3833,16 @@ def set_leader(enrollment_id: str, body: LeaderBody,
                                      or "请与负责人确认"))
     else:
         enr.is_leader = False
+        enr.leader_unset = True
         summary = f"取消 {target.name} 的岗位「{position.name}」组长身份"
 
     audit_log(db, actor=user, action="update", target_type="enrollment",
               target_id=enr.id, target_label=target.name,
               activity_id=enr.activity_id, summary=summary)
     db.commit()
-    # 组长只由管理者指定：空缺了提醒他再指一位
+    # 管理者刚撤掉一位，这时补位会把他的决定在下一秒顶回去：只提醒还缺人
     if not body.is_leader:
-        logic.on_leader_vacated(db, position.id)
+        logic.on_leader_vacated(db, position.id, refill=False)
         db.commit()
     return {"ok": True, "is_leader": enr.is_leader}
 
@@ -3892,10 +3955,13 @@ def move_enrollment(enrollment_id: str, body: MoveBody, bg: BackgroundTasks,
     队列、时段冲突都按场次算，两边都要动。统一分配场次内部换岗位不换场次，
     走的仍是一键分配那条路（assign.apply_plan）。
 
-    管理者什么都能做，只是会收到提示：乙岗位名额不够、本人不满足硬性条件、
-    已经在原岗位签到过，都先回 409，勾「强制」再发就照调并记进留痕；与本人
-    其它报名（含本活动别的岗位）时段重叠回 409（code=time_conflict），
-    带 confirm_conflict 重发。调走之后甲岗位空出的位子按候补顺序递补。
+    管理者什么都能做，只是会收到提示：乙岗位名额不够、本人不满足硬性条件，
+    都先回 409，勾「强制」再发就照调并记进留痕；与本人其它报名（含本活动
+    别的岗位）时段重叠回 409（code=time_conflict），带 confirm_conflict 重发。
+    调走之后甲岗位空出的位子按候补顺序递补。
+
+    他在甲岗位签了到还没签退的，按调岗那一刻签退甲、签到乙，之后在乙的码上
+    签退（见 checkin.carry_over_checkin）。
     """
     enr = db.get(Enrollment, enrollment_id)
     if enr is None:
@@ -3934,12 +4000,14 @@ def move_enrollment(enrollment_id: str, body: MoveBody, bg: BackgroundTasks,
             except ValueError as exc:
                 db.rollback()
                 raise HTTPException(409, str(exc))
+            moved_at = carry_over_checkin(db, enr.user_id, src, src, position, user)
             result["promoted"] = logic.fill_vacancies(db, src)
             db.commit()
         for p in src.positions:
             invalidate_gates(src.id, p.id)
         if notify_items:
             bg.add_task(_notify_assignment_bg, notify_items)
+        result["checkin_moved_at"] = moved_at.strftime("%H:%M") if moved_at else ""
         return result
 
     # 跨场次：两把场次锁按 id 排序一起拿（shift_lock 自己排序，两个请求锁
@@ -3972,12 +4040,6 @@ def move_enrollment(enrollment_id: str, body: MoveBody, bg: BackgroundTasks,
         unmet = logic.unmet_requirements(u, position)
         if unmet:
             reasons.append(f"不满足「{position.name}」的条件：{'；'.join(unmet)}")
-        # 已经在原岗位签到过的人调走，那一段时长仍按签到时的岗位记：
-        # 现场已经发生的事不能改写，但得让负责人知道
-        if db.query(CheckinRecord).filter(
-                CheckinRecord.shift_id == src.id,
-                CheckinRecord.user_id == enr.user_id).count():
-            reasons.append(f"已在「{src.name}」签到过，那一段时长仍按原岗位记")
         if reasons and not body.force:
             raise HTTPException(409, f"{u.name}：{'；'.join(reasons)}。"
                                      f"确认调岗请勾选强制")
@@ -4005,6 +4067,7 @@ def move_enrollment(enrollment_id: str, body: MoveBody, bg: BackgroundTasks,
         # 组长跟着岗位：调走就卸任，新岗位要不要他带队由负责人再指定
         enr.is_leader = False
         db.flush()
+        moved_at = carry_over_checkin(db, enr.user_id, src, dst, position, user)
         if old is not None:
             logic.on_leader_vacated(db, old.id)
         # 只对某些岗位生效的培训/彩排跟着人走（口径同 assign.apply_plan）：
@@ -4013,6 +4076,8 @@ def move_enrollment(enrollment_id: str, body: MoveBody, bg: BackgroundTasks,
         attached = {s.id: s for s in logic.attached_shifts(db, src.id)}
         attached.update({s.id: s for s in logic.attached_shifts(db, dst.id)})
         logic.sync_attached(db, enr, list(attached.values()))
+        # 调进一个按意愿自动设组长、又缺组长的组：他报名时愿意带队就当场设上
+        logic.auto_leader_on_join(db, enr)
         to_label = _move_where(dst, position)
         audit_log(db, actor=user,
                   action="force_assign" if reasons else "assign_manual",
@@ -4034,6 +4099,8 @@ def move_enrollment(enrollment_id: str, body: MoveBody, bg: BackgroundTasks,
                             position_time=position.time_text(),
                             position_loc=position.place(),
                             old_position=from_label,
+                            arrive_line=(MOVED_ARRIVE_LINE if moved_at
+                                         else ARRIVE_LINE),
                             group_line=msgcenter.group_line(position))
         db.commit()
     # 两边各岗位的空位在闸门之外变了：作废计数器，下一个报名按数据库重新对齐
@@ -4043,8 +4110,17 @@ def move_enrollment(enrollment_id: str, body: MoveBody, bg: BackgroundTasks,
     return {"ok": True, "enrollment_id": enr.id, "shift_id": dst.id,
             "position_id": position.id, "position_name": position.name,
             "promoted": promoted, "forced_reasons": reasons,
+            "checkin_moved_at": moved_at.strftime("%H:%M") if moved_at else "",
             "summary": f"已把 {u.name} 调到「{to_label}」"
-                       + (f"，原岗位递补 {promoted} 人" if promoted else "")}
+                       + (f"，原岗位递补 {promoted} 人" if promoted else "")
+                       + (MOVED_SUMMARY.format(time=f"{moved_at:%H:%M}")
+                          if moved_at else "")}
+
+
+# 调岗通知里「怎么到岗」那一句：他在原岗位签着到时，系统已经替他接到新岗位上
+ARRIVE_LINE = "请按新的时间地点到岗签到；"
+MOVED_ARRIVE_LINE = "系统已按调岗时间为您签退原岗位、签到新岗位，服务结束时请扫新岗位的签到码签退；"
+MOVED_SUMMARY = "；已于 {time} 签退原岗位、签到新岗位"
 
 
 def _walkin_target(db: OrmSession, shift_id: str, user: User, body: dict):

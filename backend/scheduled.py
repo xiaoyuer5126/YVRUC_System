@@ -38,6 +38,7 @@ def run_once(db: OrmSession) -> dict[str, int]:
                       ("scheduled_publish", publish_due_activities),
                       ("advanced", auto_advance_activities),
                       ("reminders", send_checkin_reminders),
+                      ("checkout_reminders", send_checkout_reminders),
                       ("reg_reminders", send_reg_open_reminders),
                       ("leader_vacancies", send_leader_vacancy_alerts),
                       ("digests", send_roster_digests),
@@ -162,8 +163,29 @@ def _advance(db: OrmSession, act: Activity, target: str, action: str,
               summary=summary)
 
 
+def finish_at(db: OrmSession, act: Activity, span) -> datetime | None:
+    """活动该自动结束的时刻：最后一段结束，和开着的签到码里最晚的截止，取晚的。
+
+    活动一结束，签到码就不能再改时段、重新开启。码还开着时就结束的话，现场
+    拖堂要延长签退时间，管理者已经改不了，没签退的人只能等手动补签退。
+    """
+    from .models import CheckinTask
+
+    end = span[1] if span else None
+    for task in (db.query(CheckinTask)
+                 .filter(CheckinTask.activity_id == act.id,
+                         CheckinTask.active.is_(True)).all()):
+        period = db.get(ShiftPeriod, task.period_id) if task.period_id else None
+        if period is None:
+            continue
+        close = task.window(period)[1]
+        end = close if end is None else max(end, close)
+    return end
+
+
 def auto_advance_activities(db: OrmSession) -> int:
-    """报名截止 → 已截止；全部场次结束 → 已结束。
+    """报名截止 → 已截止；全部场次结束、开着的签到码也都过了截止 → 已结束
+    （见 finish_at）。
 
     没有这一步的话，活动会永远停在「报名中」，广场上靠展示层按时间猜状态，
     而报名接口只认数据库里的状态——于是页面显示「已结束」却还能报名。
@@ -183,9 +205,10 @@ def auto_advance_activities(db: OrmSession) -> int:
                 notify_managers_to_assign(db, act)
                 changed += 1
         # 同一轮里接着判：截止后场次也已结束的，一次到位，不用等下一分钟
-        if act.status == "closed" and span and t > span[1]:
+        end = finish_at(db, act, span)
+        if act.status == "closed" and end and t > end:
             _advance(db, act, "finished", "finish",
-                     f"全部场次已于 {span[1]:%Y-%m-%d %H:%M} 结束，系统自动结束活动")
+                     f"全部岗位已结束、签到码已截止（{end:%Y-%m-%d %H:%M}），系统自动结束活动。")
             notify_finished(db, act)
             changed += 1
     if changed:
@@ -945,6 +968,77 @@ def send_checkin_reminders(db: OrmSession) -> int:
         sent += n
         logger.info("场次「%s」%s 签到提醒已发送 %d 人",
                     g.name, period.text(), n)
+    if rows:
+        db.commit()
+    return sent
+
+
+# ======================= 签退提醒 =======================
+
+CHECKOUT_DEADLINE_LINE = ("可在 {deadline} 前{how}签退；如服务时间有变，"
+                          "请联系活动管理者调整可签时段。")
+CHECKOUT_NO_CODE_LINE = "目前没有可用的签退码，请联系活动管理者为您签退。"
+
+
+def send_checkout_reminders(db: OrmSession) -> int:
+    """每一段结束前 CHECKOUT_REMINDER_MINUTES 分钟，提醒这一段签了到、还没签退的人。
+
+    「几点前」取他此刻该扫的那张码（本岗位的码优先，再退到整场统一码）的截止：
+    过了它就只能按这一段结束兜底、标待核了。同一段同一个岗位只会开着一张码
+    （见 staff_ops.live_task_conflict），所以签退方式也就是那张码的方式，扫码
+    或定位只写一种。没有开着的码就让他找管理者补签退。
+    只提醒按签到签退计时的场次：固定时长、不计时长的签不签退时长都一样；
+    时间待定/长期的场次按码一轮一轮签，没有「快结束了」这个时刻，也不提醒。
+    每段只发一次（ShiftPeriod.checkout_reminder_sent_at），已经结束的段不补发。
+    """
+    from .models import CheckinGeo, CheckinRecord, CheckinTask
+
+    t = now()
+    rows = (db.query(ShiftPeriod, Shift)
+            .join(Shift, ShiftPeriod.shift_id == Shift.id)
+            .join(Activity, Shift.activity_id == Activity.id)
+            .filter(ShiftPeriod.checkout_reminder_sent_at.is_(None),
+                    ShiftPeriod.end_time > t,
+                    ShiftPeriod.end_time <= t + timedelta(
+                        minutes=rules.CHECKOUT_REMINDER_MINUTES),
+                    Shift.flexible_time.is_(False),
+                    Shift.hours_mode == "checkin",
+                    Activity.status.in_(("published", "closed"))).all())
+    sent = 0
+    for period, g in rows:
+        period.checkout_reminder_sent_at = t
+        act = db.get(Activity, g.activity_id)
+        tasks = (db.query(CheckinTask)
+                 .filter(CheckinTask.shift_id == g.id,
+                         CheckinTask.period_id == period.id,
+                         CheckinTask.active.is_(True)).all())
+        recs = (db.query(CheckinRecord)
+                .filter(CheckinRecord.shift_id == g.id,
+                        CheckinRecord.period_id == period.id,
+                        CheckinRecord.checkout_at.is_(None)).all())
+        where = (f"{g.volunteer_label()}（{period.text()}）"
+                 if len(g.periods) > 1 else g.volunteer_label())
+        for rec in recs:
+            u = db.get(User, rec.user_id)
+            if u is None:
+                continue
+            task = (next((x for x in tasks if x.position_id == rec.position_id
+                          and rec.position_id), None)
+                    or next((x for x in tasks if x.position_id is None), None))
+            end = task.window(period)[1] if task is not None else None
+            if end is not None and end > t:
+                geo = db.query(CheckinGeo).filter(CheckinGeo.task_id == task.id).first()
+                line = CHECKOUT_DEADLINE_LINE.format(
+                    deadline=f"{end:%H:%M}", how="定位" if geo else "扫码")
+            else:
+                line = CHECKOUT_NO_CODE_LINE
+            msgcenter.send_user(db, u, "checkout_reminder",
+                                data={"activity_id": act.id},
+                                activity=act.title, shift=where,
+                                end=f"{period.end_time:%H:%M}", deadline_line=line)
+            sent += 1
+        logger.info("场次「%s」%s 签退提醒已发送 %d 人", g.name, period.text(),
+                    len(recs))
     if rows:
         db.commit()
     return sent

@@ -11,7 +11,6 @@
 """
 from __future__ import annotations
 
-import math
 import secrets
 import string
 import uuid
@@ -854,6 +853,9 @@ class ShiftPeriod(Base):
     # 自动签到提醒只发一次，发过就记时间（定时任务与手动按钮共用这个标记）
     reminder_sent_at: Mapped[datetime | None] = mapped_column(
         DateTime, nullable=True)
+    # 签退提醒（这一段结束前）同样只发一次，发过就记时间
+    checkout_reminder_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True)
 
     shift: Mapped["Shift"] = relationship(back_populates="periods")
 
@@ -1101,11 +1103,19 @@ class Position(Base):
     service_task: Mapped[str] = mapped_column(Text, default="")
     position_requirement: Mapped[str] = mapped_column(Text, default="")
     training_note: Mapped[str] = mapped_column(Text, default="")
-    # 需要组长：由管理者在名单里指定；报名时志愿者可表态愿意担任，供参考
+    # 需要组长：由管理者在名单里指定；报名时志愿者可表态愿意担任
     needs_leader: Mapped[bool] = mapped_column(Boolean, default=False)
     # 组长任务：组长要带队做什么（带队进场、清点人数……）。勾了「需要组长」
     # 的岗位必填，指定组长时随任命通知一起发给他
     leader_task: Mapped[str] = mapped_column(String(256), default="")
+    # 本组要几位组长（1～20），勾了「需要组长」时生效。下面这两项和 leader_task
+    # 一样是整组共用的一份，保存岗位时对齐到全组
+    # （见 staff_activities._sync_group_leader_setup），读取走
+    # enroll_logic.group_leader_count / group_leader_auto。
+    leader_count: Mapped[int] = mapped_column(Integer, default=1)
+    # 按报名意愿自动设置组长：组长不满时，组里报名时愿意担任的人一成为正式
+    # 志愿者就当场设上（见 enroll_logic.auto_leader_on_join）。
+    leader_auto: Mapped[bool] = mapped_column(Boolean, default=False)
     # 志愿服装：none 无要求 / issued 统一发放（进领取归还台账）/ own 志愿者自备。
     # 后两种必须带备注（发放地点时间，或自备的样式要求），报名时就要让人看到。
     attire: Mapped[str] = mapped_column(String(8), default="none")
@@ -1114,7 +1124,7 @@ class Position(Base):
     # 确认时长时可以选劳务，选了平台就不记这次时长。备注写标准与发放方式。
     pay_optional: Mapped[bool] = mapped_column(Boolean, default=False)
     pay_note: Mapped[str] = mapped_column(String(256), default="")
-    # 岗位组：同一活动里组名相同的岗位共用一名组长（如「东门片区」下的
+    # 岗位组：同一活动里组名相同的岗位共用组长（如「东门片区」下的
     # 引导/检录/医疗点），跨场次也算，见 enroll_logic.group_positions。
     # 留空 = 该岗位自成一组。
     group_name: Mapped[str] = mapped_column(String(64), default="")
@@ -1399,11 +1409,15 @@ class Enrollment(Base):
     allow_reassign: Mapped[bool] = mapped_column(Boolean, default=True)
 
     # —— 组长 ——
-    # 报名时表态愿意担任。只是给管理者看的参考，不决定谁当选。
+    # 报名时表态愿意担任。组开了「按意愿自动设组长」时据此自动设上，
+    # 否则只是给管理者看的参考（见 enroll_logic.auto_leader_on_join）。
     leader_willing: Mapped[bool] = mapped_column(Boolean, default=False)
     # 即选即得活动的报名问卷答案（题目 id → 答案）；报名后筛选的答案在 Application 上
     answers: Mapped[dict] = mapped_column(JSON, default=dict)
     is_leader: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 管理者手动撤过他的组长身份：自动设组长时跳过他。不记这一笔的话，
+    # 刚撤掉的人下一秒就被按意愿补回去，管理者的决定等于没生效。
+    leader_unset: Mapped[bool] = mapped_column(Boolean, default=False)
 
     position_id: Mapped[str | None] = mapped_column(
         ForeignKey("positions.id"), nullable=True, index=True)
@@ -1567,6 +1581,10 @@ def segment_out(fields: dict) -> dict:
     return out
 
 
+# 时长结算：整 0.5 小时之外余下的分钟数到了这个数就进一个单位，不到就舍去
+HOURS_ROUND_UP_MINUTES = 10
+
+
 class HoursSegment(Base):
     """一笔时长里的一段明细。
 
@@ -1581,7 +1599,7 @@ class HoursSegment(Base):
     那次核定或改判。要改就重新核定、重新判。
 
     段是账的依据：hours 记原始值，一笔的合计恒等于各段之和（见
-    _sync_hours_from_segments）。取整到 0.5 只发生在对外结算那一步（见
+    _sync_hours_from_segments）。取整（见 round_hours）只发生在对外结算那一步（见
     HoursRecord.split），段上的数不动——对账时明细和合计才对得上。
     """
     __tablename__ = "hours_segments"
@@ -1654,7 +1672,7 @@ class HoursRecord(Base):
     appeal_deadline / hours_locked_at）：一场活动的账一起结，不必逐条记状态。
 
     一笔账由若干段（HoursSegment）组成：hours 恒等于各段之和（原始值）；对外
-    结算的两半（志愿时长 / 劳务，各自向上取整到 0.5）见 split()。
+    结算的两半（志愿时长 / 劳务，各自按 round_hours 取整）见 split()。
     """
     __tablename__ = "hours_records"
     __table_args__ = (
@@ -1736,7 +1754,7 @@ class HoursRecord(Base):
 
     def settle_to(self, target: float, *, kind: str, label: str,
                   date: datetime) -> None:
-        """把这一笔的结算合计定成 target（先向上取整到 0.5）：差额记在 kind 那一段上。
+        """把这一笔的结算合计定成 target（先按 round_hours 取整）：差额记在 kind 那一段上。
 
         管理者核定时改的数、申诉改判的数都是「这一笔就是这么多」，不是「再加
         这么多」，所以同一种调整段只留一段：按差额改写它，差额为 0 就删掉。
@@ -1750,7 +1768,7 @@ class HoursRecord(Base):
         segs = self.live_segments()
         seg = next((s for s in segs if s.kind == kind), None)
         other = self.settle((s.hours, s.is_pay()) for s in segs if s is not seg)
-        delta = round(self.ceil_half(target) - sum(other), 2)
+        delta = round(self.round_hours(target) - sum(other), 2)
         if seg is None:
             if delta:
                 self.add_segment(kind=kind, date=date, hours=delta, label=label,
@@ -1774,18 +1792,25 @@ class HoursRecord(Base):
         return round(sum(float(s.hours or 0) for s in segments), 2)
 
     @staticmethod
-    def ceil_half(value: float) -> float:
-        """向上取整到 0.5。
+    def round_hours(value: float) -> float:
+        """按结算规则取整到 0.5 小时（30 分钟）一个单位。
 
-        取整前先把「两倍」收到六位小数：二进制存不下 0.1 这种数，两段 2.5 与 2
-        相加会算出 4.500000000000001，直接向上取整就平白多出 0.5。段上的数都
-        写到两位，收六位碰不到真值。
+        整单位之外余下的分钟数：不足 10 分钟舍去，10 分钟及以上进一个单位。
+        比如 2 小时 9 分记 2，2 小时 10 分记 2.5，2 小时 40 分记 3。
+
+        先换成分钟并收到四位小数：段上的数写到两位小时，二进制存不下 0.1 这种数，
+        两段 2.5 与 2 相加会算出 4.500000000000001，不收一下余数就成了一个极小的
+        正数。
         """
-        return math.ceil(round(value * 2, 6)) / 2
+        minutes = round(value * 60, 4)
+        units, rest = divmod(minutes, 30)
+        if rest >= HOURS_ROUND_UP_MINUTES:
+            units += 1
+        return units / 2
 
     @staticmethod
     def settle(items) -> tuple[float, float]:
-        """一笔账拆成（志愿时长, 劳务）：两半各自向上取整到 0.5，再相加。
+        """一笔账拆成（志愿时长, 劳务）：两半各自按 round_hours 取整，再相加。
 
         items 是 (原始小时数, 是否劳务) 的序列。管理端那张现算的总表还没落库，
         也走这里：取整的规则只此一处，界面上看到的和导出去的才对得上。两半之和
@@ -1806,7 +1831,7 @@ class HoursRecord(Base):
         """
         if volunteer < 0:
             volunteer, paid = 0.0, max(0.0, paid + volunteer)
-        return HoursRecord.ceil_half(volunteer), HoursRecord.ceil_half(paid)
+        return HoursRecord.round_hours(volunteer), HoursRecord.round_hours(paid)
 
     def split(self) -> tuple[float, float]:
         """这一笔拆成（志愿时长, 劳务）。"""

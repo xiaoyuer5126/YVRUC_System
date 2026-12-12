@@ -45,11 +45,13 @@
                    :disabled="over" @click="toggle(row)">{{ row.active ? '关闭' : '开启' }}</el-button>
       </template>
     </DataCards>
-    <el-table v-else :data="tasks" size="small" style="margin-bottom:16px">
+    <!-- 码多了会把下面的大屏挤到一屏以外，限高后在表内滚动 -->
+    <el-table v-else :data="tasks" size="small" max-height="360"
+              style="margin-bottom:16px">
       <!-- 不列码：列出来就能被念给群里、抄进聊天框，代签的门槛只剩一张嘴。
            要看码只有一条路——打开二维码弹窗，把那一屏亮在来签到的人面前。
            这张表是整个活动的签到码，所以每张码管哪些签到对象要单独成列 -->
-      <el-table-column label="签到对象" min-width="220">
+      <el-table-column label="签到对象" min-width="160">
         <template #default="{row}">
           {{ row.target_name }}
           <div v-if="row.period_count > 1" class="dim">{{ row.period_text }}</div>
@@ -58,7 +60,7 @@
                   effect="plain">当前大屏</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="有效时段" min-width="180">
+      <el-table-column label="有效时段" min-width="260">
         <template #default="{row}">
           {{ fmtDT(row.valid_from) }} ~ {{ fmtDT(row.valid_to) }}
           <!-- 各岗位按自己那一段算时，这一栏是整张码的范围，不是谁都能
@@ -882,9 +884,18 @@ async function saveWindow() {
   } finally { winDlg.value.busy = false }
 }
 
+/** 弹出这张码，同时把下面的大屏切到它管的签到对象：现场亮码的人要看的
+ *  正是扫这张码的人到没到。已经在看它管的某一场就不动。 */
 function openQR(row) {
   qrTask.value = row
   qrVisible.value = true
+  if (coversBoard(row)) return
+  const m = (row.members || []).find(x => shiftOptions.value.some(g => g.id === x.shift_id))
+  if (!m) return
+  boardShiftId.value = m.shift_id
+  boardPeriodId.value = (boardShift.value?.periods || []).length > 1
+    ? m.period_id : pickDefaultPeriod(boardShift.value)
+  onSwitchBoard()
 }
 
 // ======================= 定位签到 =======================

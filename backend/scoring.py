@@ -92,7 +92,7 @@ def _events_many(db: OrmSession, user_ids: list[str]) -> dict[str, list[_Event]]
             last_end[key] = max(end, last_end.get(key, end))
 
     for (uid, aid), at in late.items():
-        out[uid].append(_Event(at, -rules.LOCKED_QUIT_WEIGHT, "锁定后退出",
+        out[uid].append(_Event(at, -rules.LOCKED_QUIT_WEIGHT, "确认后退出",
                                titles[(uid, aid)], aid))
     t = now()
     for key, end in last_end.items():

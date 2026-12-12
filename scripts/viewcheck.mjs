@@ -85,7 +85,8 @@ const PAGES = [
   ['admin', '/manage', '活动管理', 200],
   ['admin', `/manage/${ACT}?tab=overview`, '概览', 200],
   ['admin', `/manage/${ACT}?tab=tree`, '场次岗位', 200],
-  ['admin', `/manage/${ACT}?tab=roster`, '志愿者管理', 200],
+  // 手机上名单各块默认收起，只剩标题和筛选栏，字数按收起后的量算
+  ['admin', `/manage/${ACT}?tab=roster`, '志愿者管理', 150],
   ['admin', `/manage/${ACT}?tab=checkin`, '签到管理', 200],
   ['admin', `/manage/${ACT}?tab=hours`, '时长管理', 150],
   ['admin', `/manage/${ACT}?tab=acks`, '签收情况', 100],

@@ -1,4 +1,8 @@
-"""岗位组：同一活动里组名相同的岗位共用一名组长，跨场次也算。"""
+"""岗位组：同一活动里组名相同的岗位共用组长，跨场次也算。
+
+这里的组都按默认的「要一位组长、不自动设」：几位组长和按意愿自动设上
+见 test_leader_count.py。
+"""
 from __future__ import annotations
 
 from datetime import timedelta
@@ -84,8 +88,8 @@ def _same_group_elsewhere(db, act, shift, group_name, *, name="下午引导",
 
 def test_同组岗位跨场次共用一名组长(client, admin, db, enrolled_activity,
                                 take_student):
-    """「东门片区」的引导在上午场、检录在下午场：还是一个组、一名组长——
-    岗位各带自己的时段，按场次分组就会给同一片区派出好几名组长。"""
+    """「东门片区」的引导在上午场、检录在下午场：还是一个组、共用那一位组长——
+    岗位各带自己的时段，按场次分组就会给同一片区各派一套组长。"""
     act, shift, p1, p2 = _group_of(client, admin, db, enrolled_activity,
                                    take_student)
     g2, p3 = _same_group_elsewhere(db, act, shift, p1.group_name)
@@ -103,7 +107,7 @@ def test_同组岗位跨场次共用一名组长(client, admin, db, enrolled_act
     assert set(pos[p3.name]["group_positions"]) == {p1.name, p2.name, p3.name}
     assert pos[p3.name]["needs_leader"] is True
 
-    # 一个组只有一名组长：指定下午场的人，上午场那位跟着卸任
+    # 这个组只要一位组长：指定下午场的人，上午场那位跟着卸任
     later = _enrolled(db, p3)[0]
     assert _appoint(client, admin, later.id).status_code == 200
     db.expire_all()
@@ -112,7 +116,7 @@ def test_同组岗位跨场次共用一名组长(client, admin, db, enrolled_act
 
 def test_同组时段不同保存时提醒组长顾不全(client, admin, db, enrolled_activity,
                                     take_student):
-    """组长只有一个人：同组岗位的时段不一样，保存照常，但要提醒一句。"""
+    """一个人只站一个时段：同组岗位的时段不一样，保存照常，但要提醒一句。"""
     from conftest import editing
 
     act, shift, p1, p2 = _group_of(client, admin, db, enrolled_activity,
@@ -173,8 +177,8 @@ def test_任命组长通知带上组长任务(client, admin, db, enrolled_activi
 
 
 def test_组长任务全组共用一份(client, admin, db, enrolled_activity, take_student):
-    """一个组一名组长，任务也只有一份：写在哪个岗位上都对齐到全组，
-    念给组长听的也是这一份，不看他占的是组里哪个岗位。"""
+    """组长任务整组一份：写在哪个岗位上都对齐到全组，念给组长听的也是
+    这一份，不看他占的是组里哪个岗位。"""
     from conftest import editing
 
     act, shift, p1, p2 = _group_of(client, admin, db, enrolled_activity,
@@ -223,8 +227,10 @@ def test_改组长任务时组长在兄弟岗位上也收得到(client, admin, d
     assert "组长任务" in n["content"] and "带队进场、清点人数" in n["content"]
 
 
-def test_报名不会自动产生组长(client, admin, db, enrolled_activity, take_student):
-    """组长只由管理者指定。四个人都勾了愿意，也一个都不自动上。"""
+def test_没开自动设组长时报名不产生组长(client, admin, db, enrolled_activity,
+                                      take_student):
+    """没勾「按意愿自动设组长」的组，组长只由管理者指定：四个人都勾了愿意，
+    也一个都不自动上，意愿只是给管理者的参考。"""
     act, shift, p1, p2 = _group_of(client, admin, db, enrolled_activity,
                                    take_student)
     assert _leaders(db, p1, p2) == []
@@ -232,9 +238,9 @@ def test_报名不会自动产生组长(client, admin, db, enrolled_activity, ta
     assert sum(r.leader_willing for r in _enrolled(db, p1, p2)) == 4
 
 
-def test_管理者指定组长且同组只有一个(client, admin, db, enrolled_activity,
-                                    take_student):
-    """组长可以来自组里任一岗位；指定新人会摘掉原组长。"""
+def test_只要一位组长时同组始终只有一个(client, admin, db, enrolled_activity,
+                                      take_student):
+    """组长可以来自组里任一岗位；只要一位时指定新人会摘掉原组长。"""
     act, shift, p1, p2 = _group_of(client, admin, db, enrolled_activity,
                                    take_student)
     rows = _enrolled(db, p1, p2)
@@ -251,8 +257,9 @@ def test_管理者指定组长且同组只有一个(client, admin, db, enrolled_
     assert len(leaders) == 1 and leaders[0].id == b.id
 
 
-def test_组长退选后不自动补位而是提醒管理者(client, admin, db,
-                                          enrolled_activity, take_student):
+def test_没开自动设组长时退选只提醒管理者(client, admin, db,
+                                        enrolled_activity, take_student):
+    """没勾「按意愿自动设组长」的组，组长空出来不自动补，只提醒管理者。"""
     from backend.models import Notification, User
 
     act, shift, p1, p2 = _group_of(client, admin, db, enrolled_activity,
@@ -277,6 +284,7 @@ def test_组长退选后不自动补位而是提醒管理者(client, admin, db,
 
 def test_取消组长身份不自动补位(client, admin, db, enrolled_activity,
                               take_student):
+    """手动取消是管理者的决定：补位会把它在下一秒顶回去，所以不补。"""
     act, shift, p1, p2 = _group_of(client, admin, db, enrolled_activity,
                                    take_student)
     a = next(r for r in _enrolled(db, p1, p2) if r.leader_willing)

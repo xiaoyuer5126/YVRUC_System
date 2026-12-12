@@ -266,6 +266,45 @@ def checkout_open(db: OrmSession, g: Shift, t: datetime,
     return any(t <= x.window(period)[1] for x in tasks)
 
 
+MOVED = "moved"      # 签到记录的 method / checkout_method：调岗时由系统接续
+
+
+def carry_over_checkin(db: OrmSession, user_id: str, src: Shift, dst: Shift,
+                       position: Position, actor: User,
+                       t: datetime | None = None) -> datetime | None:
+    """调岗时他在原岗位签了到还没签退：按调岗那一刻签退原岗位、签到新岗位。
+
+    人在现场服务，调岗那一刻就是换岗的那一刻：要是原岗位那条一直挂着，最后
+    会按原岗位的时段结束兜底、标待核，和他实际干的对不上；新岗位上又没有记录，
+    他扫新岗位的码就成了签到而不是签退。所以两边在这里一次接上，之后他在
+    新岗位的码上签退。
+
+    新岗位此刻认的码按 resolve_slot 取（本岗位的码优先，再退到整场统一码）；
+    新岗位一张码都还没有时只签退原岗位，返回 None，他到新岗位扫码签到即可。
+    返回新岗位那条记录的签到时刻。调用方持有两边的场次锁。
+    """
+    t = t or now()
+    rec = (db.query(CheckinRecord)
+           .filter(CheckinRecord.shift_id == src.id,
+                   CheckinRecord.user_id == user_id,
+                   CheckinRecord.checkout_at.is_(None))
+           .order_by(CheckinRecord.checkin_at.desc()).first())
+    if rec is None:
+        return None
+    rec.checkout_at = t
+    rec.checkout_method = MOVED
+    rec.checkout_by = actor.id
+    period, task = resolve_slot(db, dst, position.id, t=t)
+    if task is None or period is None:
+        return None
+    db.add(CheckinRecord(id=uid("ckr"), task_id=task.id,
+                         activity_id=dst.activity_id, shift_id=dst.id,
+                         period_id=period.id, position_id=position.id,
+                         user_id=user_id, method=MOVED, by_user=actor.id,
+                         checkin_at=t))
+    return t
+
+
 def geo_anchor(db: OrmSession, task: CheckinTask) -> CheckinGeo | None:
     """这个任务是不是定位签到：有锚点就是（见 CheckinGeo 的说明）。"""
     return (db.query(CheckinGeo)

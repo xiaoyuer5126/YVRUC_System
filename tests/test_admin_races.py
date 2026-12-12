@@ -61,7 +61,7 @@ def _race(first, second):
 def test_两位管理者同时手动转正只开一次确认窗(client, admin, db, open_group,
                                          take_student, monkeypatch):
     act, g, _queued, wl_id = _fill_and_queue(client, db, open_group, take_student,
-                                             lock=True)
+                                             pause=True)
     _raise_quota(client, admin, act, g, 2)
     _slow_once(monkeypatch, staff_activities, "audit_log")
 
@@ -78,7 +78,7 @@ def test_两位管理者同时手动转正只开一次确认窗(client, admin, d
 def test_本人刚退出候补时管理者转正不会再给他开确认窗(client, admin, db, open_group,
                                             take_student, monkeypatch):
     act, g, queued, wl_id = _fill_and_queue(client, db, open_group, take_student,
-                                            lock=True)
+                                            pause=True)
     _raise_quota(client, admin, act, g, 2)
     stu = login(client, queued)
     # 本人的退出在锁里多待一会儿；管理者这时读到的还是「候补中」
