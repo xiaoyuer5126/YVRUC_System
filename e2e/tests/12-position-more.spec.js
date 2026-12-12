@@ -55,7 +55,7 @@ test('岗位弹窗：其他选项默认收起、标题写出改动、编辑时�
   // 岗位组跟着「需要组长」出现
   const groupLabel = dlg.locator('.el-form-item__label').filter({ hasText: /^岗位组$/ })
   await expect(groupLabel).toHaveCount(0)
-  await dlg.getByText('本组需要一名组长').click()
+  await dlg.getByText('本组需要', { exact: true }).click()
   await expect(groupLabel).toBeVisible()
 
   // 展开、改确认名单，标题出现「已修改」
