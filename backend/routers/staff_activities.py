@@ -1934,6 +1934,12 @@ class PositionFields(BaseModel):
     needs_leader: bool = False
     # 需要组长时必填：组长要带队做什么
     leader_task: str = Field(default="", max_length=256)
+    # 下面两项勾了「需要组长」时生效，且整组共用一份（见 _sync_group_leader_setup）：
+    # 本组要几位组长，以及要不要按报名意愿自动设上
+    leader_count: int = Field(default=logic.LEADER_COUNT_MIN,
+                              ge=logic.LEADER_COUNT_MIN,
+                              le=logic.LEADER_COUNT_MAX)
+    leader_auto: bool = False
     attire: str = "none"                 # none / issued / own
     # 统一发放或自备时必填
     attire_note: str = Field(default="", max_length=256)
@@ -1950,7 +1956,8 @@ class PositionBody(PositionFields):
 POSITION_FIELDS = {"name": "岗位名", "location": "地点", "quota": "名额",
                    "group_name": "岗位组",
                    "waitlist_quota": "候补名额", "needs_leader": "需要组长",
-                   "leader_task": "组长任务",
+                   "leader_task": "组长任务", "leader_count": "组长人数",
+                   "leader_auto": "按意愿自动设组长",
                    "attire": "志愿服装", "attire_note": "服装备注",
                    "pay_optional": "可选劳务", "pay_note": "劳务备注",
                    "requirement_tags": "条件要求",
@@ -1982,7 +1989,7 @@ _POSITION_MAX = {"name": 128, "location": 128, "group_name": 64,
 
 
 def _sync_group_leader_task(db: OrmSession, s: Position) -> int:
-    """岗位组共用一名组长，组长任务也只有一份：把它对齐到全组。
+    """岗位组的组长任务整组一份（几位组长做的是同一件事）：把它对齐到全组。
 
     这个岗位没写就沿用组里已有的那份，写了就覆盖全组。否则同组各写一份，
     任命通知只念得到其中一个，另几份白写。不分组的岗位自成一组，不用管。
@@ -2001,6 +2008,32 @@ def _sync_group_leader_task(db: OrmSession, s: Position) -> int:
     for p in changed:
         p.leader_task = task
     return len(changed)
+
+
+# 整组共用一份的组长设置：几位组长、要不要按意愿自动设
+_GROUP_LEADER_SETUP = ("leader_count", "leader_auto")
+
+
+def _sync_group_leader_setup(db: OrmSession, s: Position,
+                             given: set[str]) -> None:
+    """「本组要几位组长」和「按意愿自动设组长」是整组一份：对齐到全组。
+
+    given 是这次保存点名给到的字段。给了就覆盖全组；没给就反过来沿用组里
+    现有的那份——往一个已经要两位组长的组里加岗位时，新岗位带的是默认值
+    （一位），覆盖过去会把这个组的设置悄悄抹平。不分组的岗位自成一组，不用管。
+    """
+    if not (s.group_name or "").strip():
+        return
+    siblings = [p for p in logic.group_positions(db, s) if p.id != s.id]
+    if not siblings:
+        return
+    for key, read in (("leader_count", logic.group_leader_count),
+                      ("leader_auto", logic.group_leader_auto)):
+        if key in given:
+            for p in siblings:
+                setattr(p, key, getattr(s, key))
+        else:
+            setattr(s, key, read(siblings))
 
 
 def _require_position_text(s: Position) -> None:
@@ -2034,6 +2067,9 @@ def _validate_position(db: OrmSession, g: Shift, s: Position):
         raise HTTPException(400, "岗位名额必须大于 0")
     if s.waitlist_quota < 0:
         raise HTTPException(400, "候补名额不能是负数")
+    if not (logic.LEADER_COUNT_MIN <= s.leader_count <= logic.LEADER_COUNT_MAX):
+        raise HTTPException(400, f"本组组长人数只能是 {logic.LEADER_COUNT_MIN}～"
+                                 f"{logic.LEADER_COUNT_MAX} 位")
     # 同上：只跟已报名的真人比。空着没填的位子不该挡住与名额无关的修改
     enrolled = logic.position_enrolled_count(db, s.id) if s.id else 0
     if s.quota < enrolled:
@@ -2053,6 +2089,7 @@ def _build_position(db: OrmSession, g: Shift, body: PositionFields) -> Position:
                 waitlist_quota=body.waitlist_quota,
                 needs_leader=body.needs_leader,
                 leader_task=body.leader_task.strip(),
+                leader_count=body.leader_count, leader_auto=body.leader_auto,
                 attire=body.attire, attire_note=body.attire_note.strip(),
                 pay_optional=body.pay_optional, pay_note=body.pay_note.strip(),
                 group_name=body.group_name.strip(),
@@ -2062,8 +2099,11 @@ def _build_position(db: OrmSession, g: Shift, body: PositionFields) -> Position:
                 training_note=body.training_note.strip(),
                 sort=len(g.positions))
     _validate_position(db, g, s)
-    # 加进已有的岗位组时，没写组长任务就沿用这个组已有的那份
+    # 加进已有的岗位组时，没写组长任务就沿用这个组已有的那份；组长人数与
+    # 「按意愿自动设组长」只有这次点名给了才覆盖全组
     _sync_group_leader_task(db, s)
+    _sync_group_leader_setup(db, s,
+                             body.model_fields_set & set(_GROUP_LEADER_SETUP))
     _require_position_text(s)
     db.add(s)
     db.flush()   # 让 group 关系可用，供 time_text() 使用
@@ -2112,7 +2152,7 @@ def create_position(shift_id: str, body: PositionBody,
                          if source else ""),
               visible=True)
     db.commit()
-    # 组长只有一个人：同组岗位的时段不完全相同时提醒一句，岗位照常保存
+    # 一个人只站一个时段：同组岗位的时段不完全相同时提醒一句，岗位照常保存
     return {"id": s.id, "warning": logic.group_time_warning(db, s)}
 
 
@@ -2136,9 +2176,9 @@ def _apply_position_body(db: OrmSession, g: Shift, s: Position,
             continue
         if key == "requirement_tags":
             s.requirement_tags = _clean_requirement_tags(body[key], "岗位")
-        elif key in ("quota", "waitlist_quota"):
-            # 名额填错（小数、文字、布尔）直接写库或比较时，要么报 500 要么
-            # 悄悄算出个怪结果，统一在这里换成 400
+        elif key in ("quota", "waitlist_quota", "leader_count"):
+            # 名额、组长人数填错（小数、文字、布尔）直接写库或比较时，要么报 500
+            # 要么悄悄算出个怪结果，统一在这里换成 400
             setattr(s, key, _as_int(body[key], POSITION_FIELDS[key]))
         else:
             value = body[key]
@@ -2153,11 +2193,12 @@ def _apply_position_body(db: OrmSession, g: Shift, s: Position,
             setattr(s, key, value)
     _validate_position(db, g, s)
     synced = _sync_group_leader_task(db, s)
+    _sync_group_leader_setup(db, s, set(body) & set(_GROUP_LEADER_SETUP))
     _require_position_text(s)
 
     # 组长开关变化要落到人身上：关掉了还留着组长标记，导出表和大屏就会
     # 显示一个「不存在的岗位角色」。打开了不马上提醒：名单锁定时统一提醒
-    # 缺组长的组；名单已经锁定的才立即提醒（见 logic.on_leader_vacated）。
+    # 组长不够数的组；名单已经锁定的才立即提醒（见 logic.on_leader_vacated）。
     if s.needs_leader != before_raw["needs_leader"]:
         if s.needs_leader:
             db.flush()
@@ -2202,10 +2243,10 @@ def update_position(position_id: str, body: dict, bg: BackgroundTasks,
                          if synced else ""),
               changes=changes,
               # 组长任务改的是「这一组」的事，留痕却挂在被编辑的那个岗位上
-              # （兄弟岗位是静默同步的）。组长可能正好在兄弟岗位上，按岗位发
-              # 他就收不到，把他的 id 记进 affected，通知那一层照发
-              affected=([lead.user_id]
-                        if synced and (lead := logic.group_leader(db, s)) else None),
+              # （兄弟岗位是静默同步的）。组长可能正好站在兄弟岗位上，按岗位发
+              # 他就收不到，把几位组长的 id 都记进 affected，通知那一层照发
+              affected=([x.user_id for x in logic.group_leaders(db, s)]
+                        if synced else None),
               visible=True)
     db.commit()
     if (s.quota, s.waitlist_quota) != before_quota:
@@ -2797,7 +2838,7 @@ def create_post(activity_id: str, body: PostBody,
     """新建一个岗位：同一个事务里建好它自己的那一场和岗位本身。
 
     返回岗位 id、场次 id，以及同组岗位时段不一致时的那句 warning
-    （组长只有一个人，照常保存）。
+    （一个人只站一个时段，照常保存）。
     """
     ensure_activity_manager(db, user, activity_id)
     act = _ensure_editing(db, activity_id)
@@ -2848,10 +2889,10 @@ def update_post(position_id: str, body: dict, bg: BackgroundTasks,
                          if synced else ""),
               changes=changes,
               # 组长任务改的是「这一组」的事，留痕却挂在被编辑的那个岗位上
-              # （兄弟岗位是静默同步的）。组长可能正好在兄弟岗位上，按岗位发
-              # 他就收不到，把他的 id 记进 affected，通知那一层照发
-              affected=([lead.user_id]
-                        if synced and (lead := logic.group_leader(db, s)) else None),
+              # （兄弟岗位是静默同步的）。组长可能正好站在兄弟岗位上，按岗位发
+              # 他就收不到，把几位组长的 id 都记进 affected，通知那一层照发
+              affected=([x.user_id for x in logic.group_leaders(db, s)]
+                        if synced else None),
               visible=True)
     db.commit()
     if (s.quota, s.waitlist_quota) != before_quota:
@@ -2965,9 +3006,9 @@ def batch_update_positions(activity_id: str, body: BatchBody,
                               + (f"（组长任务已同步到同组另 {synced} 个岗位）"
                                  if synced else ""),
                       changes=changes,
-                      # 口径同 update_post：组长可能在兄弟岗位上，记进 affected 才收得到
-                      affected=([lead.user_id]
-                                if synced and (lead := logic.group_leader(db, s)) else None),
+                      # 口径同 update_post：组长可能站在兄弟岗位上，记进 affected 才收得到
+                      affected=([x.user_id for x in logic.group_leaders(db, s)]
+                                if synced else None),
                       visible=True)
         touched.append((g, s, before_quota))
     db.flush()
@@ -3576,6 +3617,10 @@ def _roster_position(p: Position, g: Shift, occ: logic.Occupancy,
         "id": p.id, "name": p.name, "quota": p.quota,
         "location": p.location,
         "needs_leader": p.needs_leader,
+        # 组长人数与「按意愿自动设组长」整组一份，保存时就对齐到全组了
+        # （见 _sync_group_leader_setup），这里照岗位上记的发
+        "leader_count": p.leader_count,
+        "leader_auto": p.leader_auto,
         "group_name": p.group_name,
         "is_placeholder": p.is_placeholder,
         "requirement_desc": p.requirement_desc() or "不限",
@@ -3734,11 +3779,16 @@ class LeaderBody(BaseModel):
 def set_leader(enrollment_id: str, body: LeaderBody,
                db: OrmSession = Depends(db_session),
                user: User = Depends(require_manager)):
-    """指定或取消组长。组长由管理者指定：一键分配会在方案里建议一位
-    （愿任组长、报名最早的），也要管理者发布时经这里设上。
+    """指定或取消组长。一键分配会在方案里建议几位（愿任组长、报名最早的），
+    也要管理者发布时经这里设上。
 
-    一个组只能有一个组长——指定新人时先把原来的摘掉，否则导出表和大屏会
-    出现两个组长。
+    一个组要几位组长由岗位上的「组长人数」定（见 logic.group_leader_count）：
+    还没满就直接加；只要一位时再指定新人就是换人，原组长当场卸任——这是
+    管理者点下去的本意，再让他先取消一次是多一步。要好几位时满了就拦下来，
+    否则「换掉谁」只有系统知道，导出表和大屏上会冒出一个管理者没选的人。
+
+    取消时记一笔 leader_unset：自动设组长的组里，不记的话刚撤掉的人下一秒
+    就被按意愿补回去。手动取消也不触发补位，只照旧提醒空缺。
     """
     enr = db.get(Enrollment, enrollment_id)
     if enr is None:
@@ -3756,15 +3806,20 @@ def set_leader(enrollment_id: str, body: LeaderBody,
                                  f"请先在岗位设置中勾选「需要组长」")
     target = db.get(User, enr.user_id)
 
+    want = logic.group_leader_count(siblings)
     if body.is_leader:
-        sibling_ids = [x.id for x in logic.group_positions(db, position)]
-        previous = (db.query(Enrollment)
-                    .filter(Enrollment.position_id.in_(sibling_ids),
-                            Enrollment.is_leader.is_(True),
-                            Enrollment.id != enr.id).all())
+        others = [x for x in logic.group_leaders(db, position) if x.id != enr.id]
+        previous = []
+        if len(others) >= want:
+            if want > 1:
+                raise HTTPException(409, f"本组已有 {want} 位组长，"
+                                         f"请先取消一位组长的设置")
+            previous = others
         for row in previous:
             row.is_leader = False
         enr.is_leader = True
+        # 管理者亲手指定的人，之后的自动补位不该再跳过他
+        enr.leader_unset = False
         was = "、".join(db.get(User, r.user_id).name for r in previous)
         scope = logic.leader_scope_label(siblings, position)
         summary = (f"指定 {target.name} 为「{scope}」组长"
@@ -3778,15 +3833,16 @@ def set_leader(enrollment_id: str, body: LeaderBody,
                                      or "请与负责人确认"))
     else:
         enr.is_leader = False
+        enr.leader_unset = True
         summary = f"取消 {target.name} 的岗位「{position.name}」组长身份"
 
     audit_log(db, actor=user, action="update", target_type="enrollment",
               target_id=enr.id, target_label=target.name,
               activity_id=enr.activity_id, summary=summary)
     db.commit()
-    # 组长只由管理者指定：空缺了提醒他再指一位
+    # 管理者刚撤掉一位，这时补位会把他的决定在下一秒顶回去：只提醒还缺人
     if not body.is_leader:
-        logic.on_leader_vacated(db, position.id)
+        logic.on_leader_vacated(db, position.id, refill=False)
         db.commit()
     return {"ok": True, "is_leader": enr.is_leader}
 
@@ -4020,6 +4076,8 @@ def move_enrollment(enrollment_id: str, body: MoveBody, bg: BackgroundTasks,
         attached = {s.id: s for s in logic.attached_shifts(db, src.id)}
         attached.update({s.id: s for s in logic.attached_shifts(db, dst.id)})
         logic.sync_attached(db, enr, list(attached.values()))
+        # 调进一个按意愿自动设组长、又缺组长的组：他报名时愿意带队就当场设上
+        logic.auto_leader_on_join(db, enr)
         to_label = _move_where(dst, position)
         audit_log(db, actor=user,
                   action="force_assign" if reasons else "assign_manual",

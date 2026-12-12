@@ -836,9 +836,9 @@ def group_positions(db: OrmSession, position: Position) -> list[Position]:
     """与该岗位同组的全部岗位（含自己）。
 
     **同一活动里**组名相同即同组，跨场次也算；没填组名的岗位自成一组，占位
-    岗位不进组。分组是为了让相邻岗位共用一名组长——「东门片区」的引导、检录、
-    医疗点现场本来就是一个人在协调，这些岗位各带自己的时段，不一定落在同一个
-    场次里，按场次分组就会给同一片区派出好几名组长。
+    岗位不进组。分组是为了让相邻岗位共用组长——「东门片区」的引导、检录、
+    医疗点现场本来就归同一组人协调，这些岗位各带自己的时段，不一定落在同一个
+    场次里，按场次分组就会给同一片区各派一套组长。
     """
     if not (position.group_name or "").strip():
         return [position]
@@ -857,9 +857,9 @@ def group_positions(db: OrmSession, position: Position) -> list[Position]:
 def group_time_warning(db: OrmSession, position: Position) -> str:
     """同组岗位所在场次的时段不完全相同时的提醒语；一样（或自成一组）为空串。
 
-    一个组共用一名组长，而组长只有一个人：组里的岗位时段不一样，总有一段他
-    不在场。保存照常放行——上下午轮岗、一人盯两段是常见安排，到底怎么排由
-    负责人定，平台只提醒一句。
+    组长管的是全组，而一个人只站一个时段：组里的岗位时段不一样，总有一段
+    没有组长在场。保存照常放行——上下午轮岗、一人盯两段是常见安排，到底
+    怎么排由负责人定，平台只提醒一句。
     """
     if not (position.group_name or "").strip():
         return ""
@@ -878,13 +878,18 @@ def periods_key(shift: Shift) -> tuple:
     return tuple((p.start_time, p.end_time) for p in shift.sorted_periods())
 
 
+# 一个组能要几位组长。上限拦的是填错：一个组几十位组长就没有组长可言了，
+# 真要那么多人带队，该拆成几个组
+LEADER_COUNT_MIN, LEADER_COUNT_MAX = 1, 20
+
+
 def group_needs_leader(positions: list[Position]) -> bool:
     """组里只要有一个岗位标了需要组长，这个组就要有组长。"""
     return any(p.needs_leader for p in positions)
 
 
 def group_leader_task(positions: list[Position]) -> str:
-    """这个组的组长任务。一个组共用一名组长，任务也只有一份。
+    """这个组的组长任务。组长任务是整组一份，几位组长做的是同一件事。
 
     保存岗位时会把它对齐到全组（见 staff_activities._sync_group_leader_task），
     所以正常情况下组里几个岗位写的是同一句；这里按 sort 取第一个非空的，
@@ -894,12 +899,23 @@ def group_leader_task(positions: list[Position]) -> str:
                  if (p.leader_task or "").strip()), "")
 
 
-def notify_leader_vacancy(db: OrmSession, position: Position) -> bool:
-    """本组需要组长却没有了，提醒管理者去指定。返回是否真的空缺。
+def group_leader_count(positions: list[Position]) -> int:
+    """这个组要几位组长。
 
-    组长**只由管理者指定**——组长要协调现场，谁合适只有管理者知道。
-    报名时的「我愿意担任组长」是给管理者看的参考，不决定谁当选。
+    和组长任务一样整组一份，保存岗位时对齐到全组（见
+    staff_activities._sync_group_leader_setup），所以按 sort 取第一个就行，
+    「要几位」不取决于谁恰好占了组里哪个岗位。
     """
+    return positions[0].leader_count if positions else LEADER_COUNT_MIN
+
+
+def group_leader_auto(positions: list[Position]) -> bool:
+    """这个组是否按报名意愿自动设组长。整组一份，口径同 group_leader_count。"""
+    return positions[0].leader_auto if positions else False
+
+
+def notify_leader_vacancy(db: OrmSession, position: Position) -> bool:
+    """本组的组长不够数了，提醒管理者去指定。返回是否真的不够。"""
     label = vacant_leader_label(db, position)
     if not label:
         return False
@@ -908,18 +924,23 @@ def notify_leader_vacancy(db: OrmSession, position: Position) -> bool:
 
 
 def vacant_leader_label(db: OrmSession, position: Position) -> str:
-    """本组需要组长却没有组长时，返回通知里称呼它的那一句；否则空串。"""
+    """本组需要组长、现任又少于要的位数时，返回通知里称呼它的那一句；否则空串。"""
     positions = group_positions(db, position)
     if not group_needs_leader(positions):
         return ""
-    if group_leader(db, position) is not None:
+    if len(group_leaders(db, position)) >= group_leader_count(positions):
         return ""
     return f"「{leader_scope_label(positions, position)}」"
 
 
+# 组长不够数时发给管理者的正文。N = 1 时也用这一句：少一位和少三位要管理者
+# 做的事一模一样，分两套说法只会让人以为是两回事
+LEADER_VACANCY_BODY = "{labels}组长人数不足，请在「志愿者管理」中指定。"
+
+
 def send_leader_vacancy(db: OrmSession, activity_id: str,
                         labels: list[str]) -> None:
-    """缺组长的那几个组合成一条发给管理者。
+    """组长不够数的那几个组合成一条发给管理者。
 
     发给管理者的活动通知一律活动级，所以收件单位是活动，不是场次：
     labels 里可以是几个场次的组（见 scheduled.send_leader_vacancy_alerts）。
@@ -928,12 +949,13 @@ def send_leader_vacancy(db: OrmSession, activity_id: str,
 
     activity = db.get(Activity, activity_id)
     notify_managers(db, activity.id, f"志愿活动组长空缺｜{activity.title}",
-                    f"{'、'.join(dict.fromkeys(labels))}目前没有组长，"
-                    f"请在「志愿者管理」中指定。", duty="roster", tab="roster")
+                    LEADER_VACANCY_BODY.format(
+                        labels="、".join(dict.fromkeys(labels))),
+                    duty="roster", tab="roster")
 
 
 def shift_leader_vacancy_labels(db: OrmSession, shift: Shift) -> list[str]:
-    """这一场缺组长的组各一句，并记下这一场的统一提醒已经发过。
+    """这一场组长不够数的组各一句，并记下这一场的统一提醒已经发过。
 
     同一个组可能在本活动几个场次里都有岗位，拿到的是同一句（组名加组内岗位），
     合成一条时由 send_leader_vacancy 去重。
@@ -958,8 +980,8 @@ def notify_shift_leader_vacancies(db: OrmSession, shift: Shift) -> int:
 
     名单敲定之前组长空着很正常：岗位刚建好、报名还没开始，管理者也没法
     指定谁。所以开「需要组长」、锁定前组长退选都不提醒，等名单定下来，
-    把这一场所有缺组长的组合成一条发给管理者。发过就记在场次上，之后
-    组长再空出来按组立即提醒（见 on_leader_vacated）。返回缺组长的组数。
+    把这一场所有组长不够数的组合成一条发给管理者。发过就记在场次上，之后
+    组长再空出来按组立即提醒（见 on_leader_vacated）。返回不够数的组数。
 
     手动锁定一个场次就是一次独立的事件，所以一场一条；定时任务同一轮里
     到点的几个场次合成一条（见 scheduled.send_leader_vacancy_alerts）。
@@ -985,25 +1007,131 @@ def leader_scope_label(positions: list[Position], own: Position) -> str:
     return f"{positions[0].group_name}（{names}）"
 
 
-def group_leader(db: OrmSession, position: Position) -> Enrollment | None:
+def group_leaders(db: OrmSession, position: Position) -> list[Enrollment]:
+    """这个组现任的组长，按报名先后。一个组可以有好几位（见 group_leader_count）。"""
     ids = [p.id for p in group_positions(db, position)]
     return (db.query(Enrollment)
             .filter(Enrollment.position_id.in_(ids),
                     Enrollment.is_leader.is_(True),
-                    Enrollment.status == "enrolled").first())
+                    Enrollment.status == "enrolled")
+            .order_by(Enrollment.joined_at).all())
 
 
-def on_leader_vacated(db: OrmSession, position_id: str | None) -> None:
+def group_leader(db: OrmSession, position: Position) -> Enrollment | None:
+    """组里任一位现任组长，用在「找个组长通知他」这类地方。
+
+    要判断够不够数走 group_leaders，组长可以有好几位。
+    """
+    return next(iter(group_leaders(db, position)), None)
+
+
+def leader_candidates(db: OrmSession, position: Position) -> list[Enrollment]:
+    """组里可以按意愿自动设为组长的人，按报名先后。
+
+    四个条件：正式报名在这个组的岗位上、报名时表示愿意担任、管理者没有撤过
+    他的组长身份（leader_unset）、现在还不是组长。报名先后是唯一的排序依据
+    ——先报的先担，才解释得清为什么是他。
+    """
+    ids = [p.id for p in group_positions(db, position)]
+    return (db.query(Enrollment)
+            .filter(Enrollment.position_id.in_(ids),
+                    Enrollment.status == "enrolled",
+                    Enrollment.leader_willing.is_(True),
+                    Enrollment.leader_unset.is_(False),
+                    Enrollment.is_leader.is_(False))
+            .order_by(Enrollment.joined_at).all())
+
+
+def appoint_auto_leader(db: OrmSession, enr: Enrollment, position: Position,
+                        positions: list[Position]) -> None:
+    """按报名意愿把他设成组长：落标记、通知本人、留一条痕。
+
+    留痕的 actor 是他自己：这一步没有管理者在操作，记成管理者会让
+    「谁动了我的岗位」指向一个没按过按钮的人。
+    """
+    from .audit import log as audit_log
+
+    enr.is_leader = True
+    db.flush()
+    target = db.get(User, enr.user_id)
+    activity = db.get(Activity, enr.activity_id)
+    scope = leader_scope_label(positions, position)
+    msgcenter.send_user(db, target, "leader_auto",
+                        activity=activity.title, position=scope,
+                        position_time=position.time_text(),
+                        position_loc=position.place(),
+                        leader_task=(group_leader_task(positions)
+                                     or "请与负责人确认"))
+    audit_log(db, actor=target, action="update", target_type="enrollment",
+              target_id=enr.id, target_label=target.name,
+              activity_id=enr.activity_id,
+              summary=f"按报名意愿自动设 {target.name} 为「{scope}」组长")
+
+
+def auto_leader_on_join(db: OrmSession, enr: Enrollment) -> bool:
+    """有人成为组内正式志愿者时按报名意愿设他为组长，返回设了没有。
+
+    报名即正式、候补转正确认、统一分配分到岗、筛选录取、跨场次调岗进组这几条
+    路都调它：组开了「按意愿自动设组长」，谁先报上又愿意带队，位子就是他的，
+    不必等管理者挨个点。组长已经够数、他没表示愿意、或者管理者撤过他的组长
+    身份，都不设。
+    """
+    if enr.status != "enrolled" or not enr.position_id:
+        return False
+    if not enr.leader_willing or enr.leader_unset or enr.is_leader:
+        return False
+    position = db.get(Position, enr.position_id)
+    # 占位岗位是「这一场怎么报」的说明，不是岗位，组长等分到真实岗位再说
+    if position is None or position.is_placeholder:
+        return False
+    positions = group_positions(db, position)
+    if not (group_needs_leader(positions) and group_leader_auto(positions)):
+        return False
+    if len(group_leaders(db, position)) >= group_leader_count(positions):
+        return False
+    appoint_auto_leader(db, enr, position, positions)
+    return True
+
+
+def auto_fill_leaders(db: OrmSession, position: Position) -> int:
+    """组长不够数时按报名意愿补到要的位数，返回补了几位。
+
+    组长退选、被调走、被取消之后调：现场缺的是人，不是一条通知，组里本来就
+    有愿意带队的人时先补上，补不满再去麻烦管理者。
+    """
+    positions = group_positions(db, position)
+    if not (group_needs_leader(positions) and group_leader_auto(positions)):
+        return 0
+    gap = group_leader_count(positions) - len(group_leaders(db, position))
+    if gap <= 0:
+        return 0
+    by_id = {p.id: p for p in positions}
+    filled = 0
+    for enr in leader_candidates(db, position)[:gap]:
+        # 通知里的时间地点按他自己站的那个岗位写：同组岗位可以分布在几个时段上
+        appoint_auto_leader(db, enr, by_id[enr.position_id], positions)
+        filled += 1
+    return filled
+
+
+def on_leader_vacated(db: OrmSession, position_id: str | None, *,
+                      refill: bool = True) -> None:
     """组长退选、被调走、被取消，或岗位新勾了「需要组长」之后调一次。
 
+    先按报名意愿补位（只在组开了「按意愿自动设组长」时），补不满再提醒管理者。
     名单锁定之前不提醒，锁定时会统一提醒（见 notify_shift_leader_vacancies）；
-    锁定后（或兜底提醒已发过）空缺了就立即提醒管理者，不自动补。
+    锁定后（或兜底提醒已发过）不够数就立即提醒管理者。
+
+    refill=False 用在管理者刚手动取消一位组长时：那一刻补位会把他的决定在
+    下一秒顶回去，所以只提醒、不补。
     """
     if not position_id:
         return
     position = db.get(Position, position_id)
     if position is None:
         return
+    if refill:
+        auto_fill_leaders(db, position)
     shift = position.shift
     if shift.leader_alert_sent:
         notify_leader_vacancy(db, position)

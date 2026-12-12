@@ -96,6 +96,14 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "时间：{position_time}\n地点：{position_loc}\n"
         "组长任务：{leader_task}\n"
         "请提前与负责人对接现场安排。"),
+    # 组开了「按意愿自动设组长」时自动设上的（见 enroll_logic.auto_leader_on_join）：
+    # 没有人点过按钮，所以第一句要说清为什么是他
+    "leader_auto": (
+        "您已成为岗位组长｜{activity}",
+        "您报名时表示愿意担任组长，现已成为「{activity}」·「{position}」的组长。\n"
+        "时间：{position_time}\n地点：{position_loc}\n"
+        "组长任务：{leader_task}\n"
+        "请提前与负责人对接现场安排。"),
     # 补招：管理者把人直接加进岗位。还没结束是叫他来，结束了是事后补登记
     "walkin_added": (
         "志愿活动报名成功｜{activity}",
@@ -154,6 +162,7 @@ TEMPLATE_LABELS: dict[str, str] = {
     "activity_changed": "活动变更",
     "activity_finished": "活动结束",
     "leader_appointed": "组长任命",
+    "leader_auto": "组长自动任命",
     "walkin_added": "补招",
     "walkin_recorded": "补录志愿者",
     "reg_open_reminder": "报名提醒",
@@ -181,6 +190,7 @@ TEMPLATE_PAGE: dict[str, str] = {
     "walkin_added": "/my",
     "walkin_recorded": "/my",
     "leader_appointed": "/my",
+    "leader_auto": "/my",
     "hours_approved": "/hours",
     "hours_locked": "/hours",
     # 提醒签到是叫人去现场、看自己去哪一场，活动详情页反而要再点一层

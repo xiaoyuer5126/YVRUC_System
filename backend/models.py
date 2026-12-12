@@ -1103,11 +1103,19 @@ class Position(Base):
     service_task: Mapped[str] = mapped_column(Text, default="")
     position_requirement: Mapped[str] = mapped_column(Text, default="")
     training_note: Mapped[str] = mapped_column(Text, default="")
-    # 需要组长：由管理者在名单里指定；报名时志愿者可表态愿意担任，供参考
+    # 需要组长：由管理者在名单里指定；报名时志愿者可表态愿意担任
     needs_leader: Mapped[bool] = mapped_column(Boolean, default=False)
     # 组长任务：组长要带队做什么（带队进场、清点人数……）。勾了「需要组长」
     # 的岗位必填，指定组长时随任命通知一起发给他
     leader_task: Mapped[str] = mapped_column(String(256), default="")
+    # 本组要几位组长（1～20），勾了「需要组长」时生效。下面这两项和 leader_task
+    # 一样是整组共用的一份，保存岗位时对齐到全组
+    # （见 staff_activities._sync_group_leader_setup），读取走
+    # enroll_logic.group_leader_count / group_leader_auto。
+    leader_count: Mapped[int] = mapped_column(Integer, default=1)
+    # 按报名意愿自动设置组长：组长不满时，组里报名时愿意担任的人一成为正式
+    # 志愿者就当场设上（见 enroll_logic.auto_leader_on_join）。
+    leader_auto: Mapped[bool] = mapped_column(Boolean, default=False)
     # 志愿服装：none 无要求 / issued 统一发放（进领取归还台账）/ own 志愿者自备。
     # 后两种必须带备注（发放地点时间，或自备的样式要求），报名时就要让人看到。
     attire: Mapped[str] = mapped_column(String(8), default="none")
@@ -1116,7 +1124,7 @@ class Position(Base):
     # 确认时长时可以选劳务，选了平台就不记这次时长。备注写标准与发放方式。
     pay_optional: Mapped[bool] = mapped_column(Boolean, default=False)
     pay_note: Mapped[str] = mapped_column(String(256), default="")
-    # 岗位组：同一活动里组名相同的岗位共用一名组长（如「东门片区」下的
+    # 岗位组：同一活动里组名相同的岗位共用组长（如「东门片区」下的
     # 引导/检录/医疗点），跨场次也算，见 enroll_logic.group_positions。
     # 留空 = 该岗位自成一组。
     group_name: Mapped[str] = mapped_column(String(64), default="")
@@ -1401,11 +1409,15 @@ class Enrollment(Base):
     allow_reassign: Mapped[bool] = mapped_column(Boolean, default=True)
 
     # —— 组长 ——
-    # 报名时表态愿意担任。只是给管理者看的参考，不决定谁当选。
+    # 报名时表态愿意担任。组开了「按意愿自动设组长」时据此自动设上，
+    # 否则只是给管理者看的参考（见 enroll_logic.auto_leader_on_join）。
     leader_willing: Mapped[bool] = mapped_column(Boolean, default=False)
     # 即选即得活动的报名问卷答案（题目 id → 答案）；报名后筛选的答案在 Application 上
     answers: Mapped[dict] = mapped_column(JSON, default=dict)
     is_leader: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 管理者手动撤过他的组长身份：自动设组长时跳过他。不记这一笔的话，
+    # 刚撤掉的人下一秒就被按意愿补回去，管理者的决定等于没生效。
+    leader_unset: Mapped[bool] = mapped_column(Boolean, default=False)
 
     position_id: Mapped[str | None] = mapped_column(
         ForeignKey("positions.id"), nullable=True, index=True)

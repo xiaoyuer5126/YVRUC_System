@@ -743,6 +743,9 @@ def enroll(activity_id: str, shift_id: str, body: EnrollBody,
                 msgcenter.send_user(db, user, "signup_success", activity=act.title,
                                 shift=g.volunteer_label(), time=g.span_text(),
                                 detail=_signup_place(g, position) + extra)
+                # 报上的组按意愿自动设组长、又还缺组长：这个位子当场就是他的，
+                # 不用等管理者来点。先发报名成功、再发组长任命，顺序和事情一致
+                logic.auto_leader_on_join(db, enr)
             else:
                 msgcenter.send_user(db, user, "waitlist_queued", activity=act.title,
                                 shift=g.volunteer_label(), pos=wl_pos,
@@ -961,6 +964,8 @@ def confirm_promotion(enrollment_id: str,
             raise HTTPException(409, "确认窗口已超时，名额已顺延")
         logic.confirm_promotion(db, enr, user)
         logic.record_change(db, user, enr, "promote")
+        # 转正才算进了这个组：按意愿自动设组长的组缺人时当场设上
+        logic.auto_leader_on_join(db, enr)
         db.commit()
     st_name = ""
     st = None
