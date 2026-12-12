@@ -791,7 +791,7 @@ def send_checkout_reminder(activity_id: str,
             continue
         sent += remind_checkout(db, act, g, period, rec, task, t)
     if not sent:
-        raise HTTPException(400, "当前开启的签到码上没有尚未签退的志愿者")
+        raise HTTPException(400, "当前开启的签到码上暂无已签到、尚未签退的志愿者")
     audit_log(db, actor=user, action="update", target_type="notify",
               target_id=act.id, target_label=act.title, activity_id=act.id,
               summary=f"补发签退提醒：{sent} 人（已签到未签退）")

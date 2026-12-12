@@ -119,7 +119,7 @@ def test_补发签退提醒_码关了或过了截止就没人可发(client, admi
     _signed_in(db, act, g, sid)
     url = f"/api/staff/activities/{act.id}/checkout-reminder"
     r = client.post(url, headers=admin)
-    assert r.status_code == 400 and "没有尚未签退" in r.json()["detail"]
+    assert r.status_code == 400 and "暂无已签到、尚未签退" in r.json()["detail"]
 
     task = db.query(CheckinTask).filter(CheckinTask.shift_id == g.id).one()
     task.active, task.valid_to = True, now() - timedelta(minutes=1)
