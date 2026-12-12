@@ -1413,10 +1413,10 @@ def _clean_lock_hours(v) -> int:
     try:
         n = int(v)
     except (TypeError, ValueError):
-        raise HTTPException(400, "自动锁定时间必须是整数小时") from None
+        raise HTTPException(400, "自动确认时间必须是整数小时") from None
     if not 0 <= n <= rules.LOCK_HOURS_MAX:
-        raise HTTPException(400, f"自动锁定时间要在 0～{rules.LOCK_HOURS_MAX} 小时之间"
-                                 f"（0 = 不自动锁定）")
+        raise HTTPException(400, f"自动确认时间要在 0～{rules.LOCK_HOURS_MAX} 小时之间"
+                                 f"（0 = 不自动确认）")
     return n
 
 
@@ -1736,7 +1736,7 @@ def create_shift(activity_id: str, body: ShiftBody, bg: BackgroundTasks,
 SHIFT_FIELDS = {"name": "名称",
                 "note": "备注",
                 "location": "地点", "hours_mode": "时长认定",
-                "requirement_tags": "条件要求", "lock_hours": "开场前自动锁定（小时）",
+                "requirement_tags": "条件要求", "lock_hours": "开场前自动确认名单（小时）",
                 "flexible_time": "时间灵活（可多次签到）"}
 # 库里 name/location 是 String(n)、note 是 String(512)：修改是 PATCH 任意字段，
 # 超了直接写库会撞列宽 500
@@ -2292,7 +2292,7 @@ def _toggle_target(db: OrmSession, user: User, shift_id: str | None = None,
     # 真实岗位上只有分过去的人：单停一个岗位，整场那条队照样往里补人
     if s is not None and g.needs_assign():
         raise HTTPException(400, "「截止后统一分配」的场次报名和候补都是整场一条队，"
-                                 "请对整个场次暂停报名或确认名单")
+                                 "请对这一批岗位暂停报名或确认名单")
     return act, g, s
 
 
@@ -2781,7 +2781,7 @@ def delete_position(position_id: str,
 # 岗位接口里落在场次那一层的字段。地点与条件只认岗位上的那份（见 Position），
 # 名额与候补在岗位上，场次名跟着岗位名走，所以这三样都不在这里
 POST_SHIFT_FIELDS = {"note": "备注", "hours_mode": "时长认定",
-                     "lock_hours": "开场前自动锁定（小时）",
+                     "lock_hours": "开场前自动确认名单（小时）",
                      "flexible_time": "时间灵活（可多次签到）"}
 
 
@@ -2909,7 +2909,7 @@ BATCH_POSITION_KEYS = [k for k in POSITION_FIELDS if k != "quota"]
 # 挂在场次上的那几项。普通岗位的场次就是它自己；统一分配里分好的岗位，这几项
 # 是整批共用的，改一个岗位等于改整批
 BATCH_SHIFT_KEYS = {"note": "备注", "hours_mode": "时长认定",
-                    "lock_hours": "开场前自动锁定（小时）"}
+                    "lock_hours": "开场前自动确认名单（小时）"}
 
 
 class BatchItem(BaseModel):
@@ -3813,7 +3813,7 @@ def set_leader(enrollment_id: str, body: LeaderBody,
         if len(others) >= want:
             if want > 1:
                 raise HTTPException(409, f"本组已有 {want} 位组长，"
-                                         f"请先取消一位组长的设置")
+                                         f"请先取消一位组长的设置。")
             previous = others
         for row in previous:
             row.is_leader = False

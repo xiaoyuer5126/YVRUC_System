@@ -421,7 +421,7 @@ def test_待分配与培训不单独锁定_学生不能锁(client, admin, db, op
     act, g = open_group(3, mode="assign")
     r = client.post(f"/api/staff/positions/{g.test_position_id}/lock", headers=admin,
                     json={"locked": True})
-    assert r.status_code == 400 and "整个场次" in r.json()["detail"]
+    assert r.status_code == 400 and "这一批岗位" in r.json()["detail"]
     att = mk_shift(id=uid("g"), activity_id=act.id, name="彩排", kind="rehearsal",
                 start_time=g.start_time, end_time=g.end_time, sort=1)
     db.add(att)
@@ -443,7 +443,7 @@ def test_截止后分配的真实岗位不单独暂停锁定(client, admin, db, 
     for kind, body in (("lock", {"locked": True}), ("pause", {"paused": True})):
         r = client.post(f"/api/staff/positions/{real.id}/{kind}", headers=admin,
                         json=body)
-        assert r.status_code == 400 and "整个场次" in r.json()["detail"]
+        assert r.status_code == 400 and "这一批岗位" in r.json()["detail"]
 
 
 def test_排锁期间被暂停_锁里再判一次(client, db, open_group, take_student, monkeypatch):

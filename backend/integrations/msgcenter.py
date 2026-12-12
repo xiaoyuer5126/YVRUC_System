@@ -35,7 +35,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     "signup_success": (
         "志愿活动报名成功｜{activity}",
         "您已成功报名「{activity}」· {shift}。\n时间：{time}\n{detail}"
-        "\n\n如无法参加，请尽早退选；名单锁定后退出将被记录。"),
+        "\n\n如无法参加，请尽早退选；名单确认后退出将被记录。"),
     "waitlist_queued": (
         "已加入候补｜{activity}",
         "「{activity}」· {shift} 名额已满，您已报名候补，当前队列第 {pos} 位。"
@@ -133,7 +133,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     # 自己签，没有开着的码时改说找管理者
     "checkout_reminder": (
         "志愿活动签退提醒｜{activity}",
-        "您在「{activity}」· {shift} 的服务将于 {end} 结束。\n"
+        "您在「{activity}」·「{shift}」的服务将于 {end} 结束。\n"
         "{deadline_line}"),
     # 催签收：本身不要签收，否则催一次就多一条待办，5 个人的批次会变成 10 条
     "ack_reminder": (

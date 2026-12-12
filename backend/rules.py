@@ -63,10 +63,10 @@ RULES: list[Rule] = [
     Rule("PROMOTE_QUIET_START", "报名与候补", "夜间不计时：开始", "点", 18, 23,
          "从这个整点起到次日结束整点，确认时间暂停计时"),
     Rule("PROMOTE_QUIET_END", "报名与候补", "夜间不计时：结束", "点", 0, 12),
-    Rule("LOCK_HOURS_DEFAULT", "报名与候补", "名单自动锁定（新岗位默认）", "小时", 0, 168,
-         "新建岗位时预填的「开场前 N 小时自动锁定」，0 为不自动锁；只影响之后新建的岗位"),
-    Rule("LOCK_HOURS_MAX", "报名与候补", "名单自动锁定最多提前", "小时", 1, 168,
-         "管理者为岗位设置锁定时间时的上限"),
+    Rule("LOCK_HOURS_DEFAULT", "报名与候补", "名单自动确认（新岗位默认）", "小时", 0, 168,
+         "新建岗位时预填的「开场前 N 小时自动确认名单」，0 为不自动确认；只影响之后新建的岗位"),
+    Rule("LOCK_HOURS_MAX", "报名与候补", "名单自动确认最多提前", "小时", 1, 168,
+         "管理者为岗位设置自动确认时间时的上限"),
     Rule("REG_REMINDER_MINUTES", "报名与候补", "报名开始提醒提前", "分钟", 1, 60,
          "订阅了报名开始提醒的人，在开始前这么久收到提醒"),
     Rule("EDIT_LOCK_HOURS", "报名与候补", "编辑状态自动解除", "小时", 1, 24,
@@ -76,7 +76,7 @@ RULES: list[Rule] = [
          "生成签到码时，可签时段在岗位起止时间前后各放宽此值（生成时仍可修改）"),
     Rule("CHECKIN_REMINDER_MINUTES", "签到", "签到提醒提前", "分钟", 5, 240,
          "在岗位时段开始前此时间向志愿者发送签到提醒"),
-    Rule("CHECKOUT_REMINDER_MINUTES", "签到", "签退提醒提前", "分钟", 1, 120,
+    Rule("CHECKOUT_REMINDER_MINUTES", "签到", "签退提醒提前时间", "分钟", 1, 120,
          "在岗位时段结束前此时间，向已签到、未签退的志愿者发送签退提醒"),
     Rule("GEO_RADIUS_DEFAULT_M", "签到", "定位签到默认半径", "米", 30, 10000),
     Rule("GEO_RADIUS_MIN_M", "签到", "定位签到最小半径", "米", 10, 1000),
@@ -85,8 +85,8 @@ RULES: list[Rule] = [
          "提示分每次查看时按全部记录重算，改了分值所有人的历史分一起按新分值算"),
     Rule("SCORE_ALERT_BELOW", "提示分", "低于多少分挂感叹号", "分", 0, 1000),
     Rule("SCORE_PER_ACTIVITY", "提示分", "顺利参与一个活动加", "分", 0, 100,
-         "签到过、无违规、无锁定后退出"),
-    Rule("LOCKED_QUIT_WEIGHT", "提示分", "锁定后退出扣（每活动）", "分", 0, 100),
+         "签到过、无违规、无名单确认后退出"),
+    Rule("LOCKED_QUIT_WEIGHT", "提示分", "名单确认后退出扣分（每活动）", "分", 0, 100),
     Rule("VIOLATION_LATE", "提示分", "违规扣分：迟到早退", "分", 0, 100),
     Rule("VIOLATION_LEAVE", "提示分", "违规扣分：无故请假", "分", 0, 100),
     Rule("VIOLATION_PASSIVE", "提示分", "违规扣分：消极志愿", "分", 0, 100),
@@ -108,7 +108,7 @@ def check(values: dict[str, int]) -> str | None:
     if v["PROMOTE_QUIET_START"] <= v["PROMOTE_QUIET_END"]:
         return "夜间不计时的开始须晚于结束（跨午夜）"
     if v["LOCK_HOURS_DEFAULT"] > v["LOCK_HOURS_MAX"]:
-        return "名单自动锁定的默认值不能超过上限"
+        return "名单自动确认的默认值不能超过上限"
     if not v["GEO_RADIUS_MIN_M"] <= v["GEO_RADIUS_DEFAULT_M"] <= v["GEO_RADIUS_MAX_M"]:
         return "定位签到默认半径要在最小与最大半径之间"
     if v["SCORE_ALERT_BELOW"] > v["SCORE_BASE"]:

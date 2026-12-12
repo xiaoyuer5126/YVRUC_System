@@ -57,7 +57,7 @@ def test_结束前提醒没签退的人_写明几点前能签退(db, open_group,
     assert scheduled.send_checkout_reminders(db) == 1
     msgs = inbox(db, stay, TITLE)
     assert len(msgs) == 1
-    assert f"可在 {until:%H:%M} 前扫码/定位签退" in msgs[0].content
+    assert f"可在 {until:%H:%M} 前扫码签退" in msgs[0].content
     assert "调整可签时段" in msgs[0].content and "{" not in msgs[0].content
     assert inbox(db, gone, TITLE) == []
     # 每段只发一次
@@ -94,3 +94,39 @@ def test_时间灵活和固定时长的场次不提醒(db, open_group, take_stud
         _signed_in(db, act, g, sid)
         scheduled.send_checkout_reminders(db)
         assert inbox(db, sid, TITLE) == [], field
+
+
+def test_定位签到的码写定位签退(db, open_group, take_student):
+    from backend.models import CheckinGeo
+    act, g = _ending(open_group)
+    _task(db, act, g, until=now() + timedelta(minutes=40))
+    task = db.query(CheckinTask).filter(CheckinTask.shift_id == g.id).one()
+    db.add(CheckinGeo(id=uid("geo"), task_id=task.id, lat=39.9, lng=116.3,
+                      radius_m=100, set_by=student_row(db, ADMIN).id))
+    db.commit()
+    sid = take_student()
+    _signed_in(db, act, g, sid)
+    scheduled.send_checkout_reminders(db)
+    msgs = inbox(db, sid, TITLE)
+    assert len(msgs) == 1 and "前定位签退" in msgs[0].content
+
+
+def test_签到码还开着时活动不自动结束(db, open_group):
+    """最后一段已经结束，但签到码还没到截止：活动等码截止后才结束，管理者
+    这段时间里还能延长签退时间。"""
+    from backend.models import Activity
+    act, g = open_group(3, day_offset=0, start_in_hours=-4)   # 一小时前结束
+    a = db.get(Activity, act.id)
+    a.status = "closed"
+    db.commit()
+    _task(db, act, g, until=now() + timedelta(minutes=20))
+    scheduled.auto_advance_activities(db)
+    db.refresh(a)
+    assert a.status == "closed"
+
+    task = db.query(CheckinTask).filter(CheckinTask.shift_id == g.id).one()
+    task.valid_to = now() - timedelta(minutes=1)
+    db.commit()
+    scheduled.auto_advance_activities(db)
+    db.refresh(a)
+    assert a.status == "finished"
