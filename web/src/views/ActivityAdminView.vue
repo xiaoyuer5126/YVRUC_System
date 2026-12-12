@@ -178,11 +178,7 @@
         <!-- 结束之后是终态：时长按当时的岗位与名单结的账，再改就对不上，
              连「调整岗位」的入口都不给 -->
         <el-alert v-if="isOver" type="info" show-icon :closable="false"
-                  :title="`活动${act.status_label}，安排与信息均为只读`">
-          <div style="line-height:1.6">
-            时长已由活动管理者核准，不再接受修改，如确需更正请联系校青协会长团。
-          </div>
-        </el-alert>
+                  :title="`活动${act.status_label}，安排与信息均为只读`" />
         <el-alert v-else-if="structureLocked" type="info" show-icon :closable="false">
           <template #title>
             当前只读——改岗位要先点击右侧按钮进入调整状态，期间将暂停报名
@@ -1320,7 +1316,8 @@
     <!-- 报名问卷：题目不常改，收进弹窗，页签上只留一个按钮 -->
     <el-dialog v-model="formDlg" title="报名问卷" width="760"
                :before-close="closeFormDlg">
-      <FormBuilder ref="formBuilder" :key="act.status" :activity-id="act.id" :editable="!isPublic"
+      <FormBuilder ref="formBuilder" :key="`${act.status}-${formLocked}`" :activity-id="act.id"
+                   :editable="!formLocked"
                    :screened="act.recruit_mode === 'screened'"
                    @count="n => formCount = n" />
     </el-dialog>
@@ -2066,7 +2063,7 @@
 </template>
 
 <script setup>
-import { computed, h, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, h, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox, ElTag } from 'element-plus'
 import { api, download as dl, downloadExport, fmtDT, fmtShortDT, pageUrl, qrBase,
@@ -2148,7 +2145,9 @@ async function closeFormDlg(done) {
   }
 }
 const formCount = ref(0)
-const formLabel = computed(() => (isPublic.value ? '查看报名问卷'
+// 问卷和岗位同一个时刻锁：没发布的，或者报名开始前直接改的那一段（见 preregOpen）
+const formLocked = computed(() => isPublic.value && !preregOpen.value)
+const formLabel = computed(() => (formLocked.value ? '查看报名问卷'
   : formCount.value ? `报名问卷（${formCount.value} 题）` : '设置报名问卷'))
 const modes = ref({})
 const colleges = ref([])
@@ -2450,10 +2449,29 @@ let mhDateFor = ''
 const editLabel = computed(() =>
   act.value?.status === 'published' ? '调整岗位（暂停报名）' : '调整岗位')
 
+// 已发布、还没到报名开始前那个锁定时刻、名单上也没人：同样直接改（后端给出
+// prereg_lock_at）。到点重新拉一次活动，页面换成只读；没到点的长计时器分段续上
+const preregOpen = ref(false)   // vuecheck: script-only
+let preregTimer = null
+function armPrereg() {
+  clearTimeout(preregTimer)
+  const at = act.value?.prereg_lock_at
+  const ms = at ? new Date(at).getTime() - Date.now() : 0
+  preregOpen.value = ms > 0
+  if (ms > 0) {
+    preregTimer = setTimeout(() => {
+      if (new Date(at).getTime() <= Date.now()) loadAll()
+      else armPrereg()
+    }, Math.min(ms, 86400000))
+  }
+}
+watch(() => act.value?.prereg_lock_at, armPrereg)
+onUnmounted(() => clearTimeout(preregTimer))
+
 // 已发布的活动，不进编辑态就不能动结构；没发布的（草稿、待审批、待发布）没人能报名，直接改
 const structureLocked = computed(
   () => !!act.value && !['draft', 'pending', 'approved'].includes(act.value.status)
-    && !act.value.editing)
+    && !act.value.editing && !preregOpen.value)
 
 // 报名是否已经截止：截止后还有人没岗位，就不再是「等着分」而是漏排了
 const regClosed = computed(  // vuecheck: script-only

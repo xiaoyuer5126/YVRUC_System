@@ -12,7 +12,7 @@ from ..database import db_session
 from ..deps import require_manager
 from ..models import Activity, Position, User
 from ..perm import ensure_activity_manager
-from .screening import EDITABLE_FORM_STATUSES
+from .screening import form_lock_reason
 
 router = APIRouter(prefix="/api/staff/ai", tags=["ai"])
 
@@ -89,8 +89,9 @@ def form_draft(activity_id: str, text: str = Form(""),
     act = _activity(db, user, activity_id)
     if act.is_record():
         raise HTTPException(409, "补记录活动不设报名问卷")
-    if act.status not in EDITABLE_FORM_STATUSES:
-        raise HTTPException(409, "活动已公开，报名问卷不能再改")
+    reason = form_lock_reason(db, act)
+    if reason:
+        raise HTTPException(409, reason)
     full, ex = _prepare(user, text, files, min_len=0)
     return _run(ai.form_draft, ex, act, full)
 

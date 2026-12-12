@@ -753,6 +753,52 @@ def send_reminder(shift_id: str, body: ReminderBody | None = None,
     return {"ok": True, "count": n, "scope": scope, "batch_id": batch_id}
 
 
+@router.post("/activities/{activity_id}/checkout-reminder")
+def send_checkout_reminder(activity_id: str,
+                           db: OrmSession = Depends(db_session),
+                           user: User = Depends(require_manager)):
+    """手动补发签退提醒：本活动开着、还没过截止的签到码上，签了到没签退的人。
+
+    定时提醒在每段结束前发一次；现场拖堂、或者结束了还有人没签退时，管理者
+    点一下再催一遍。「几点前」取他签到的那张码的截止，过了它就只能等兜底、
+    标待核。只催按签到签退计时、时间确定的场次，口径同定时提醒
+    （scheduled.send_checkout_reminders）：固定时长、不计时长的签不签退
+    时长都一样，时间待定的场次没有「几点结束」可说。
+    """
+    from ..scheduled import remind_checkout
+
+    ensure_activity_manager(db, user, activity_id)
+    act = _act(db, activity_id)
+    ensure_not_finished(act)
+    t = now()
+    tasks = {x.id: x for x in db.query(CheckinTask)
+             .filter(CheckinTask.activity_id == act.id,
+                     CheckinTask.active.is_(True)).all()}
+    recs = (db.query(CheckinRecord)
+            .filter(CheckinRecord.activity_id == act.id,
+                    CheckinRecord.task_id.in_(list(tasks) or [""]),
+                    CheckinRecord.checkout_at.is_(None))
+            .order_by(CheckinRecord.checkin_at).all())
+    sent = 0
+    for rec in recs:
+        task, g = tasks[rec.task_id], db.get(Shift, rec.shift_id)
+        if g is None or g.flexible_time or g.hours_mode != "checkin":
+            continue
+        pid = rec.period_id or task.period_id
+        period = (g.period_of(pid) if pid
+                  else g.periods[0] if len(g.periods) == 1 else None)
+        if period is None or task.window(period)[1] <= t:
+            continue
+        sent += remind_checkout(db, act, g, period, rec, task, t)
+    if not sent:
+        raise HTTPException(400, "当前开启的签到码上暂无已签到、尚未签退的志愿者")
+    audit_log(db, actor=user, action="update", target_type="notify",
+              target_id=act.id, target_label=act.title, activity_id=act.id,
+              summary=f"补发签退提醒：{sent} 人（已签到未签退）")
+    db.commit()
+    return {"ok": True, "count": sent}
+
+
 @router.get("/checkin-tasks/{task_id}/board")
 def board(task_id: str, db: OrmSession = Depends(db_session),
           user: User = Depends(require_manager)):
