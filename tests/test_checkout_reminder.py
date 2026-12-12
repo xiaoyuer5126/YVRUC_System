@@ -1,0 +1,96 @@
+"""签退提醒：每一段结束前 CHECKOUT_REMINDER_MINUTES 分钟，提醒签了到还没签退的人。
+
+「几点前」取这一段开着的码里最晚的截止；没有开着的码就请他找管理者。
+时间待定/长期的场次、固定时长和不计时长的场次不提醒；每段只发一次。
+"""
+from __future__ import annotations
+
+from datetime import timedelta
+
+from backend import scheduled
+from backend.models import (CheckinRecord, CheckinTask, Enrollment, Shift,
+                            new_checkin_token, now, uid)
+from conftest import ADMIN, inbox, student_row
+
+TITLE = "志愿活动签退提醒｜"
+
+
+def _ending(open_group, *, minutes_left=10):
+    """一个 minutes_left 分钟后结束的场次。"""
+    hours = -3 + minutes_left / 60
+    return open_group(5, day_offset=0, start_in_hours=hours)
+
+
+def _signed_in(db, act, g, sid, *, out=False):
+    u = student_row(db, sid)
+    db.add(Enrollment(id=uid("enr"), activity_id=act.id, shift_id=g.id,
+                      user_id=u.id, position_id=g.test_position_id,
+                      status="enrolled", joined_at=now()))
+    task = db.query(CheckinTask).filter(CheckinTask.shift_id == g.id).first()
+    db.add(CheckinRecord(id=uid("ckr"), task_id=task.id, activity_id=act.id,
+                         shift_id=g.id, period_id=g.periods[0].id,
+                         position_id=g.test_position_id, user_id=u.id,
+                         method="scan", checkin_at=now() - timedelta(hours=2),
+                         checkout_at=now() if out else None,
+                         checkout_method="scan" if out else ""))
+    db.commit()
+
+
+def _task(db, act, g, *, until, active=True):
+    admin = student_row(db, ADMIN)
+    db.add(CheckinTask(id=uid("tsk"), activity_id=act.id, shift_id=g.id,
+                       period_id=g.periods[0].id, mode="shift",
+                       token=new_checkin_token(), created_by=admin.id,
+                       valid_from=now() - timedelta(hours=4), valid_to=until,
+                       active=active))
+    db.commit()
+
+
+def test_结束前提醒没签退的人_写明几点前能签退(db, open_group, take_student):
+    act, g = _ending(open_group)
+    until = now() + timedelta(minutes=40)
+    _task(db, act, g, until=until)
+    stay, gone = take_student(), take_student()
+    _signed_in(db, act, g, stay)
+    _signed_in(db, act, g, gone, out=True)
+
+    assert scheduled.send_checkout_reminders(db) == 1
+    msgs = inbox(db, stay, TITLE)
+    assert len(msgs) == 1
+    assert f"可在 {until:%H:%M} 前扫码/定位签退" in msgs[0].content
+    assert "调整可签时段" in msgs[0].content and "{" not in msgs[0].content
+    assert inbox(db, gone, TITLE) == []
+    # 每段只发一次
+    assert scheduled.send_checkout_reminders(db) == 0
+    assert len(inbox(db, stay, TITLE)) == 1
+
+
+def test_没有开着的码时请他找管理者签退(db, open_group, take_student):
+    act, g = _ending(open_group)
+    _task(db, act, g, until=now() + timedelta(minutes=40), active=False)
+    sid = take_student()
+    _signed_in(db, act, g, sid)
+    assert scheduled.send_checkout_reminders(db) == 1
+    msgs = inbox(db, sid, TITLE)
+    assert len(msgs) == 1 and "联系活动管理者为您签退" in msgs[0].content
+
+
+def test_离结束还早不提醒(db, open_group, take_student):
+    act, g = _ending(open_group, minutes_left=60)
+    _task(db, act, g, until=now() + timedelta(hours=2))
+    sid = take_student()
+    _signed_in(db, act, g, sid)
+    assert scheduled.send_checkout_reminders(db) == 0
+    assert inbox(db, sid, TITLE) == []
+
+
+def test_时间灵活和固定时长的场次不提醒(db, open_group, take_student):
+    for field, value in (("flexible_time", True), ("hours_mode", "fixed")):
+        act, g = _ending(open_group)
+        setattr(db.get(Shift, g.id), field, value)
+        db.commit()
+        _task(db, act, g, until=now() + timedelta(minutes=40))
+        sid = take_student()
+        _signed_in(db, act, g, sid)
+        scheduled.send_checkout_reminders(db)
+        assert inbox(db, sid, TITLE) == [], field

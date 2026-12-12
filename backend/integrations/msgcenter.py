@@ -121,6 +121,12 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "您报名的「{activity}」· {shift} 即将开始。\n"
         "{position_line}地点：{loc}\n"
         "请按要求到岗签到，服务结束后及时签退。"),
+    # 签退提醒：这一段快结束了，签了到的人别忘了签退。deadline_line 说几点前能
+    # 自己签，没有开着的码时改说找管理者
+    "checkout_reminder": (
+        "志愿活动签退提醒｜{activity}",
+        "您在「{activity}」· {shift} 的服务将于 {end} 结束。\n"
+        "{deadline_line}"),
     # 催签收：本身不要签收，否则催一次就多一条待办，5 个人的批次会变成 10 条
     "ack_reminder": (
         "志愿通知待签收提醒｜{title}",
@@ -153,6 +159,7 @@ TEMPLATE_LABELS: dict[str, str] = {
     "reg_open_reminder": "报名提醒",
     "new_activity": "上新提醒",
     "checkin_reminder": "签到提醒",
+    "checkout_reminder": "签退提醒",
     "ack_reminder": "签收催办",
     "custom": "其他",
 }
@@ -178,6 +185,7 @@ TEMPLATE_PAGE: dict[str, str] = {
     "hours_locked": "/hours",
     # 提醒签到是叫人去现场、看自己去哪一场，活动详情页反而要再点一层
     "checkin_reminder": "/my",
+    "checkout_reminder": "/my",
 }
 
 # data.route 能直接当页面路径的取值。名单外的不猜，认错页面比不跳更糟。

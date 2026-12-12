@@ -38,6 +38,7 @@ def run_once(db: OrmSession) -> dict[str, int]:
                       ("scheduled_publish", publish_due_activities),
                       ("advanced", auto_advance_activities),
                       ("reminders", send_checkin_reminders),
+                      ("checkout_reminders", send_checkout_reminders),
                       ("reg_reminders", send_reg_open_reminders),
                       ("leader_vacancies", send_leader_vacancy_alerts),
                       ("digests", send_roster_digests),
@@ -945,6 +946,71 @@ def send_checkin_reminders(db: OrmSession) -> int:
         sent += n
         logger.info("场次「%s」%s 签到提醒已发送 %d 人",
                     g.name, period.text(), n)
+    if rows:
+        db.commit()
+    return sent
+
+
+# ======================= 签退提醒 =======================
+
+CHECKOUT_DEADLINE_LINE = ("可在 {deadline} 前扫码/定位签退；如服务时间有变，"
+                          "请联系活动管理者调整可签时段。")
+CHECKOUT_NO_CODE_LINE = "目前没有可用的签退码，请联系活动管理者为您签退。"
+
+
+def send_checkout_reminders(db: OrmSession) -> int:
+    """每一段结束前 CHECKOUT_REMINDER_MINUTES 分钟，提醒这一段签了到、还没签退的人。
+
+    「几点前」取这一段此刻开着的码（他自己岗位的码或整场统一码）里最晚的截止：
+    过了它就只能按这一段结束兜底、标待核了。没有开着的码就让他找管理者补签退。
+    只提醒按签到签退计时的场次：固定时长、不计时长的签不签退时长都一样；
+    时间待定/长期的场次按码一轮一轮签，没有「快结束了」这个时刻，也不提醒。
+    每段只发一次（ShiftPeriod.checkout_reminder_sent_at），已经结束的段不补发。
+    """
+    from .models import CheckinRecord, CheckinTask
+
+    t = now()
+    rows = (db.query(ShiftPeriod, Shift)
+            .join(Shift, ShiftPeriod.shift_id == Shift.id)
+            .join(Activity, Shift.activity_id == Activity.id)
+            .filter(ShiftPeriod.checkout_reminder_sent_at.is_(None),
+                    ShiftPeriod.end_time > t,
+                    ShiftPeriod.end_time <= t + timedelta(
+                        minutes=rules.CHECKOUT_REMINDER_MINUTES),
+                    Shift.flexible_time.is_(False),
+                    Shift.hours_mode == "checkin",
+                    Activity.status.in_(("published", "closed"))).all())
+    sent = 0
+    for period, g in rows:
+        period.checkout_reminder_sent_at = t
+        act = db.get(Activity, g.activity_id)
+        tasks = (db.query(CheckinTask)
+                 .filter(CheckinTask.shift_id == g.id,
+                         CheckinTask.period_id == period.id,
+                         CheckinTask.active.is_(True)).all())
+        recs = (db.query(CheckinRecord)
+                .filter(CheckinRecord.shift_id == g.id,
+                        CheckinRecord.period_id == period.id,
+                        CheckinRecord.checkout_at.is_(None)).all())
+        where = (f"{g.volunteer_label()}（{period.text()}）"
+                 if len(g.periods) > 1 else g.volunteer_label())
+        for rec in recs:
+            u = db.get(User, rec.user_id)
+            if u is None:
+                continue
+            ends = [x.window(period)[1] for x in tasks
+                    if x.position_id in (None, rec.position_id)]
+            ends = [e for e in ends if e > t]
+            line = (CHECKOUT_DEADLINE_LINE.format(
+                        deadline=f"{max(ends):%H:%M}") if ends
+                    else CHECKOUT_NO_CODE_LINE)
+            msgcenter.send_user(db, u, "checkout_reminder",
+                                data={"activity_id": act.id},
+                                activity=act.title, shift=where,
+                                end=f"{period.end_time:%H:%M}", deadline_line=line)
+            sent += 1
+        logger.info("场次「%s」%s 签退提醒已发送 %d 人", g.name, period.text(),
+                    len(recs))
     if rows:
         db.commit()
     return sent

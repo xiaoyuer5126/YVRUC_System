@@ -853,6 +853,9 @@ class ShiftPeriod(Base):
     # 自动签到提醒只发一次，发过就记时间（定时任务与手动按钮共用这个标记）
     reminder_sent_at: Mapped[datetime | None] = mapped_column(
         DateTime, nullable=True)
+    # 签退提醒（这一段结束前）同样只发一次，发过就记时间
+    checkout_reminder_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True)
 
     shift: Mapped["Shift"] = relationship(back_populates="periods")
 

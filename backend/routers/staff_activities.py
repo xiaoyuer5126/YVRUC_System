@@ -1659,7 +1659,8 @@ def _split_batch(db: OrmSession, act: Activity, g: Shift,
         for sp in old_periods:
             nsp = ShiftPeriod(id=uid("sp"), shift_id=ng.id, start_time=sp.start_time,
                               end_time=sp.end_time, sort=sp.sort,
-                              reminder_sent_at=sp.reminder_sent_at)
+                              reminder_sent_at=sp.reminder_sent_at,
+                              checkout_reminder_sent_at=sp.checkout_reminder_sent_at)
             ng.periods.append(nsp)
             period_map[sp.id] = nsp.id
         db.flush()
