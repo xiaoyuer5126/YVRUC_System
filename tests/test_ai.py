@@ -15,12 +15,14 @@ from conftest import login, make_draft, mk_post
 
 
 class _Resp:
-    def __init__(self, status: int, content):
+    def __init__(self, status: int, content, finish: str = "stop"):
         self.status_code = status
         self._content = content
+        self._finish = finish
 
     def json(self):
-        return {"choices": [{"message": {"content": self._content}}]}
+        return {"choices": [{"message": {"content": self._content},
+                             "finish_reason": self._finish}]}
 
 
 @pytest.fixture
@@ -31,8 +33,7 @@ def model(monkeypatch):
 
     def fake_post(url, headers, json, timeout):
         calls.append({"url": url, "headers": headers, "body": json})
-        status, content = replies.pop(0)
-        return _Resp(status, content)
+        return _Resp(*replies.pop(0))
 
     monkeypatch.setattr(ai.httpx, "post", fake_post)
     # 限频计数在 Redis 里跨用例、跨轮次累积，一小时内多跑几遍就会撞上限：这里不计
@@ -346,6 +347,27 @@ def test_模型出错给人看得懂的话(client, admin, model, status, content
     replies.append((status, content))
     r = client.post("/api/staff/ai/activity-draft", headers=admin, data={"text": TEXT})
     assert r.status_code == 502 and word in r.json()["detail"]
+
+
+def test_写到输出上限被截断时让人分几次起草(client, admin, model):
+    """2026-12-13：长排班的 JSON 写到两万来字被截断，原来只说「不完整，请再试一次」，
+    重试还会断在同一处。"""
+    calls, replies = model
+    replies.append((200, '{"title": "校运动会', "length"))
+    r = client.post("/api/staff/ai/activity-draft", headers=admin, data={"text": TEXT})
+    assert r.status_code == 502
+    assert r.json()["detail"] == "内容太长，AI 没写完，请把原文分成几段，分几次起草"
+    # 请求里显式带了输出上限，不吃服务商的默认值
+    assert calls[-1]["body"]["max_tokens"] == config.AI_MAX_TOKENS > 8192
+
+
+def test_输出上限填0就不带(client, admin, model, monkeypatch):
+    calls, replies = model
+    monkeypatch.setattr(config, "AI_MAX_TOKENS", 0)
+    replies.append((200, json.dumps({"title": "x"}, ensure_ascii=False)))
+    assert client.post("/api/staff/ai/activity-draft", headers=admin,
+                       data={"text": TEXT}).status_code == 200
+    assert "max_tokens" not in calls[-1]["body"]
 
 
 def test_超时与连不上(client, admin, model, monkeypatch):

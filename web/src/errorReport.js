@@ -47,7 +47,8 @@ function noteClick(e) {
 //     「网络连接中断」，多是手机到学校网关那一段断了，修不了。没经过 api.js 的
 //     裸 fetch 失败（iPhone 上的「TypeError: Load failed」）没人提示，照报；
 //   · 页面文件没下下来、路由已经接住（chunkError.js）：会自动重试或整页打开。
-//     不是页面切换触发的同类失败（异步组件、组件里 import() 的库）照报；
+//     弹窗等按需加载的组件、组件里 import() 的库重试后还失败的也打了记号，
+//     已经提示过网络中断；没经过 chunkError.js 那几个函数的同类失败照报；
 //   · ResizeObserver 的循环提示：浏览器自己的告警，无害。
 // 首页兜底判出的「页面加载失败」不经过这里（web/boot/boot.js 自己报），一律照报。
 function networkHandled(err) {
