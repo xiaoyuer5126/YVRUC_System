@@ -516,3 +516,20 @@ def test_补招到统一分配时不选岗位就进待分配(client, admin, db, 
     assert r.status_code == 200, r.text
     assert db.get(Enrollment, r.json()["enrollment_id"]).position_id \
         == roster_act["holder"].id
+
+
+def test_开场后候补队列已空不再提示候补已结束(client, admin, db, roster_act,
+                                  take_student):
+    """开场时候补自动结束（记成「未能递补」）后队列空了，提示随之去掉；
+    去向看退选记录。"""
+    secure = roster_act["secure"]
+    e = _enroll(db, roster_act["act"], secure, take_student(), status="cancelled")
+    e.cancel_type = "unfilled"
+    g = db.get(Shift, secure.shift_id)
+    for p in g.periods:
+        p.start_time = now() - timedelta(hours=2)
+        p.end_time = now() - timedelta(hours=1)
+    db.commit()
+    d = _roster(client, admin, roster_act["act"].id)
+    hit = next(x for x in d["shifts"] if x["id"] == g.id)
+    assert hit["auto_promote_stop"] == ""
