@@ -198,6 +198,10 @@ AI_API_KEY = os.environ.get("YVRUC_AI_API_KEY", "").strip()
 AI_TIMEOUT = int(os.environ.get("YVRUC_AI_TIMEOUT", "").strip() or "90")
 # 每人每小时最多起草几次：按 token 计费，也免得被当成聊天工具
 AI_HOURLY_LIMIT = 30
+# 一次最多让模型写多少 token。不设时 DeepSeek 按它自己的默认上限截断，长排班的
+# JSON 写到两万来字就断了（2026-12-13 起草岗位）。deepseek-flash 允许到 384K；
+# 实际能写多长还受上面 AI_TIMEOUT 管着。换成上限更小的服务商时调小，填 0 不带
+AI_MAX_TOKENS = int(os.environ.get("YVRUC_AI_MAX_TOKENS", "").strip() or "65536")
 # 思考模式：DeepSeek 默认开着，起草只是照原文提取，开着白白多等、多花钱，
 # 还可能撞上上面的超时。填 enabled / disabled 就随请求带上；换成不认这个参数
 # 的服务商时填 none，不带
@@ -257,14 +261,15 @@ SENTRY_SAMPLE_RATE = _rate("YVRUC_SENTRY_SAMPLE_RATE", "1")
 SENTRY_TRACES_SAMPLE_RATE = _rate("YVRUC_SENTRY_TRACES_SAMPLE_RATE", "0")
 # 同一个错误在 SENTRY_ALERT_WINDOW_MINUTES 分钟里出现到这么多次，就给全体管理员
 # 推一条站内通知（每个错误每天至多一条，见 monitoring.alert_frequent）。
-# 0 = 不推。抢报那一阵偶发几条 503 是正常的，所以别设得太低；把采样率调低之后，
-# 这里也要跟着调小，不然计到的次数本来就不足阈值
+# 0 = 不推。默认 5（2026-12-13 负责人定，前后端一样）：偶发一两次不打扰，
+# 原来的 20 次对后端偏高，偶发的错误永远攒不够。把采样率调低之后，这里也要跟着
+# 调小，不然计到的次数本来就不足阈值
 SENTRY_ALERT_THRESHOLD = int(os.environ.get("YVRUC_SENTRY_ALERT_THRESHOLD",
-                                            "").strip() or "20")
-# 页面上的错误（前端报上来的，见 client_errors.py）到多少次提醒，默认 1：出现
-# 一次就提醒。0 = 不提醒。同一个错误每天至多一条，所以不会跟着刷屏
+                                            "").strip() or "5")
+# 页面上的错误（前端报上来的，见 client_errors.py）到多少次提醒，默认 5，和
+# 后端一样。0 = 不提醒。同一个错误每天至多一条，所以不会跟着刷屏
 SENTRY_FRONTEND_ALERT_THRESHOLD = int(
-    os.environ.get("YVRUC_SENTRY_FRONTEND_ALERT_THRESHOLD", "").strip() or "1")
+    os.environ.get("YVRUC_SENTRY_FRONTEND_ALERT_THRESHOLD", "").strip() or "5")
 SENTRY_ALERT_WINDOW_MINUTES = 10
 # 前端的 sourcemap 放在这里（web 容器启动时拷进 yvruc_sourcemaps 卷，后端只读挂载），
 # 前端报错的堆栈靠它还原成源码位置，见 client_errors.py。浏览器拿不到这个目录

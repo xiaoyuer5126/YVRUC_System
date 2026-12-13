@@ -57,12 +57,13 @@ let campusCache = null
 </script>
 
 <script setup>
-import { defineAsyncComponent, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api, onEnter } from '../api'
+import { lazyComponent } from '../chunkError'
 
 // leaflet 六十来 KB，只有真要选点时才用得上，别让它跟着页面一起进包
-const GeoMap = defineAsyncComponent(() => import('./GeoMap.vue'))
+const GeoMap = lazyComponent(() => import('./GeoMap.vue'))
 
 const props = defineProps({
   modelValue: { type: Object, required: true },   // { lat, lng, accuracy, source, … }
