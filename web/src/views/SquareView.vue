@@ -37,16 +37,25 @@
       <!-- 日期范围与可参与时段都收进浮窗：电脑点按钮弹出，手机从底部抽屉展开 -->
       <el-popover v-if="!narrow" v-model:visible="slotOpen" trigger="click"
                   placement="bottom-end" :width="620">
+        <!-- 按钮文字固定不变：选了几格、选了日期都放在角标和悬浮提示里，
+             按钮不变宽，同一排的筛选框和弹出的面板就不会跟着挪 -->
         <template #reference>
-          <el-button class="slot-trigger" :type="slotActive ? 'primary' : ''" plain>
-            {{ slotButtonText }}
-          </el-button>
+          <el-badge :value="slots.length || ''" :is-dot="slotActive && !slots.length"
+                    :hidden="!slotActive" type="primary" class="slot-badge">
+            <el-button class="slot-trigger" :type="slotActive ? 'primary' : ''" plain
+                       :title="slotTitle">
+              {{ t('按时段筛选') }}
+            </el-button>
+          </el-badge>
         </template>
         <SlotPicker v-model:start="f.start" v-model:end="f.end" v-model:slots="slots"
                     :clearable="filtered" @clear="clearFilters" />
       </el-popover>
-      <el-button v-else class="slot-trigger" :type="slotActive ? 'primary' : ''" plain
-                 @click="slotOpen = true">{{ slotButtonText }}</el-button>
+      <el-badge v-else :value="slots.length || ''" :is-dot="slotActive && !slots.length"
+                :hidden="!slotActive" type="primary" class="slot-badge">
+        <el-button class="slot-trigger" :type="slotActive ? 'primary' : ''" plain
+                   :title="slotTitle" @click="slotOpen = true">{{ t('按时段筛选') }}</el-button>
+      </el-badge>
       <el-drawer v-if="narrow" v-model="slotOpen" direction="btt" size="85%"
                  :title="t('按时段筛选')" append-to-body>
         <SlotPicker v-model:start="f.start" v-model:end="f.end" v-model:slots="slots"
@@ -135,11 +144,12 @@ const statusOptions = computed(() => STATUS_OPTIONS.map(o => ({ ...o, label: t(o
 const emptyText = computed(() => (slots.value.length
   ? t('所选时段内暂无报名中的活动，可调整时段后重试')
   : (f.start || f.end ? t('该时间范围内暂无活动，可调整范围后重试') : t('暂无活动'))))
-const slotButtonText = computed(() => {
-  let text = t('按时段筛选')
-  if (f.start && f.end) text += ` · ${fmtDTShort(f.start)}～${fmtDTShort(f.end)}`
-  if (slots.value.length) text += t('（{0} 格）', [slots.value.length])
-  return text
+// 按钮上悬浮时说明筛了什么；按钮本身的文字不变（见模板里的说明）
+const slotTitle = computed(() => {
+  const parts = []
+  if (f.start && f.end) parts.push(`${fmtDTShort(f.start)}～${fmtDTShort(f.end)}`)
+  if (slots.value.length) parts.push(t('已选 {0} 个时段', [slots.value.length]))
+  return parts.join(' · ')
 })
 const slotApplyText = computed(() => {
   if (slots.value.length) return t('看所选时段的活动')
@@ -299,6 +309,7 @@ onMounted(load)
 .hero-title { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
 .hero-title .el-icon { margin-right:4px; }
 .filters { display:flex; flex-wrap:wrap; gap:12px; margin-bottom:16px; }
+.slot-badge { display: inline-flex; }
 .pager { margin-top:16px; justify-content:center; }
 .slot-apply { margin-top:16px; }
 .slot-apply-btn { width:100%; }

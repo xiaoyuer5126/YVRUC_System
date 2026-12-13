@@ -3642,9 +3642,9 @@ def _roster_shift(act: Activity, g: Shift, occ: logic.Occupancy,
                   queued: set[str]) -> dict:
     """名单上这一场的概况：名额、此刻的候补状态。
 
-    queued 是有人排过候补的场次：还在排的，或开场时候补自动结束的。没人排过
-    候补的场次不说「候补为什么不顶上」——候补队列那一栏会列出一长串
-    「已开始，候补已自动结束」，可这些岗位一个候补都没有。
+    queued 是此刻队列里还有人（含待确认转正）的场次。队列里没人就不说「候补为什么
+    不顶上」：没人排过的岗位会列出一长串「已开始，候补已自动结束」；开场时候补
+    已自动结束的，队列已经空了，去向在退选记录里记成「未能递补」，不必再挂一条。
     """
     return {"id": g.id, "name": g.name, "time_text": g.span_text(),
             "capacity": g.total_capacity(), "needs_assign": g.needs_assign(),
@@ -3659,13 +3659,12 @@ def _roster_shift(act: Activity, g: Shift, occ: logic.Occupancy,
 
 
 def _queued_shifts(db: OrmSession, shift_ids: list[str]) -> set[str]:
-    """这几场里有人排过候补的：此刻在排（含待确认转正），或开场时候补自动结束。"""
+    """这几场里此刻有人在排候补的（含待确认转正）。"""
     if not shift_ids:
         return set()
     rows = (db.query(Enrollment.shift_id)
             .filter(Enrollment.shift_id.in_(shift_ids),
-                    or_(Enrollment.status.in_(("waitlisted", "pending_confirm")),
-                        Enrollment.cancel_type == "unfilled"))
+                    Enrollment.status.in_(("waitlisted", "pending_confirm")))
             .distinct().all())
     return {r[0] for r in rows}
 

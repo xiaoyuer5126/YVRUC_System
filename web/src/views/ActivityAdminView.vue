@@ -904,8 +904,10 @@
           <template #extra="{ row }">
             <el-tag v-if="row.party_school" size="small" effect="plain">党校</el-tag>
             <el-tag v-if="row.pending" size="small" type="warning" effect="plain">待签退</el-tag>
-            <el-tag v-else-if="row.auto_checkout" size="small" type="danger" effect="plain">
-              待核·自动兜底
+            <!-- 确认过就算核对完了：不再标红，只留「自动兜底」说明时长怎么来的 -->
+            <el-tag v-else-if="row.auto_checkout" size="small"
+                    :type="row.confirmed ? 'info' : 'danger'" effect="plain">
+              {{ row.confirmed ? '自动兜底' : '待核·自动兜底' }}
             </el-tag>
             <el-tag :type="row.confirmed ? 'success' : 'info'"
                     :effect="row.confirmed ? 'light' : 'plain'" size="small">
@@ -958,7 +960,10 @@
               </el-tooltip>
               <el-tooltip v-else-if="row.auto_checkout"
                           content="签到码已过期或关闭时仍未签退，已按服务结束时间自动计算">
-                <el-tag size="small" type="danger" effect="plain">待核·自动兜底</el-tag>
+                <!-- 确认过就算核对完了：不再标红，只留「自动兜底」说明时长怎么来的 -->
+                <el-tag size="small" :type="row.confirmed ? 'info' : 'danger'" effect="plain">
+                  {{ row.confirmed ? '自动兜底' : '待核·自动兜底' }}
+                </el-tag>
               </el-tooltip>
               <span v-else class="dim">正常签退</span>
             </template>
@@ -983,7 +988,8 @@
           <div class="toolbar" style="align-items:flex-start">
             <el-select v-model="mh.userIds" multiple filterable collapse-tags
                        collapse-tags-tooltip placeholder="选择志愿者（可多选）"
-                       :disabled="hoursFrozen" style="width:300px">
+                       popper-class="wrap-popper"
+                       :disabled="hoursFrozen" style="width:300px;max-width:100%">
               <el-option v-for="v in rosterOptions" :key="v.student_id"
                          :value="v.student_id"
                          :label="`${v.name}（${v.student_id}）· ${v.where}`" />
@@ -2414,9 +2420,9 @@ const rosterOpen = reactive({ enrolled: false, changes: false, waitlist: false,
                               cancelled: false, manualHours: false })
 const rosterShown = k => !narrow.value || rosterOpen[k]
 const hours = ref([])
-// 要人过目的排前面：待核（未签退/自动兜底）→ 未确认 → 已确认。
+// 要人过目的排前面：待核（未签退/自动兜底且未确认）→ 未确认 → 已确认。
 // 组内保持后端顺序，行对象引用不变，编辑框与勾选都不受影响。
-const hoursRank = r => (r.pending || r.auto_checkout ? 0 : r.confirmed ? 2 : 1)
+const hoursRank = r => (r.pending || (r.auto_checkout && !r.confirmed) ? 0 : r.confirmed ? 2 : 1)
 const hoursSorted = computed(
   () => [...hours.value].sort((a, b) => hoursRank(a) - hoursRank(b)))
 const hoursLoading = ref(false)
