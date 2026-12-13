@@ -21,8 +21,10 @@
                     :checked="activeShortcut === i" @change="applyShortcut(i)">
         {{ t(s.key) }}
       </el-check-tag>
-      <!-- 有筛选条件时摆在这一行末尾：一整排筛选项看完顺手就能清掉 -->
-      <el-button v-if="clearable" text type="primary" @click="emit('clear')">{{ t('清除筛选') }}</el-button>
+      <!-- 有筛选条件时摆在这一行末尾：一整排筛选项看完顺手就能清掉。
+           没有条件时也占着位子（只是看不见），免得出现/消失时面板高度跳动 -->
+      <el-button text type="primary" :class="{ 'slot-ghost': !clearable }"
+                 :tabindex="clearable ? 0 : -1" @click="clearable && emit('clear')">{{ t('清除筛选') }}</el-button>
     </div>
 
     <div class="slot-divider" />
@@ -53,13 +55,17 @@
       </template>
     </div>
 
+    <!-- 选格子、清空时这一栏不改变高度：「清空」始终占位，两句提示叠在同一格里
+         按较长的那句撑高，只显示当前那句 -->
     <div class="slot-foot">
-      <span>{{ t('已选 {0} 个时段', [slots.length]) }}<template v-if="slots.length">
-        · <el-link type="primary" underline="never" @click="clearSlots">{{ t('清空') }}</el-link>
-      </template></span>
-      <span class="dim">{{ t(slots.length
-        ? '仅显示报名中的活动；岗位时段与所选时段重叠即列出'
-        : '仅按日期范围筛选，状态仍可正常选择') }}</span>
+      <span>{{ t('已选 {0} 个时段', [slots.length]) }}<span :class="{ 'slot-ghost': !slots.length }">
+        · <el-link type="primary" underline="never" :tabindex="slots.length ? 0 : -1"
+                   @click="clearSlots">{{ t('清空') }}</el-link>
+      </span></span>
+      <span class="dim slot-hint">
+        <span :class="{ 'slot-ghost': !slots.length }">{{ t('仅显示报名中的活动；岗位时段与所选时段重叠即列出') }}</span>
+        <span :class="{ 'slot-ghost': slots.length }">{{ t('仅按日期范围筛选，状态仍可正常选择') }}</span>
+      </span>
     </div>
   </div>
 </template>
@@ -234,4 +240,8 @@ const toggleCell = k => toggleKeys([k])
 .slot-cell:disabled { background: #f5f7fa; cursor: not-allowed; }
 .slot-foot { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;
              margin-top: 8px; font-size: 12px; }
+.slot-hint { display: grid; }
+.slot-hint > span { grid-area: 1 / 1; }
+/* 占位但看不见、点不到：出现/消失不改变面板布局 */
+.slot-ghost { visibility: hidden; pointer-events: none; }
 </style>

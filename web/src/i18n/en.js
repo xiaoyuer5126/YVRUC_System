@@ -114,7 +114,6 @@ export default {
   '该时间范围内暂无活动，可调整范围后重试':
     'No activities in this date range. Try another range.',
   '暂无活动': 'No activities',
-  '（{0} 格）': ' ({0} slots)',
   'DD 天 HH:mm:ss': 'DD[d] HH:mm:ss',
 
   // —— 活动详情 ——

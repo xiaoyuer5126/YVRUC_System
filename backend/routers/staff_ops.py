@@ -2345,6 +2345,7 @@ def _overview_cards(shifts: list[Shift], rows: list[dict], due_by: dict,
                           "unassigned": r["unassigned"], "positions": real})
             continue
         p = real[0] if real else None
+        slot["group"] = p["group"] if p else ""
         if p:
             slot["position_id"] = p["id"]
             # 暂停、锁定场次和岗位各有一个开关，哪个开着这个时段都算
@@ -2354,12 +2355,17 @@ def _overview_cards(shifts: list[Shift], rows: list[dict], due_by: dict,
         card = merged.get(name)
         if card is None:
             card = merged[name] = {"key": f"position:{name}", "kind": "position",
-                                   "name": name, "group": p["group"] if p else "",
+                                   "name": name, "group": "",
                                    "slots": [], "unassigned": 0, "positions": []}
             cards.append(card)
         card["slots"].append(slot)
     for card in cards:
         slots = card["slots"]
+        # 卡头的组名只在各时段同属一个岗位组时才写；不一样时卡头只写岗位名，
+        # 组名留在每个时段那一行（slot["group"]），免得卡头只显示第一个时段的组
+        groups = {x.get("group", "") for x in slots}
+        if card["kind"] == "position":
+            card["group"] = groups.pop() if len(groups) == 1 else ""
         total = {k: sum(x[k] for x in slots) for k in _CARD_SUMS}
         total["rate"] = (round(total["arrived"] / total["due"], 4)
                          if total["due"] else None)

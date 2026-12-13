@@ -247,3 +247,27 @@ def test_概览按岗位合卡_同名岗位按时段分行(client, admin, db, ta
     assert sum(c["total"]["enrolled"] for c in cards) == d["enroll"]["count"]
     assert sum(c["total"]["not_checked_out"] for c in cards) \
         == d["checkin"]["not_checked_out"]
+
+
+def test_概览合卡_各时段组名不同时卡头不写组名(client, admin, db):
+    """同名岗位的几个时段分属不同岗位组时，卡头不写组名（以前只取第一个时段的组，
+    组名里带着时间，像是这张卡只管那一个时段），组名留在每个时段那一行。"""
+    act = _activity(db)
+    day = next(_days)
+    a1 = _shift(db, act, "后勤", now() + timedelta(days=day), sort=0)
+    _pos(db, a1, "后勤", 4, group_name="后勤组 19日早")
+    a2 = _shift(db, act, "后勤", now() + timedelta(days=day, hours=5), sort=1)
+    _pos(db, a2, "后勤", 4, group_name="后勤组 19日午")
+    b1 = _shift(db, act, "检录", now() + timedelta(days=day + 1), sort=2)
+    _pos(db, b1, "检录", 2, group_name="检录组")
+    b2 = _shift(db, act, "检录", now() + timedelta(days=day + 1, hours=5), sort=3)
+    _pos(db, b2, "检录", 2, group_name="检录组")
+    db.commit()
+
+    cards = client.get(f"/api/staff/activities/{act.id}/overview",
+                       headers=admin).json()["cards"]
+    by = {c["name"]: c for c in cards}
+    assert by["后勤"]["group"] == ""
+    assert [x["group"] for x in by["后勤"]["slots"]] == ["后勤组 19日早", "后勤组 19日午"]
+    # 各时段同属一组：卡头照旧写组名
+    assert by["检录"]["group"] == "检录组"

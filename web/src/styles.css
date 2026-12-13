@@ -227,6 +227,22 @@ p { margin: 8px 0; }
   word-break: break-word;   /* 备注里粘一长串没空格的字也不会撑破 */
 }
 
+/* ===== 长选项下拉（popper-class="wrap-popper"）=====
+   选项文字很长时（如「姓名（学号）· 岗位（时段）、岗位（时段）…」），下拉默认按
+   最长一行撑宽，会直接冲出屏幕。这里限住宽度不超过视口，长文字自动换行。 */
+.wrap-popper { max-width: min(560px, calc(100vw - 16px)); }
+.wrap-popper .el-select-dropdown__item {
+  height: auto;
+  min-height: 34px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: visible;
+  text-overflow: clip;
+}
+
 /* ===== 窄屏（≤860px）===== */
 /* 手机上不做「缩小的桌面版」：留白收紧、栅格拉直、表格交给卡片。 */
 @media (max-width: 860px) {

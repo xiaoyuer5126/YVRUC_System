@@ -50,6 +50,8 @@
             <template v-if="c.slots.length > 1">
               <div v-for="g in c.slots" :key="g.shift_id" class="ov-pos">
                 <span class="ov-pname">
+                  <!-- 几个时段分属不同岗位组时，卡头不写组名，组名写在各自这一行 -->
+                  <b v-if="!c.group && g.group">{{ g.group }}</b>
                   {{ g.time }}
                   <el-tag v-if="g.full" size="small" type="success" effect="plain">满</el-tag>
                   <el-tag v-if="g.paused" size="small" type="warning" effect="plain">暂停</el-tag>
