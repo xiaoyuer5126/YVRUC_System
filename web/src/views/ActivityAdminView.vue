@@ -811,28 +811,40 @@
           <span v-if="isRecord" class="dim" style="margin-left:auto">
             时长以「名单导入」为准，改人改数请到那一页
           </span>
-          <el-button v-if="!isRecord" type="primary" plain
-                     :disabled="hoursFrozen || !hoursSel.length"
-                     @click="confirmSelectedHours" style="margin-left:auto">
-            {{ hoursSel.length ? `确认选中时长（${hoursSel.length} 人）` : '确认选中时长' }}
-          </el-button>
-          <el-tooltip v-if="!isRecord" content="确认正常签退的记录；未签退/自动兜底请逐条核对后手动确认" placement="top">
-            <el-button type="primary" :disabled="hoursFrozen || !hours.length"
-                       @click="confirmAllHours">
-              确认正常签退的
-            </el-button>
-          </el-tooltip>
-          <el-tooltip :disabled="!!confirmedCount" placement="top"
-                      content="请先确认时长">
+          <!-- 三步：① 确认时长（志愿者还看不到）→ ② 核准并通知志愿者 → ③ 提交时长审核。
+               当前该做的那一步用实心主色，其余浅色；送审或锁定后不能再改，确认按钮不显示 -->
+          <template v-if="!isRecord && !hoursFrozen">
+            <el-tooltip :disabled="!!hoursSel.length" content="先在下表勾选志愿者" placement="top">
+              <span style="margin-left:auto">
+                <el-button type="primary" :plain="hoursStep !== 1" :disabled="!hoursSel.length"
+                           @click="confirmSelectedHours">
+                  {{ hoursSel.length ? `① 确认选中时长（${hoursSel.length} 人）` : '① 确认选中时长' }}
+                </el-button>
+              </span>
+            </el-tooltip>
+            <el-tooltip placement="top"
+                        :content="normalUnconfirmed ? '确认正常签退的记录；未签退、自动兜底的请逐条核对后勾选确认'
+                                                    : '正常签退的都已确认'">
+              <span>
+                <el-button type="primary" :plain="hoursStep !== 1" :disabled="!normalUnconfirmed"
+                           @click="confirmAllHours">
+                  ① 确认正常签退的
+                </el-button>
+              </span>
+            </el-tooltip>
+          </template>
+          <el-tooltip v-if="!hoursFrozen" :disabled="!approveBlock" :content="approveBlock"
+                      placement="top">
             <span>
-              <el-button v-if="!hoursFrozen" type="success"
-                         :disabled="!confirmedCount" @click="openApprove">
-                确认核准时长
+              <el-button type="primary" :plain="hoursStep !== 2" :disabled="!!approveBlock"
+                         @click="openApprove">
+                {{ hoursState.approved_at ? '② 重新核准' : '② 核准并通知志愿者' }}
               </el-button>
             </span>
           </el-tooltip>
           <el-button v-if="hoursState.approved_at && !hoursFrozen"
-                     type="warning" plain @click="submitLockNow">提交时长审核</el-button>
+                     type="primary" :plain="hoursStep !== 3"
+                     @click="submitLockNow">③ 提交时长审核</el-button>
           <!-- 二级团体活动凭盖章材料报批：缺了先说，别等点了才被拦 -->
           <el-alert v-if="hoursState.stamped_missing?.length && !hoursState.locked_at"
                     type="warning" :closable="false" show-icon style="flex:1 1 100%"
@@ -893,7 +905,7 @@
         </el-alert>
         <el-alert v-else type="info" show-icon :closable="false"
                   title="时长未核准，志愿者无法查看确认"
-                  description="先算好、核对完，再点击「确认核准时长」，志愿者将收到时长通知" />
+                  description="先确认时长、核对无误，再点击「核准并通知志愿者」，志愿者将收到时长通知" />
         <!-- 手机上这张表有八列，横滑着改时长没法用：改成卡片，
              时长输入框和明细放在卡片正文里，勾选走卡片自己的多选 -->
         <DataCards v-if="narrow && hours.length" :rows="hoursSorted" v-loading="hoursLoading"
@@ -988,7 +1000,6 @@
           <div class="toolbar" style="align-items:flex-start">
             <el-select v-model="mh.userIds" multiple filterable collapse-tags
                        collapse-tags-tooltip placeholder="选择志愿者（可多选）"
-                       popper-class="wrap-popper"
                        :disabled="hoursFrozen" style="width:300px;max-width:100%">
               <el-option v-for="v in rosterOptions" :key="v.student_id"
                          :value="v.student_id"
@@ -1259,7 +1270,7 @@
     </el-dialog>
 
     <!-- 核准时长：定下账、通知本人，并给一段申诉时间 -->
-    <el-dialog v-model="approveDlg.visible" title="确认核准时长" width="480"
+    <el-dialog v-model="approveDlg.visible" title="核准并通知志愿者" width="480"
                :before-close="guardApprove" @opened="guardApprove.snap">
       <p class="dim">
         核准之后，志愿者将会收到确认通知，截止前确认无误或提出申诉。截止后若无申诉，系统自动提交校青协审核（须先在「审核」页签填写志愿北京活动名称）；通过即锁定时长，{{ vbDept }}确认志愿北京后活动标记为「已完成」。
@@ -2826,6 +2837,22 @@ const promoPending = computed(
   () => (roster.value.waitlist || []).some(w => w.status === 'pending_confirm'))
 // 已经确认下来的时长条数（手动补录的也在各自那一笔里）：有账才谈得上核准
 const confirmedCount = computed(() => hours.value.filter(h => h.confirmed).length)
+// 还有没确认的正常签退记录：没有时「确认正常签退的」点了也不会变，按钮灰掉
+const normalUnconfirmed = computed(() => hours.value.some(
+  h => !h.confirmed && !h.pending && !h.auto_checkout))
+// 核准按钮为什么不能点；空串 = 能点。没有任何时长的活动也能核准，核准即完成
+const approveBlock = computed(() => {
+  // 时长还没取回来时 hours 是空的，这时放行就会被当成「没有时长、直接完成」
+  if (!hoursState.value.items) return '正在加载时长'
+  if (act.value?.status !== 'finished') return '活动结束后才能核准'
+  if (hours.value.length && !confirmedCount.value) return '请先确认时长'
+  return ''
+})
+// 时长流程走到第几步：1 确认、2 核准、3 提交审核，那一步的按钮用实心主色
+const hoursStep = computed(() => {
+  if (!isRecord.value && hours.value.some(h => !h.confirmed)) return 1
+  return hoursState.value.approved_at ? 3 : 2
+})
 
 // —— 时段 ——
 // PeriodEditor 下面那句说明：一条岗位的几个时段是「同一批人全部要来」，
@@ -3779,7 +3806,20 @@ async function delManualPart(row, part) {
 }
 
 // 核准：定下这场活动的时长，通知每个人，并给一段申诉时间
-function openApprove() {
+async function openApprove() {
+  if (!hours.value.length) {
+    // 没有任何时长：没什么可通知、可申诉的，后台核准即锁定，活动直接完成
+    try {
+      await ElMessageBox.confirm('本活动没有时长记录，核准后直接完成。', '核准时长',
+                                 { confirmButtonText: '核准', type: 'warning' })
+    } catch { return }
+    const r = await api.post(`/api/staff/activities/${activityId}/hours/approve`,
+                             { appeal_deadline: '' })
+    ElMessage.success(r.message)
+    hoursPreview(true)
+    loadAll()
+    return
+  }
   approveDlg.value = {
     visible: true, busy: false,
     deadline: new Date(hoursState.value.default_deadline.replace(' ', 'T')),

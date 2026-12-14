@@ -27,6 +27,10 @@ OFFICE_TYPES = {
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 DOC_TYPES = {**EXT_TYPES, **OFFICE_TYPES}
+# 幻灯片只在平台公告附件里收（操作指南常是一份 PPT）；同样是 zip 包，只收新格式
+SLIDE_TYPES = {
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+}
 
 
 def is_image(ext: str, data: bytes) -> bool:
@@ -66,6 +70,8 @@ async def read_files(files: list[UploadFile], *, label: str, exts: dict,
             raise HTTPException(400, f"{label}里有一份不是 PDF")
         if ext in OFFICE_TYPES and not data.startswith(b"PK\x03\x04"):
             raise HTTPException(400, f"{label}里有一份不是 Word / Excel 文件")
+        if ext in SLIDE_TYPES and not data.startswith(b"PK\x03\x04"):
+            raise HTTPException(400, f"{label}里有一份不是 PPT 文件")
         out.append((ext, _title(f.filename or f"{label}.{ext}"), data))
     return out
 

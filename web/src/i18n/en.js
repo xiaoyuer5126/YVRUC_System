@@ -1007,6 +1007,7 @@ export default {
   '请输入验证码': 'Please enter the code',
   '转接完成，旧账号的记录已转入当前账号': 'Done. Records from the old student ID are now on this account',
   '暂无平台公告': 'No platform announcement',
+  '附件': 'Attachments',
   '截图': 'Screenshot',
   '附件（可选）': 'attachments (optional)',
   '图片、PDF、Word、Excel，最多 {0} 份，每份不超过 {1} MB': 'Images, PDF, Word or Excel, up to {0} files, {1} MB each',

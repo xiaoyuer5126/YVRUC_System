@@ -77,6 +77,7 @@ ACTION_LABELS = {
     "expire": "人员变动",
     "excuse": "人员变动", "unexcuse": "人员变动",
     "material": "材料上传",
+    "announcement": "平台公告",
     "submit": "提交审批", "approve": "审批通过", "reject": "审批驳回",
     "view_team": "查看组员",
     "duty": "值班交接", "vb_confirm": "志愿北京名称", "hours_claim": "校外时长补登",
