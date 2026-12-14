@@ -1020,7 +1020,7 @@ def test_确认通知提到志愿北京_党校同学不提(client, admin, db, se
                     json={"student_id": party.student_id, "party_school": True,
                           "force": True})
     assert r.status_code == 200, r.text
-    r = _add_manual(client, admin, act, party.student_id, 2)
+    r = _add_manual(client, admin, act, party.student_id, 2, "场外支援")
     assert r.status_code == 200, r.text
     _confirm(client, admin, act)
     _appeal_window_closes(db, act)
