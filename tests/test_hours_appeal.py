@@ -1014,16 +1014,15 @@ def test_确认通知提到志愿北京_党校同学不提(client, admin, db, se
                                           take_student):
     """锁定后发给本人的通知叫「志愿时长已确认」，有志愿时长的人多一句
     「将稍后录入志愿北京」；党校同学的时长不进志愿北京，不说。"""
-    act, _g, u = served
-    party = _enrolled(db, act, take_student())
-    db.query(Enrollment).filter(Enrollment.activity_id == act.id,
-                                Enrollment.user_id == party.id
-                                ).update({"source": "party_school"})
-    db.commit()
-    _confirm(client, admin, act, approve=False)
-    assert _add_manual(client, admin, act, party.student_id, 2).status_code == 200
-    client.post(f"/api/staff/activities/{act.id}/hours/approve",
-                headers=admin, json={})
+    act, g, u = served
+    party = student_row(db, take_student())
+    r = client.post(f"/api/staff/shifts/{g.id}/add-walkin", headers=admin,
+                    json={"student_id": party.student_id, "party_school": True,
+                          "force": True})
+    assert r.status_code == 200, r.text
+    r = _add_manual(client, admin, act, party.student_id, 2)
+    assert r.status_code == 200, r.text
+    _confirm(client, admin, act)
     _appeal_window_closes(db, act)
     _approve_lock(client, admin, act)
     db.expire_all()
