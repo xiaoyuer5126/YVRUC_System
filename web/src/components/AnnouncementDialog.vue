@@ -9,6 +9,12 @@
         <template v-else>{{ part.text }}</template>
       </template>
     </div>
+    <div v-if="files.length" class="files">
+      <div class="files-cap">{{ t('附件') }}</div>
+      <!-- 下载要先换票（见 api.download），只有登录的人拿得到 -->
+      <el-link v-for="f in files" :key="f.id" type="primary" class="file"
+               @click="download(`/api/materials/${f.id}`)">{{ f.title }}</el-link>
+    </div>
     <template #footer>
       <el-button type="primary" @click="emit('update:modelValue', false)">{{ t('知道了') }}</el-button>
     </template>
@@ -17,6 +23,7 @@
 
 <script setup>
 import { computed } from 'vue'
+import { download } from '../api'
 import { useNarrow } from '../composables/useNarrow'
 import { t } from '../i18n'
 
@@ -24,6 +31,8 @@ const props = defineProps({
   modelValue: { type: Boolean, default: false },
   title: { type: String, default: '' },
   body: { type: String, default: '' },
+  // [{ id, title }]：公告附件，点了下载
+  files: { type: Array, default: () => [] },
 })
 const emit = defineEmits(['update:modelValue'])
 const narrow = useNarrow()
@@ -46,4 +55,7 @@ const parts = computed(() => {
 
 <style scoped>
 .body { white-space: pre-wrap; word-break: break-word; line-height: 1.6; }
+.files { margin-top: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.files-cap { font-weight: 600; }
+.file { word-break: break-all; }
 </style>

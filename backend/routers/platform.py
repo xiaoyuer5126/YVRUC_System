@@ -16,20 +16,21 @@ from datetime import datetime, timedelta
 from io import BytesIO
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from openpyxl import Workbook
 from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session as OrmSession, aliased
 
-from .. import client_errors, config, downloads, locks, monitoring, oplog, rules
+from .. import (client_errors, config, downloads, filestore, locks, monitoring,
+               oplog, rules, uploads)
 from ..audit import log as audit_log
 from ..database import db_session
 from ..deps import current_user, require_admin, require_admin_download
 from ..exporter import disarm_formulas
 from ..integrations import msgcenter
-from ..models import (Activity, Announcement, Notification, PlatformSetting,
-                      User, iso,
+from ..models import (Activity, Announcement, Attachment, Notification,
+                      PlatformSetting, User, iso, uid,
                       like_pattern, now, parse_local_dt)
 
 router = APIRouter(tags=["platform"])
@@ -337,14 +338,34 @@ def _announcement(db: OrmSession) -> Announcement | None:
     return db.get(Announcement, Announcement.CURRENT)
 
 
+# 公告附件（操作指南之类）：存成 Attachment，owner_type="announce"，不挂活动。
+# 文件的「谁在用」只数 Attachment.stored_name（见 filestore），挂在这张表上
+# 每日清理就数得到，不会被当成没人用删掉。下载走 /api/materials/{id}，登录即可。
+ANNOUNCE_OWNER = "announce"
+ANNOUNCE_MAX_FILES = 5
+ANNOUNCE_MAX_BYTES = 20 * 1024 * 1024
+ANNOUNCE_TYPES = {**uploads.DOC_TYPES, **uploads.SLIDE_TYPES}
+
+
+def announce_files(db: OrmSession) -> list[Attachment]:
+    return (db.query(Attachment)
+            .filter(Attachment.owner_type == ANNOUNCE_OWNER)
+            .order_by(Attachment.created_at, Attachment.id).all())
+
+
+def _files_out(db: OrmSession) -> list[dict]:
+    return [{"id": a.id, "title": a.title, "size": a.size} for a in announce_files(db)]
+
+
 def _admin_out(db: OrmSession, row: Announcement | None) -> dict:
     if row is None:
         return {"title": "", "body": "", "enabled": False,
-                "updated_at": None, "updated_by_name": ""}
+                "updated_at": None, "updated_by_name": "", "files": _files_out(db)}
     editor = db.get(User, row.updated_by) if row.updated_by else None
     return {"title": row.title, "body": row.body, "enabled": row.enabled,
             "updated_at": iso(row.updated_at),
-            "updated_by_name": editor.name if editor else ""}
+            "updated_by_name": editor.name if editor else "",
+            "files": _files_out(db)}
 
 
 @router.get("/api/announcement")
@@ -354,7 +375,8 @@ def current_announcement(db: OrmSession = Depends(db_session),
     row = _announcement(db)
     if row is None or not row.enabled:
         return {"announcement": None}
-    return {"announcement": {"title": row.title, "body": row.body}}
+    return {"announcement": {"title": row.title, "body": row.body,
+                             "files": _files_out(db)}}
 
 
 @router.get("/api/staff/announcement")
@@ -379,6 +401,45 @@ def put_announcement(body: AnnouncementBody,
     row.updated_by, row.updated_at = user.id, now()
     db.commit()
     return _admin_out(db, row)
+
+
+@router.post("/api/staff/announcement/files")
+async def upload_announcement_files(files: list[UploadFile] = File(...),
+                                    db: OrmSession = Depends(db_session),
+                                    user: User = Depends(require_admin)):
+    """给公告加附件，传上来即生效（公告开着时用户马上看得到）。"""
+    have = len(announce_files(db))
+    if have + len(files) > ANNOUNCE_MAX_FILES:
+        raise HTTPException(400, f"最多上传 {ANNOUNCE_MAX_FILES} 个附件")
+    items = await uploads.read_files(files, label="附件", exts=ANNOUNCE_TYPES,
+                                     max_count=ANNOUNCE_MAX_FILES,
+                                     max_bytes=ANNOUNCE_MAX_BYTES)
+    names = filestore.store_many(db, [(data, ext) for ext, _t, data in items])
+    for (ext, title, data), stored in zip(items, names):
+        db.add(Attachment(id=uid("att"), owner_type=ANNOUNCE_OWNER,
+                          owner_id=Announcement.CURRENT, activity_id="",
+                          kind="file", title=title, stored_name=stored,
+                          size=len(data), uploaded_by=user.id))
+    audit_log(db, actor=user, action="announcement", target_type="announcement",
+              target_id=Announcement.CURRENT, target_label="平台公告",
+              summary="添加公告附件：" + "、".join(t for _e, t, _d in items))
+    db.commit()
+    return _admin_out(db, _announcement(db))
+
+
+@router.delete("/api/staff/announcement/files/{file_id}")
+def delete_announcement_file(file_id: str, db: OrmSession = Depends(db_session),
+                             user: User = Depends(require_admin)):
+    row = db.get(Attachment, file_id)
+    if row is None or row.owner_type != ANNOUNCE_OWNER:
+        raise HTTPException(404, "附件不存在")
+    title = row.title
+    filestore.drop_attachments(db, [row])
+    audit_log(db, actor=user, action="announcement", target_type="announcement",
+              target_id=Announcement.CURRENT, target_label="平台公告",
+              summary=f"删除公告附件：{title}")
+    db.commit()
+    return _admin_out(db, _announcement(db))
 
 
 # ======================= 平台设置 =======================

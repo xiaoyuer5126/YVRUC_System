@@ -1217,7 +1217,8 @@ class Attachment(Base):
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     # shift / position：学习材料；application：报名问卷里志愿者上传的文件；
-    # proposal / stamped：立项书与盖章立项书（owner_id = 活动 id，各留一份）
+    # proposal / stamped：立项书与盖章立项书（owner_id = 活动 id，各留一份）；
+    # announce：平台公告附件（不挂活动，最多 5 份）
     owner_type: Mapped[str] = mapped_column(String(12))
     owner_id: Mapped[str] = mapped_column(String(32), index=True)
     activity_id: Mapped[str] = mapped_column(String(32), index=True)

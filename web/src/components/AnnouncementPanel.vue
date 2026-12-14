@@ -13,6 +13,21 @@
           <el-input v-model="form.body" type="textarea" :rows="8" maxlength="2000" show-word-limit
                     placeholder="支持换行；以 http:// 或 https:// 开头的网址会显示成链接" />
         </el-form-item>
+        <el-form-item label="附件">
+          <div class="att">
+            <div v-for="f in files" :key="f.id" class="att-row">
+              <el-link type="primary" @click="download(`/api/materials/${f.id}`)">{{ f.title }}</el-link>
+              <span class="dim">{{ fmtSize(f.size) }}</span>
+              <el-button link type="danger" @click="removeFile(f)">删除</el-button>
+            </div>
+            <div class="att-row">
+              <el-button size="small" :loading="uploading" :disabled="files.length >= MAX_FILES"
+                         @click="picker.click()">上传附件</el-button>
+              <input ref="picker" type="file" multiple hidden :accept="ACCEPT" @change="onPick" />
+            </div>
+            <div class="dim">最多 5 个，支持 PDF、Word、Excel、PPT、图片，单个不超过 20MB；登录后可下载</div>
+          </div>
+        </el-form-item>
         <el-form-item label="启用">
           <el-switch v-model="form.enabled" active-text="登录时弹出" />
         </el-form-item>
@@ -28,14 +43,14 @@
       </div>
     </el-card>
 
-    <AnnouncementDialog v-model="preview" :title="form.title" :body="form.body" />
+    <AnnouncementDialog v-model="preview" :title="form.title" :body="form.body" :files="files" />
   </div>
 </template>
 
 <script setup>
 import { onMounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
-import { api, fmtDT } from '../api'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { api, download, fmtDT } from '../api'
 import AnnouncementDialog from '../components/AnnouncementDialog.vue'
 
 const loading = ref(false)
@@ -47,6 +62,48 @@ const meta = ref({})
 function fill(d) {
   form.value = { title: d.title, body: d.body, enabled: d.enabled }
   meta.value = d
+  files.value = d.files || []
+}
+
+// —— 附件：传上来、删掉都立即生效，不用再点保存 ——
+const MAX_FILES = 5
+const MAX_MB = 20
+const ACCEPT = '.pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.webp'
+const files = ref([])
+const uploading = ref(false)
+const picker = ref(null)
+
+function fmtSize(n) {
+  return n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.ceil(n / 1024)}KB`
+}
+
+async function onPick(e) {
+  const picked = [...e.target.files]
+  e.target.value = ''          // 清掉，同一份文件删了再传还能选
+  if (!picked.length) return
+  if (files.value.length + picked.length > MAX_FILES) {
+    return ElMessage.warning('最多上传 5 个附件')
+  }
+  if (picked.some(f => f.size > MAX_MB * 1024 * 1024)) {
+    return ElMessage.warning('附件单份不能超过 20MB')
+  }
+  const body = new FormData()
+  for (const f of picked) body.append('files', f)
+  uploading.value = true
+  try {
+    // 只换附件列表：标题正文可能正改到一半还没保存，不能被服务器上的旧版盖掉
+    files.value = (await api.post('/api/staff/announcement/files', body)).files
+    ElMessage.success('已上传')
+  } finally { uploading.value = false }
+}
+
+async function removeFile(f) {
+  try {
+    await ElMessageBox.confirm(`删除附件「${f.title}」？`, '删除附件',
+                               { confirmButtonText: '删除', type: 'warning' })
+  } catch { return }
+  files.value = (await api.del(`/api/staff/announcement/files/${f.id}`)).files
+  ElMessage.success('已删除')
 }
 
 async function load() {
@@ -70,4 +127,6 @@ onMounted(load)
 <style scoped>
 .foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .foot .btn-row { margin-left: auto; }
+.att { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.att-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 </style>
