@@ -307,7 +307,7 @@ def test_到点无人申诉自动提交审批_通过后才锁定(client, admin, 
     assert row.hours_locked_at is not None and row.status == "vb_pending"
     assert (db.query(Notification)
             .filter(Notification.user_id == u.id,
-                    Notification.title.like("志愿时长已锁定%")).count() == 1)
+                    Notification.title.like("志愿时长已确认%")).count() == 1)
 
     # 锁定之后：志愿者申诉不了，管理者也改不动
     stu = login(client, u.student_id)
@@ -1002,3 +1002,46 @@ def test_党校同学_时长带标签_不进导出_不计入本人累计(client,
     assert mine["total"] == 0
     # 别人照常
     assert client.get("/api/me/hours", headers=login(client, u.student_id)).json()["total"] == 4
+
+
+def _lock_notice(db, act, u) -> str:
+    return (db.query(Notification)
+            .filter(Notification.user_id == u.id,
+                    Notification.title == f"志愿时长已确认｜{act.title}").one().content)
+
+
+def test_确认通知提到志愿北京_党校同学不提(client, admin, db, served,
+                                          take_student):
+    """锁定后发给本人的通知叫「志愿时长已确认」，有志愿时长的人多一句
+    「将稍后录入志愿北京」；党校同学的时长不进志愿北京，不说。"""
+    act, _g, u = served
+    party = _enrolled(db, act, take_student())
+    db.query(Enrollment).filter(Enrollment.activity_id == act.id,
+                                Enrollment.user_id == party.id
+                                ).update({"source": "party_school"})
+    db.commit()
+    _confirm(client, admin, act, approve=False)
+    assert _add_manual(client, admin, act, party.student_id, 2).status_code == 200
+    client.post(f"/api/staff/activities/{act.id}/hours/approve",
+                headers=admin, json={})
+    _appeal_window_closes(db, act)
+    _approve_lock(client, admin, act)
+    db.expire_all()
+
+    normal = _lock_notice(db, act, u)
+    assert "的志愿时长已确认，本次记 4 小时。\n志愿时长将稍后录入志愿北京。" in normal
+    other = _lock_notice(db, act, party)
+    assert "已确认" in other and "志愿北京" not in other
+
+
+def test_确认通知_整笔劳务不提志愿北京(client, admin, db, served):
+    act, _g, u = served
+    _served_pay_position(db, act)
+    _confirm(client, admin, act)
+    stu = login(client, u.student_id)
+    assert _choose(client, stu, _record(client, stu), "pay").status_code == 200
+    _appeal_window_closes(db, act)
+    _approve_lock(client, admin, act)
+    db.expire_all()
+    body = _lock_notice(db, act, u)
+    assert "本次按劳务计，不记入志愿时长。" in body and "志愿北京" not in body

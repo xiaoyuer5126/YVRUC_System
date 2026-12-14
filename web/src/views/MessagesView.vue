@@ -99,7 +99,7 @@ const TAGS = {
   walkin_added: ['primary', '已补招'],
   walkin_recorded: ['info', '已补录'],
   hours_approved: ['success', '时长核准'],
-  hours_locked: ['success', '时长锁定'],
+  hours_locked: ['success', '时长确认'],
   ack_reminder: ['warning', '待签收提醒'],
   custom: ['info', '通知'],
 }

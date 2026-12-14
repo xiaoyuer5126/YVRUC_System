@@ -206,6 +206,17 @@ def result_text(rec: HoursRecord) -> str:
     return f"本次记 {counted:g} 小时志愿时长，另有 {pay:g} 小时按劳务计"
 
 
+def vb_line(rec: HoursRecord, party: set[str]) -> str:
+    """锁定通知里「将录入志愿北京」那一句。
+
+    整笔按劳务计的人没有志愿时长，党校同学的时长不进志愿北京（见 PARTY_SCHOOL），
+    这两类人说这句会自相矛盾，不说。"""
+    counted, _pay = rec.split()
+    if counted <= 0 or rec.user_id in party:
+        return ""
+    return "\n志愿时长将稍后录入志愿北京。"
+
+
 def lock_hours(db: OrmSession, act: Activity, actor: User | None,
                reason: str, *, to_liaison: bool = True) -> int:
     """锁定这场活动的时长，逐个通知本人。不提交事务。
@@ -243,9 +254,11 @@ def lock_hours(db: OrmSession, act: Activity, actor: User | None,
     audit_log(db, actor=actor, action="hours_confirm", target_type="hours",
               target_id=act.id, target_label=act.title, activity_id=act.id,
               summary=f"锁定志愿时长，通知 {len(rows)} 人（{detail}）：{reason}")
+    party = party_school_users(db, act.id)
     for r in rows:
         u = db.get(User, r.user_id)
         if u is not None:
             msgcenter.send_user(db, u, "hours_locked", data={"activity_id": act.id},
-                            activity=act.title, result=result_text(r))
+                            activity=act.title, result=result_text(r),
+                            vb_line=vb_line(r, party))
     return len(rows)

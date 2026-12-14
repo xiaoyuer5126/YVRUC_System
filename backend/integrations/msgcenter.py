@@ -50,9 +50,11 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "「{activity}」的志愿时长已核准：您本次记 {hours} 小时。"
         "\n请于 {deadline} 前到「志愿时长」页确认或提出申诉，超时未确认则视为无误，"
         "之后修改需报审批。{pay_line}"),
+    # 内部叫「锁定」，对志愿者说「已确认」。vb_line 见 hours.lock_hours：
+    # 有志愿时长、又不是党校同学的，才提一句要录入志愿北京
     "hours_locked": (
-        "志愿时长已锁定｜{activity}",
-        "「{activity}」的志愿时长已锁定，{result}。"
+        "志愿时长已确认｜{activity}",
+        "「{activity}」的志愿时长已确认，{result}。{vb_line}"
         "\n感谢您的参与！"),
     "application_accepted": (
         "志愿活动录取通知｜{activity}",
@@ -152,7 +154,7 @@ TEMPLATE_LABELS: dict[str, str] = {
     "waitlist_queued": "已加入候补",
     "waitlist_closed": "候补未能递补",
     "hours_approved": "请确认志愿时长",
-    "hours_locked": "志愿时长已锁定",
+    "hours_locked": "志愿时长已确认",
     "application_accepted": "录取通知",
     "application_rejected": "未录取",
     "waitlist_promoted": "候补转正待确认",
