@@ -209,10 +209,11 @@ p { margin: 8px 0; }
    选项里常带岗位时段、学号、部门备注，一长就在手机上冲出屏幕或被截掉看不全。
    所以全站统一：弹层最宽不超过视口（桌面再限 560px），选项高度跟着内容走、
    长文字自动换行。下拉挂在 body 上，只能写在全局样式里，组件 scoped 选不到。
-   覆盖 el-select（含分组、多选）、el-autocomplete、el-dropdown 菜单。 */
+   覆盖 el-select（含分组、多选）、el-autocomplete。
+   el-dropdown 菜单（右上角头像菜单、「新建」菜单等）不在内：菜单项都是短的固定
+   文字，放开换行后，弹层贴着屏幕右边时会被挤窄，「退出登录」这类也折成两行。 */
 .el-select__popper,
-.el-autocomplete__popper,
-.el-dropdown__popper {
+.el-autocomplete__popper {
   max-width: min(560px, calc(100vw - 16px));
 }
 .el-select-dropdown__item {
@@ -237,7 +238,6 @@ p { margin: 8px 0; }
   overflow: visible;
   text-overflow: clip;
 }
-.el-dropdown-menu__item { white-space: normal; overflow-wrap: anywhere; }
 
 /* 部门下拉（popper-class="dept-popper"）的选项下面带一段部门备注 */
 .dept-popper .dept-opt-note {
