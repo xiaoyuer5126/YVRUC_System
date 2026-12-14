@@ -5,8 +5,9 @@ import { test, expect, api, ADMIN_ID, login, dialog, choose } from '../lib.js'
 test('通知记录页清空「类型」后照常重新查询', async ({ asUser }) => {
   const page = await asUser(ADMIN_ID, 'admin')
   await page.goto('/notifications-log')
-  const kind = page.locator('.el-select:visible').filter({ hasText: '类型' }).first()
-  await expect(kind).toBeVisible()
+  // 「类型」是工具栏里第一个下拉框；不按文字找，选上之后框里就不再是「类型」了
+  const kind = page.locator('.toolbar .el-select:visible').first()
+  await expect(kind).toContainText('类型')
 
   await choose(page, kind, '')
   await expect(kind).not.toContainText('类型')
