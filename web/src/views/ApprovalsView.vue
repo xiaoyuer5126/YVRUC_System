@@ -351,7 +351,7 @@
       <el-form label-width="88px">
         <el-form-item label="转交给">
           <!-- 转交时最需要知道的就是「这个部门管什么」，所以备注要露出来。
-               它可能有好几行，换行的样式在 styles.css 的 .dept-popper 里 -->
+               它可能有好几行，备注的样式在 styles.css 的 .dept-popper 里 -->
           <el-select v-model="tr.deptId" placeholder="选择部门（活动归口随之改为该部门）"
                      popper-class="dept-popper" style="width:100%" clearable>
             <el-option value="council" label="会长团（内部活动，不归部门）">

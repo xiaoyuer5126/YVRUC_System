@@ -988,7 +988,6 @@
           <div class="toolbar" style="align-items:flex-start">
             <el-select v-model="mh.userIds" multiple filterable collapse-tags
                        collapse-tags-tooltip placeholder="选择志愿者（可多选）"
-                       popper-class="wrap-popper"
                        :disabled="hoursFrozen" style="width:300px;max-width:100%">
               <el-option v-for="v in rosterOptions" :key="v.student_id"
                          :value="v.student_id"
