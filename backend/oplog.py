@@ -151,6 +151,8 @@ LABELS = {
     'delete_department': '删除部门',
     'update_department': '修改部门',
     'put_announcement': '保存平台公告',
+    'upload_announcement_files': '上传公告附件',
+    'delete_announcement_file': '删除公告附件',
     'put_settings': '保存平台设置',
     'export_notifications': '导出通知记录',
     'export_oplogs': '导出操作日志',

@@ -2842,6 +2842,8 @@ const normalUnconfirmed = computed(() => hours.value.some(
   h => !h.confirmed && !h.pending && !h.auto_checkout))
 // 核准按钮为什么不能点；空串 = 能点。没有任何时长的活动也能核准，核准即完成
 const approveBlock = computed(() => {
+  // 时长还没取回来时 hours 是空的，这时放行就会被当成「没有时长、直接完成」
+  if (!hoursState.value.items) return '正在加载时长'
   if (act.value?.status !== 'finished') return '活动结束后才能核准'
   if (hours.value.length && !confirmedCount.value) return '请先确认时长'
   return ''
