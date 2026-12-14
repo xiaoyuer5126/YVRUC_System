@@ -39,7 +39,9 @@
       </el-select>
 
       <div class="sec">{{ t('活动名关键词') }}</div>
-      <el-input-tag v-model="keywords" :max="maxKeywords" clearable
+      <!-- 点小叉清空时 Element 给的是 undefined，这里换成空数组 -->
+      <el-input-tag :model-value="keywords" @update:model-value="keywords = $event || []"
+                    :max="maxKeywords" clearable
                     :placeholder="t('输入后按回车添加，最多 {0} 个', [maxKeywords])" />
       <div class="foot-line dim">{{ t('活动名称包含任一关键词即提醒，不区分大小写。每个关键词最多 {0} 个字', [maxKeywordLen]) }}</div>
 

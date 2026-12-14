@@ -860,7 +860,7 @@ export default {
   '已补招': 'Added by organizer',
   '已补录': 'Recorded afterwards',
   '时长核准': 'Hours approved',
-  '时长锁定': 'Hours locked',
+  '时长确认': 'Hours confirmed',
   '待签收提醒': 'Acknowledgement reminder',
   '全选': 'Select all',
   '已选 {0} / {1}': '{0} / {1} selected',

@@ -32,3 +32,14 @@ test('手机上长选项换行、不出屏幕', async ({ asUser }) => {
   expect(box.h, '长选项没有换行').toBeGreaterThan(40)
   await page.screenshot({ path: 'results/long-options-390.png' })
 })
+
+test('手机上右上角菜单每项一行，不换行', async ({ asUser }) => {
+  const page = await asUser(ADMIN_ID, 'admin')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/manage')
+  await page.locator('.who').click()
+  const items = page.locator('.el-dropdown-menu:visible .el-dropdown-menu__item')
+  await expect(items.filter({ hasText: '退出登录' })).toBeVisible()
+  const heights = await items.evaluateAll(els => els.map(el => [el.textContent.trim(), el.offsetHeight]))
+  for (const [text, h] of heights) expect(h, `「${text}」折成了两行`).toBeLessThan(40)
+})
