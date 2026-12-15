@@ -71,14 +71,42 @@ def notify_finished(db: OrmSession, act: Activity) -> int:
     return len(users)
 
 
-# 改了也不单独告诉志愿者的字段：条件要求是给报名把关用的，已经在岗的人
-# 不受影响，存的又是一串结构化数据，原样念给人听只会让人看不懂
-_QUIET_FIELDS = {"requirement_tags"}
+# 哪些改动要发「志愿活动信息变更」：只发影响志愿者去哪、几点到、做什么、
+# 怎么签到计时长的那几项（2026-12-15 马霄宇定的清单）。名称、简介、联系人、
+# 名额、报名门槛这类改了也不发；活动页上的变更记录照旧全列，只有通知挑着发。
+# 按留痕对象分：同一个字段名在不同地方意思不同（岗位的「备注」不发，培训/彩排
+# 的「备注」发，它常用来告诉大家具体几点来）
+NOTIFY_FIELDS = {
+    "activity": {"held_periods", "location", "precautions", "volunteer_benefit"},
+    "position": {"name", "location", "periods", "service_task", "training_note",
+                 "attire", "attire_note", "hours_mode", "flexible_time",
+                 "pay_optional", "pay_note", "leader_task"},
+    # 「截止后统一分配」那一批：时间、地点，和岗位上同样影响签到计时的两项
+    "batch": {"periods", "location", "hours_mode", "flexible_time"},
+    "training": {"periods", "location", "note", "hours_mode"},
+}
+# 只念给组长听的字段
+_LEADER_FIELDS = {"leader_task"}
+# 培训/彩排改了参加范围时，留痕上记着新圈进来的人和被移出的人（下划线开头，
+# 不进变更明细，见 AuditLog.out）
+JOINED_FIELD, LEFT_FIELD = "_joined", "_left"
 # 场次一级的留痕只剩统一分配和培训/彩排，它们的名字自己说得清，不加前缀
 _WHERE = {"position": "岗位"}
 # 一条通知里最多写几项改动。编辑期间改几十处是常事，整摞念完没人看得下去，
 # 剩下的让他到活动页的变更记录里看
 _MAX_LINES = 8
+
+
+def notify_changes(changes: list[dict], kind: str) -> list[dict]:
+    """一条留痕的变更明细里要念给志愿者的那几项。kind 见 NOTIFY_FIELDS。"""
+    keep = NOTIFY_FIELDS.get(kind, set())
+    return [c for c in changes or [] if c.get("field") in keep]
+
+
+def change_text(changes: list[dict]) -> str:
+    return "；".join(
+        f"{c['label']}：{value_text(c['old']) or '（空）'}"
+        f"→{value_text(c['new']) or '（空）'}" for c in changes)
 
 
 def _where(act: Activity, row: AuditLog) -> str:
@@ -88,46 +116,101 @@ def _where(act: Activity, row: AuditLog) -> str:
     return f"{_WHERE.get(row.target_type, '')}「{name}」"
 
 
-def _change_line(act: Activity, row: AuditLog) -> str | None:
-    """一条留痕在通知里的那一句：有字段明细就逐项写「旧→新」，新建的用摘要。
-    只动了不念的字段、或者根本没动（「无实质变化」）的不写。"""
-    # 删除另外成句，不用留痕的摘要：那句是给管理者看的，带着「（强制，含 N
-    # 条报名记录）」这类对内口径，照原文发给志愿者不合适
-    if row.action == "delete":
-        return _where(act, row) + "已取消"
-    shown = [c for c in row.changes or []
-             if not str(c.get("field", "")).startswith("_")
-             and c.get("field") not in _QUIET_FIELDS]
-    if not shown:
-        return None if row.action == "update" else row.summary
-    return _where(act, row) + "：" + "；".join(
-        f"{c['label']}：{value_text(c['old']) or '（空）'}"
-        f"→{value_text(c['new']) or '（空）'}" for c in shown)
+def _ids(row: AuditLog, field: str) -> set[str]:
+    return {uid_ for c in row.changes or [] if c.get("field") == field
+            for uid_ in str(c.get("new", "")).split(",") if uid_}
 
 
-def _audience(db: OrmSession, row: AuditLog, everyone: set[str]) -> set[str]:
-    """这条改动该告诉谁：岗位的改动告诉这个岗位的人，场次的改动告诉这一场
-    的人，活动信息的改动告诉全活动的报名者。
+def _enrolled(db: OrmSession, col, key, *, leaders: bool = False) -> set[str]:
+    q = db.query(Enrollment.user_id).filter(col == key,
+                                            Enrollment.status.in_(ENROLLED))
+    if leaders:
+        q = q.filter(Enrollment.status == "enrolled",
+                     Enrollment.is_leader.is_(True))
+    return {r[0] for r in q.all()}
 
+
+def _training_lines(act: Activity, g: Shift | None,
+                    row: AuditLog) -> dict[str, str]:
+    """培训/彩排改了参加范围：新圈进来的人和被移出的人各一句。"""
+    if g is None:
+        return {}
+    out = {}
+    word, name = g.kind_label(), g.name
+    where = g.location or act.location
+    detail = "，".join(x for x in (g.span_text(), where) if x)
+    for uid_ in _ids(row, JOINED_FIELD):
+        out[uid_] = f"需要参加{word}「{name}」" + (f"（{detail}）" if detail else "")
+    for uid_ in _ids(row, LEFT_FIELD):
+        out[uid_] = f"不用参加{word}「{name}」了"
+    return out
+
+
+def _row_lines(db: OrmSession, act: Activity, row: AuditLog,
+               everyone: set[str]) -> dict[str, list[str]]:
+    """一条留痕在通知里给谁念哪几句：{user_id: [句子]}。
+
+    岗位的改动告诉这个岗位的人，场次的改动告诉这一场的人，活动信息的改动
+    告诉全活动的报名者；只念 NOTIFY_FIELDS 里的字段，一项不剩就谁也不告诉。
     岗位、场次删掉之后库里已经找不到它名下的报名，留痕上记着的受影响的人
     （AFFECTED_FIELD）也算进来，不然恰恰是被取消报名的人收不到通知。
     """
-    out = {uid_ for c in row.changes or [] if c.get("field") == AFFECTED_FIELD
-           for uid_ in str(c.get("new", "")).split(",") if uid_}
-    if row.target_type == "group":
-        col, key = Enrollment.shift_id, row.target_id
-    elif row.target_type == "position":
-        col, key = Enrollment.position_id, row.target_id
-    elif row.target_type == "material":
-        # 学习材料只挂在岗位上
-        att = db.get(Attachment, row.target_id)
-        if att is None:
+    affected = _ids(row, AFFECTED_FIELD)
+    out: dict[str, list[str]] = {}
+
+    def add(users, line):
+        for uid_ in users:
+            out.setdefault(uid_, []).append(line)
+
+    if row.target_type == "activity":
+        # 活动一级可见的非修改留痕只有「恢复报名」，报名时间不发
+        if row.action != "update":
             return out
-        col, key = Enrollment.position_id, att.owner_id
+        shown = notify_changes(row.changes, "activity")
+        if shown:
+            add(everyone, _where(act, row) + "：" + change_text(shown))
+        return out
+
+    if row.target_type == "material":
+        # 学习材料只挂在岗位上；只有新传的留痕对志愿者可见，删掉的不发
+        att = db.get(Attachment, row.target_id)
+        if att is not None:
+            add(_enrolled(db, Enrollment.position_id, att.owner_id) | affected,
+                row.summary)
+        return out
+
+    if row.target_type == "group":
+        col, g = Enrollment.shift_id, db.get(Shift, row.target_id)
+        kind = "training" if g is not None and g.is_attached() else "batch"
+    elif row.target_type == "position":
+        col, g, kind = Enrollment.position_id, None, "position"
     else:
-        return out | everyone
-    return out | {r[0] for r in db.query(Enrollment.user_id)
-                  .filter(col == key, Enrollment.status.in_(ENROLLED)).all()}
+        return out
+    people = _enrolled(db, col, row.target_id)
+    # 删除另外成句，不用留痕的摘要：那句是给管理者看的，带着「（强制，含 N
+    # 条报名记录）」这类对内口径，照原文发给志愿者不合适
+    if row.action == "delete":
+        add(people | affected, _where(act, row) + "已取消")
+        return out
+    if row.action != "update":
+        # 新建培训/彩排、新建复制岗位：用留痕摘要（新岗位上本来就还没有人）
+        add(people | affected, row.summary)
+        return out
+    shown = notify_changes(row.changes, kind)
+    common = [c for c in shown if c["field"] not in _LEADER_FIELDS]
+    lead = [c for c in shown if c["field"] in _LEADER_FIELDS]
+    # 组长任务全组一份，组长可能站在同组另一个岗位上（记在 affected 里）
+    leaders = (_enrolled(db, col, row.target_id, leaders=True) | affected
+               if lead else set())
+    for uid_ in people | leaders:
+        mine = common + (lead if uid_ in leaders else [])
+        if mine:
+            out.setdefault(uid_, []).append(_where(act, row) + "："
+                                            + change_text(mine))
+    if kind == "training":
+        for uid_, line in _training_lines(act, g, row).items():
+            out.setdefault(uid_, []).append(line)
+    return out
 
 
 def notify_edit_changes(db: OrmSession, act: Activity, since: datetime) -> int:
@@ -137,7 +220,7 @@ def notify_edit_changes(db: OrmSession, act: Activity, since: datetime) -> int:
     编辑期间每改一处就发一条的话，调一次岗位志愿者能收到十几条，内容还
     互相覆盖，看到最后也拼不出现在到底是什么安排。
     依据是 since 之后对志愿者可见的留痕：它本来就是「你报名之后发生了什么
-    变化」那张表，通知和活动页上的变更记录说的是同一件事。
+    变化」那张表，通知按 NOTIFY_FIELDS 从里面挑影响志愿者的那几项。
     不提交，由调用方决定事务边界。返回通知了几个人。
     """
     rows = (db.query(AuditLog)
@@ -150,18 +233,16 @@ def notify_edit_changes(db: OrmSession, act: Activity, since: datetime) -> int:
                         Enrollment.status.in_(ENROLLED)).distinct().all()}
     lines: dict[str, list[str]] = {}
     for row in rows:
-        line = _change_line(act, row)
-        if line is None:
-            continue
-        for uid_ in _audience(db, row, everyone):
+        for uid_, said in _row_lines(db, act, row, everyone).items():
             mine = lines.setdefault(uid_, [])
-            if line not in mine:
-                mine.append(line)
+            for line in said:
+                if line not in mine:
+                    mine.append(line)
     users = rows_by_id(db, User, lines)
     n = 0
     for uid_, mine in lines.items():
         u = users.get(uid_)
-        if u is None:
+        if u is None or not mine:
             continue
         # 留**最新**的几条：志愿者要知道的是「现在是什么安排」，
         # 留下最早几条的话，最后改成什么样反而看不见了

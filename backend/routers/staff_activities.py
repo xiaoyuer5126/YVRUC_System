@@ -29,11 +29,12 @@ from .. import (assign, config, copying, downloads, editing, filestore,
                 hours as hours_flow, rules, scoring, uploads)
 from ..stage import (ensure_hours_editable, ensure_not_finished, prereg_open,
                      structure_open)
-from ..audit import diff_changes, log as audit_log, value_text
+from ..audit import diff_changes, log as audit_log
 from ..database import db_session
 from ..deps import current_user_download, require_council, require_manager
 from ..locks import invalidate_gates, shift_lock, urgent_lock, user_lock
-from ..notify import (notify_edit_changes, notify_enrolled, notify_finished,
+from ..notify import (JOINED_FIELD, LEFT_FIELD, change_text,
+                      notify_changes, notify_edit_changes, notify_enrolled, notify_finished,
                       notify_managers,
                       rows_by_id)
 from ..perm import (activity_manager_ids, add_manager,
@@ -581,11 +582,11 @@ def update_activity(activity_id: str, body: dict, bg: BackgroundTasks,
         return {"ok": True, "changes": []}
 
     # 活动变更警告（带前后对比摘要），对已报名志愿者推送。编辑态下不单发：
-    # 保存并发布时和场次、岗位的改动一起按人汇总（见 finish_editing）
-    if not act.is_unpublished() and act.editing_since is None:
-        summary = "；".join(
-            f"{c['label']}：{value_text(c['old']) or '（空）'}"
-            f"→{value_text(c['new']) or '（空）'}" for c in changes[:6])
+    # 保存并发布时和场次、岗位的改动一起按人汇总（见 finish_editing）。
+    # 只念影响志愿者的那几项（notify.NOTIFY_FIELDS），一项不剩就不发
+    told = notify_changes(changes, "activity")
+    if told and not act.is_unpublished() and act.editing_since is None:
+        summary = change_text(told[:6])
         bg.add_task(_notify_activity_bg, act.id, "activity_changed",
                     activity=act.title, change_summary=summary)
     audit_log(db, actor=user, action="update", target_type="activity",
@@ -1530,6 +1531,13 @@ def _resync_training(db: OrmSession, act: Activity, s: Shift) -> None:
         logic.sync_attached(db, enr, [s])
 
 
+def _training_people(db: OrmSession, g: Shift) -> set[str]:
+    """这一场培训/彩排现在要叫的人。"""
+    return {r[0] for r in db.query(Enrollment.user_id)
+            .filter(Enrollment.shift_id == g.id,
+                    Enrollment.status == "enrolled").all()}
+
+
 def _prune_trainings(db: OrmSession, act: Activity, gone: set[str],
                      successors: list[str] | None = None) -> None:
     """岗位要删了：把它们从培训/彩排的范围里拿掉。拿掉之后范围空了的
@@ -1821,9 +1829,19 @@ def update_shift(shift_id: str, body: dict, bg: BackgroundTasks,
                  "要按岗位各自招人，请用 POST /api/staff/activities/{id}/posts")
     last_before = act.last_shift_start()
     changes = _apply_shift_body(db, g, body, SHIFT_FIELDS)
+    moved: list[dict] = []
     if "applies_to_positions" in body and g.is_attached():
+        was = _training_people(db, g)
         g.applies_to_positions = _clean_applies(act, body["applies_to_positions"])
         _resync_training(db, act, g)
+        db.flush()
+        now_in = _training_people(db, g)
+        # 圈进来、移出去的人记在留痕上，发布时各收一句（见 notify._training_lines）；
+        # 下划线字段不进变更明细
+        for field, ids in ((JOINED_FIELD, now_in - was), (LEFT_FIELD, was - now_in)):
+            if ids:
+                moved.append({"field": field, "label": field, "old": "",
+                              "new": ",".join(sorted(ids))})
     # 名额与候补落到占位岗位上；没传就沿用它当前的值。非整数直接 int() 会抛
     # ValueError，管理者看到的是 500，所以先过一道校验
     holder = g.placeholder()
@@ -1841,7 +1859,7 @@ def update_shift(shift_id: str, body: dict, bg: BackgroundTasks,
               activity_id=act.id,
               summary=f"修改{_shift_word(g)}「{g.name}」："
                       f"{'、'.join(c['label'] for c in changes) or '无实质变化'}",
-              changes=changes,
+              changes=changes + moved,
               visible=True)
     db.commit()
     return {"ok": True, "changes": changes}
