@@ -268,7 +268,7 @@ def test_编辑期间不发通知_发布后每人一条只写跟他有关的(cli
                      json={"location": "南门"})
     assert r.status_code == 200, r.text
     r = client.patch(f"/api/staff/posts/{pos2.id}", headers=admin,
-                     json={"note": "改到 8 点集合"})
+                     json={"service_task": "改到 8 点集合"})
     assert r.status_code == 200, r.text
     assert _changed(db, u.id, act) == [] and _changed(db, v.id, act) == []
     assert not (db.query(Notification)
@@ -388,7 +388,7 @@ def test_改动太多时通知只写最新几项(client, admin, db, enrolled_act
     n = _MAX_LINES + 3
     for i in range(n):
         r = client.patch(f"/api/staff/posts/{shift.positions[0].id}",
-                         headers=admin, json={"note": f"第 {i} 次调整"})
+                         headers=admin, json={"service_task": f"第 {i} 次调整"})
         assert r.status_code == 200, r.text
     r = client.post(f"/api/staff/activities/{act.id}/publish-changes",
                     headers=admin)
@@ -406,16 +406,23 @@ def test_改动太多时通知只写最新几项(client, admin, db, enrolled_act
     assert f"等共 {n} 项" in r.json()["summary"]
 
 
-def test_联系人改动按人话写(client, admin, db, enrolled_activity):
-    """联系人存的是 [{'name': …}] 这种结构化数据，照 str() 发出去志愿者看不懂。"""
+def test_联系人改动不发通知_变更记录里按人话写(client, admin, db,
+                                          enrolled_activity):
+    """联系人不在通知清单里；活动页的变更记录照旧列出，存的是
+    [{'name': …}] 这种结构化数据，要写成人话。"""
     act, _shift, u = enrolled_activity
     r = client.patch(f"/api/staff/activities/{act.id}", headers=admin,
                      json={"contacts": [{"name": "王老师", "phone": "13900000000"}]})
     assert r.status_code == 200, r.text
-    got = _changed(db, u.id, act)
-    assert len(got) == 1, got
-    assert "王老师（13900000000）" in got[0].content, got[0].content
-    assert "'name'" not in got[0].content and "{" not in got[0].content
+    assert _changed(db, u.id, act) == []
+    detail = client.get(f"/api/activities/{act.id}",
+                        headers=login(client, u.student_id)).json()
+    text = str(detail["change_logs"])
+    assert "联系人" in text, text
+    from backend.audit import value_text
+    shown = value_text([{"name": "王老师", "phone": "13900000000"}])
+    assert "王老师（13900000000）" in shown
+    assert "'name'" not in shown and "{" not in shown
 
 
 def test_岗位字段超长被拦下(client, admin, db, enrolled_activity):

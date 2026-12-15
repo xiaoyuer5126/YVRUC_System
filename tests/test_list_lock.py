@@ -490,7 +490,8 @@ def test_发布时补位排不上锁_汇总照发并提示(client, admin, db, op
     assert client.post(f"/api/staff/activities/{act.id}/edit-lock",
                        headers=admin).status_code == 200
     assert client.patch(f"/api/staff/posts/{g.test_position_id}", headers=admin,
-                        json={"quota": 2}).status_code == 200
+                        json={"quota": 2, "service_task": "到北门找组长"}
+                        ).status_code == 200
     db.expire_all()
     post_name = db.get(Position, g.test_position_id).name
 
