@@ -47,6 +47,10 @@ export default defineConfig({
     },
   }],
   build: {
+    // 打包目标降到 iOS 13 / Safari 13：Vite 默认是 safari14，产物里会留下
+    // ?? ?. 数字分隔符 1_000 这类写法，iOS 13 的浏览器整段脚本读不懂。
+    // 只出一份包、所有人用同一份，不用 @vitejs/plugin-legacy 出两套
+    target: ['es2019', 'safari13', 'chrome87', 'edge88', 'firefox78'],
     // 出 sourcemap 但 js 末尾不写 sourceMappingURL：浏览器不会去要它。web 镜像
     // 构建时再把 .map 挪出站点目录（web/Dockerfile），只给后端还原前端报错的
     // 堆栈用（backend/client_errors.py）。公开出去等于把整份前端源码送出去
