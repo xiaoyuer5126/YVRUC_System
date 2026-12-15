@@ -94,7 +94,7 @@ def test_岗位备注名额改了不发_服务任务照发(client, admin, db, en
                                "waitlist_quota": 4, "lock_hours": 24})
         assert r.status_code == 200, r.text
         r = client.patch(f"/api/staff/posts/{pos2.id}", headers=admin,
-                         json={"note": "另一条备注", "attire": "统一发放", "attire_note": "红马甲"})
+                         json={"note": "另一条备注", "attire": "issued", "attire_note": "红马甲"})
         assert r.status_code == 200, r.text
     # 只改了不发的项：一项不剩就不发
     assert _changed(db, u.id, act) == []
