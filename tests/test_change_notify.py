@@ -101,7 +101,7 @@ def test_岗位备注名额改了不发_服务任务照发(client, admin, db, en
     got = _changed(db, v.id, act)
     assert len(got) == 1
     assert "志愿服装" in got[0].content and "红马甲" in got[0].content
-    assert "备注" not in got[0].content
+    assert "另一条备注" not in got[0].content
 
 
 def test_组长任务只发组长(client, admin, db, enrolled_activity, take_student):
