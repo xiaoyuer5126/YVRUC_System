@@ -239,7 +239,7 @@ def opens_in(act: Activity, t=None) -> int:
 # 给所有人共用（见 pubcache）。所以凡是随「谁在看」而变的字段，一律不许
 # 进 _detail_public / _brief_public，只能在 _for_viewer 里每次现算：
 #
-#   活动      my_time_conflicts   我的有效报名里与本活动场次压上时的提示（含本活动别的场次）
+#   活动      my_time_conflicts   我在别的活动的有效报名里与本活动场次压上时的提示
 #             application         报名后筛选：题目 + **我的**申请
 #             contact_group_qr    联络群二维码，只给管理者
 #             attire_issued       只给管理者（后台有没有服装台账）
@@ -872,13 +872,11 @@ def _for_viewer(db: OrmSession, act: Activity, out: dict, user,
     if out["recruit_mode"] == "screened":
         out["application"] = application_out(db, act, user)
     # 「您有时间冲突的活动」（报名前预检用）：我的有效报名查一次，逐场次在内存里比。
-    # 本活动里我报了的场次也比：它跟本活动别的场次压着，再报那一场就是同一时间
-    # 两头跑（比某一场时不算那一场自己，见 conflicts_among）。本活动的意向记录
-    # （筛选活动的 applied）不比：意向之间本来就可以重叠，他只是说这几场都能来。
+    # 只比别的活动的报名：本活动里时段重叠的岗位报名时直接拦住，本人报上的岗位
+    # 表格里已标「已报名」，这里再列一遍只会让人以为报错了。
     # 列表里同一条报名只留一行：本活动有几个场次跟它压上，那也只是同一段报名。
     if user is not None:
-        rows = [r for r in active_rows(db, user)
-                if r[2].id != act.id or r[0].status != "applied"]
+        rows = [r for r in active_rows(db, user) if r[2].id != act.id]
         clashes: list[dict] = []
         for g in act.shifts:
             clashes += conflicts_among(rows, g)

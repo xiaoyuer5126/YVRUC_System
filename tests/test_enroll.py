@@ -136,13 +136,13 @@ def test_候补自动转正不看时段冲突(client, db, open_group, take_stude
     assert db.get(Enrollment, wl_id).status == "pending_confirm"
 
 
-def test_详情页冲突提示含本活动别的场次且一条报名只一行(client, db, open_group,
-                                                take_student):
-    """「您有时间冲突的活动」也列本活动的：本人报了的那一场跟本活动别的场次
-    压着，再报那一场就是两头跑。同一条报名只出一行：别的活动里的一段报名压上
-    本活动好几场时，也只是那一段，不按场次数重复列。
+def test_详情页冲突提示只列别的活动且一条报名只一行(client, db, open_group,
+                                              take_student):
+    """「您有时间冲突的活动」只列别的活动：本活动里时段重叠的报名在报名时就拦住，
+    本人报上的岗位表格里已标「已报名」，再列一遍像是报错了。同一条报名只出一行：
+    别的活动里的一段报名压上本活动好几场时，也只是那一段，不按场次数重复列。
     """
-    # 本活动两场压在一起，本人在其中一场（改期、加场、复制延期都会造出这种）
+    # 本活动两场压在一起，本人在其中一场：不提示
     act, g1 = open_group(5, day_offset=340, start_in_hours=4)
     h = login(client, take_student())
     assert enroll(client, h, act, g1).status_code == 200
@@ -152,7 +152,7 @@ def test_详情页冲突提示含本活动别的场次且一条报名只一行(c
                  mode="pick", sort=1))
     db.commit()
     conf = client.get(f"/api/activities/{act.id}", headers=h).json()["my_time_conflicts"]
-    assert [(c["activity_id"], c["shift_name"]) for c in conf] == [(act.id, g1.name)]
+    assert conf == []
 
     # 别的活动的一段报名，跟本活动这两场都压上：只列这一条
     other, g2 = open_group(5, day_offset=340, start_in_hours=5)
@@ -160,6 +160,12 @@ def test_详情页冲突提示含本活动别的场次且一条报名只一行(c
     assert enroll(client, h2, other, g2).status_code == 200
     conf = client.get(f"/api/activities/{act.id}",
                       headers=h2).json()["my_time_conflicts"]
+    assert [c["activity_id"] for c in conf] == [other.id]
+
+    # 同一个人在本活动和别的活动都有报名：只列别的活动那一条
+    assert enroll(client, h, other, g2).status_code == 409
+    assert enroll(client, h, other, g2, confirm_conflict=True).status_code == 200
+    conf = client.get(f"/api/activities/{act.id}", headers=h).json()["my_time_conflicts"]
     assert [c["activity_id"] for c in conf] == [other.id]
 
 
