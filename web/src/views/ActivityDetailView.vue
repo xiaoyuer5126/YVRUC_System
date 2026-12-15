@@ -247,13 +247,13 @@
               </div>
             </div>
             <div v-if="x.trainings?.length" class="att-list">
-              <TrainingItem v-for="tr in x.trainings" :key="tr.id" :s="tr"
-                            :location="act.location" @excuse="toggleExcuse" />
+              <TrainingItem v-for="tr in x.trainings" :key="tr.id" :s="tr" :here="attends(x)"
+                            :location="act.location" @excuse="onExcuse" />
             </div>
           </template>
           <div v-if="row.trainings?.length" class="att-list">
-            <TrainingItem v-for="tr in row.trainings" :key="tr.id" :s="tr"
-                          :location="act.location" @excuse="toggleExcuse" />
+            <TrainingItem v-for="tr in row.trainings" :key="tr.id" :s="tr" :here="row.slots.some(attends)"
+                          :location="act.location" @excuse="onExcuse" />
           </div>
         </el-card>
       </template>
@@ -269,8 +269,8 @@
         <el-table-column :label="t('岗位')" min-width="170">
           <template #default="{ row }">
             <div v-if="row.type === 'training'" class="att-list att-in-row">
-              <TrainingItem :s="row.tr" full :location="act.location"
-                            @excuse="toggleExcuse" />
+              <TrainingItem :s="row.tr" full :here="row.here" :location="act.location"
+                            @excuse="onExcuse" />
             </div>
             <template v-else>
               <el-link type="primary" underline="never" style="font-weight:600"
@@ -286,7 +286,8 @@
           <template #default="{ row }">
             <!-- 按岗位看：培训行从这一列起占满整行，左边是合并的岗位格 -->
             <div v-if="row.type === 'training'" class="att-list att-in-row">
-              <TrainingItem :s="row.tr" full :location="act.location" @excuse="toggleExcuse" />
+              <TrainingItem :s="row.tr" full :here="row.here" :location="act.location"
+                            @excuse="onExcuse" />
             </div>
             <SlotTime v-else-if="row.it" :g="row.it.g" :reg-open="regOpen" />
           </template>
@@ -493,6 +494,7 @@ import QuestionFields from '../components/QuestionFields.vue'
 import RefreshBar from '../components/RefreshBar.vue'
 import PositionAction from '../components/PositionAction.vue'
 import TrainingItem from '../components/TrainingItem.vue'
+import { toggleExcuse } from '../composables/excuse'
 import SlotTime from '../components/SlotTime.vue'
 import { useNarrow } from '../composables/useNarrow'
 import { loadRules, rules } from '../composables/platformRules'
@@ -584,28 +586,9 @@ const showPickRule = computed(() => !isTeacher.value && items.value.length > 0)
 function deadlineTs(g) {
   return new Date(g.my_enrollment.confirm_deadline.replace(' ', 'T').slice(0, 19)).getTime()
 }
-// 培训/彩排请假：服务岗位不来是退选（名单锁定后退出会记一次），这里只管培训/彩排
-async function toggleExcuse(s) {
-  if (s.excused) {
-    await api.post(`/api/activities/enrollments/${s.my_enrollment_id}/excuse`,
-                   { excused: false })
-    ElMessage.success(t('已销假'))
-    return load()
-  }
-  let reason = ''
-  try {
-    const r = await ElMessageBox.prompt(
-      t('「{0}」{1}。请说明无法参加的原因，负责人会看到。', [s.name, tTime(s.time_text)]),
-      t('{0}请假', [t(s.kind_label)]),
-      { inputPlaceholder: t('如：与专业课时间冲突'), inputPattern: /.{2,}/,
-        inputErrorMessage: t('请简单写一下原因'),
-        confirmButtonText: t('提交请假'), cancelButtonText: t('再想想') })
-    reason = r.value
-  } catch { return }
-  await api.post(`/api/activities/enrollments/${s.my_enrollment_id}/excuse`,
-                 { excused: true, reason })
-  ElMessage.success(t('已请假，负责人会看到'))
-  load()
+// 培训/彩排请假与销假，问法和「我的报名」那边是同一套
+async function onExcuse(s) {
+  if (await toggleExcuse({ ...s, enrollmentId: s.my_enrollment_id })) load()
 }
 
 /** 活动时间：说法统一由后端拼（Activity.headline_time，只有一个时段时带钟点）；
@@ -706,7 +689,9 @@ const tableRows = computed(() => {
     const rows = []
     for (const it of [...items.value].sort((a, b) => a.g.start_time.localeCompare(b.g.start_time))) {
       rows.push({ type: 'slot', key: it.key, it, name: it.name, count: 1 })
-      for (const tr of callsOf(it)) rows.push({ type: 'training', key: `${it.key}:${tr.id}`, tr })
+      for (const tr of callsOf(it)) {
+        rows.push({ type: 'training', key: `${it.key}:${tr.id}`, tr, here: attends(it) })
+      }
     }
     return rows
   }
@@ -717,10 +702,11 @@ const tableRows = computed(() => {
     for (const it of r.slots) {
       rows.push({ type: 'slot', key: it.key, it, span: 0 })
       for (const tr of partial.get(it.key)) {
-        rows.push({ type: 'training', key: `${it.key}:${tr.id}`, tr, span: 0 })
+        rows.push({ type: 'training', key: `${it.key}:${tr.id}`, tr, span: 0, here: attends(it) })
       }
     }
-    for (const tr of whole) rows.push({ type: 'training', key: `${r.key}:${tr.id}`, tr, span: 0 })
+    const here = r.slots.some(attends)
+    for (const tr of whole) rows.push({ type: 'training', key: `${r.key}:${tr.id}`, tr, span: 0, here })
     Object.assign(rows[first], { span: rows.length - first, name: r.name, count: r.slots.length })
   }
   return rows
@@ -755,6 +741,8 @@ function rowSpan({ row, columnIndex }) {
 }
 const rowClass = ({ row }) => (row.it && isMine(row.it) ? 'mine-row' : '')
 const isMine = it => myStationId(it.g) === it.p.id
+/** 本人报上了这条岗位（候补不算）：它下面挂的培训才标「您需要参加」 */
+const attends = it => isMine(it) && it.g.my_enrollment?.status === 'enrolled'
 
 /** 岗位名旁的标签：组长、服装都是这条岗位自己的 */
 function nameTags(it) {

@@ -964,7 +964,7 @@ export default {
   '岗位 / 时段': 'Position / time',
   '退选规则：每个岗位会按设定的时间自动确认名单，负责人也可能提前确认；名单确认后退出岗位会被记录一次。': 'Withdrawal rules: each position’s roster is confirmed automatically at the set time, and the organizer may confirm it earlier. Withdrawing after the roster is confirmed goes on your record.',
   '随岗位的报名产生': 'Added with your position sign-up',
-  '随岗位的报名产生；不能参加请到活动页请假': 'Added with your position sign-up. If you can’t attend, report an absence on the activity page.',
+  '请假': 'Report absence',
   '参与活动数': 'Activities',
   '有岗位共 {0} 个时段，需全部参加': 'A position here has {0} time slots; attend all of them',
   '仅显示报名中的活动；岗位时段与所选时段重叠即列出': 'Open activities only. An activity is listed if any of its positions has a time slot in the selected slots.',
