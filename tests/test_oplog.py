@@ -286,7 +286,7 @@ def test_超过保留期的文件被定时任务删掉(db):
 @pytest.fixture
 def disk_full(monkeypatch):
     """假装磁盘只剩不到下限的空间。"""
-    locks._client.delete(f"yvruc:once:oplog:disk-alert:{date.today().isoformat()}")
+    locks._client.delete(f"yvruc:once:storage:disk-alert:{date.today().isoformat()}")
     monkeypatch.setattr(config, "OPLOG_MIN_FREE_BYTES", 1 << 62)
     monkeypatch.setattr(oplog, "_disk_checked_at", 0.0)
     yield

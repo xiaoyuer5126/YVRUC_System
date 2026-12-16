@@ -500,25 +500,13 @@ def _disk_has_room() -> bool:
 
 
 def _alert_disk_low(free: int) -> None:
-    """站内通知全体管理员。几个进程都会走到这里，用 Redis 占位保证每天只发一次。"""
-    from . import locks
+    """站内通知全体管理员，每天一次（和定时检查共用一个占位，见 storage.alert_disk_low）。"""
+    from . import storage
     from .database import SessionLocal
-    from .models import User
-    from .notify import notify
 
-    if not locks.claim_once(f"oplog:disk-alert:{date.today().isoformat()}",
-                            2 * 86400):
-        return
     db = SessionLocal()
     try:
-        admins = (db.query(User)
-                  .filter(User.roles.contains(["admin"])).all())
-        gb = free / 1024 ** 3
-        for u in admins:
-            if u.has_role("admin", real=True):
-                notify(db, u, "服务器磁盘空间不足",
-                       f"服务器磁盘只剩 {gb:.2f} GB，操作日志已暂停记录。"
-                       "请尽快清理磁盘，空间恢复后自动继续记录。")
+        storage.alert_disk_low(db, free)
         db.commit()
     except Exception:  # noqa: BLE001
         db.rollback()

@@ -211,7 +211,9 @@ ROUTE_PAGES = ("hours", "approvals", "feedback")
 # 查询串再把「我的反馈」弹窗打开。少了它，这条通知点开只是标已读。
 # 志愿反馈的处理端是「意见反馈」页的「志愿活动反馈」页签。
 ROUTE_QUERY_PAGES = {"feedback_mine": "/messages?feedback=mine",
-                     "vb_feedback": "/feedback?tab=volunteer"}
+                     "vb_feedback": "/feedback?tab=volunteer",
+                     # 磁盘与备份告警：平台设置的「存储与备份」页签
+                     "storage": "/settings?tab=storage"}
 # route="manage"：发给活动管理者的，进活动管理页；data.tab 指定直接打开哪个页签
 MANAGE_TABS = ("tree", "roster", "hours", "review")
 

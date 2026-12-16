@@ -207,3 +207,25 @@ def test_资料库卷只同步最近一份_不进每份备份(dirs):
     assert sorted(p.name for p in lib.iterdir() if p.is_file()) == ["a.jpg", "c.png"]
     assert (lib / "a.jpg").read_bytes() == b"photo-a"
     assert (lib / ".thumbs" / "a.jpg").is_file()
+
+
+def test_备完写状态给后端读(dirs, tmp_path):
+    """status.json 列出现有备份（新的在前）、资料库那一份、磁盘，并沿用上次的每日备份结果。"""
+    root, data = dirs
+    status_dir = tmp_path / "status"
+    (data / "library" / "abc.jpg").write_bytes(b"x" * 10)
+    job.make_backup("daily", root=root, now=datetime(2026, 12, 15, 3, 0), with_db=False)
+    job.make_backup("manual", root=root, now=datetime(2026, 12, 16, 10, 0), with_db=False)
+    job.write_status(root, status_dir, daily={"at": "2026-12-15T03:00:00", "ok": True,
+                                               "seconds": 5})
+    s = json.loads((status_dir / job.STATUS_FILE).read_text())
+    assert [b["name"] for b in s["backups"]] == ["2026-12-16_1000_manual", "2026-12-15_0300_daily"]
+    assert s["backups"][0]["kind"] == "manual" and s["backups"][0]["database"] is False
+    assert s["backups"][0]["bytes"] > 0
+    assert s["mirrors"]["library-latest"]["bytes"] == 10
+    assert s["disk"]["free"] > 0
+    assert s["last_daily"]["ok"] is True
+
+    # 手动备份后再写一次：每日备份的结果不给就沿用上次的
+    job.write_status(root, status_dir)
+    assert json.loads((status_dir / job.STATUS_FILE).read_text())["last_daily"]["seconds"] == 5
