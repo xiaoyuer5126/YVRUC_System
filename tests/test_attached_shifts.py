@@ -586,10 +586,10 @@ def test_服务岗位写法_待分配与多个岗位(db, act_with_positions, tak
     db.add(holder)
     u = student_row(db, take_student())
     db.add_all([
-        Enrollment(id=uid("e"), shift_id=g.id, user_id=u.id,
-                   position_id=east.id, status="enrolled"),
-        Enrollment(id=uid("e"), shift_id=batch.id, user_id=u.id,
-                   position_id=holder.id, status="enrolled"),
+        Enrollment(id=uid("e"), activity_id=act.id, shift_id=g.id,
+                   user_id=u.id, position_id=east.id, status="enrolled"),
+        Enrollment(id=uid("e"), activity_id=act.id, shift_id=batch.id,
+                   user_id=u.id, position_id=holder.id, status="enrolled"),
     ])
     db.commit()
 

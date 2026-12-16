@@ -72,7 +72,8 @@ test('管理者看得到谁请了培训假、为什么，签到面板岗位列�
 
   await page.goto(`/manage/${id}?tab=checkin`)
   // 场次下拉按开始时间排：培训在东门引导前面，大屏默认就是它
-  await page.locator('.toolbar .el-select').first().click()
+  await page.locator('.toolbar').filter({ hasText: '大屏显示' })
+    .locator('.el-select').first().click()
   const opts = page.locator('.el-select-dropdown:visible .el-select-dropdown__item')
   await expect(opts.first()).toContainText(TRAIN)
   await expect(opts.nth(1)).toContainText('东门引导')
