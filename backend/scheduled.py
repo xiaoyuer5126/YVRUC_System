@@ -890,7 +890,7 @@ def release_stale_edit_locks(db: OrmSession) -> int:
     管理者点了「调整岗位」转头去开会，学生一下午都报不了名，而这件事
     没有任何外部表现——除了学生以为活动黄了。
     """
-    from .routers.materials import drop_orphan_materials
+    from .library import prune_posts
 
     deadline = now() - timedelta(hours=rules.EDIT_LOCK_HOURS)
     # 行锁同「保存并发布」（staff_activities.finish_editing）：管理者恰好这时
@@ -906,7 +906,7 @@ def release_stale_edit_locks(db: OrmSession) -> int:
         act.editing_since = None
         act.editing_by = None
         act.editing_snapshot = None
-        drop_orphan_materials(db, act.id)
+        prune_posts(db, act.id)
         # 改到一半的东西也已经生效了：和「保存并发布」一样按人告诉志愿者
         if not act.is_unpublished():
             notify_edit_changes(db, act, since)

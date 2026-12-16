@@ -28,7 +28,7 @@ from backend.models import (Activity, ActivityManager, Application, Attachment,
 from backend.notify import (notify_checkin, notify_edit_changes,
                             notify_enrolled)
 from conftest import mk_shift
-from conftest import ADMIN, POSITION_TEXT, login, student_row
+from conftest import ADMIN, POSITION_TEXT, add_position_material, login, student_row
 
 
 @contextmanager
@@ -100,9 +100,7 @@ def build(db, take_student, per_shift: int, title: str = "") -> dict:
                          **POSITION_TEXT)
             db.add(p)
             db.flush()          # 报名记录外键指向岗位，先落岗位
-            db.add(Attachment(id=uid("att"), owner_type="position",
-                              owner_id=p.id, activity_id=act.id, kind="link",
-                              title="手册", url="https://v.ruc.edu.cn/x"))
+            add_position_material(db, act.id, [p.id], title="手册")
             first_pos = first_pos or p
             if i % 2 == 0:
                 u = student_row(db, take_student())

@@ -332,9 +332,10 @@ def _old_shape(session):
                              position_name="乙", time_text="第一段",
                              shift_id=g.id, period_id=periods[0].id,
                              position_id=moved_b.id))
-    session.add(Attachment(id=uid("att"), owner_type="shift", owner_id=g.id,
-                           activity_id=act.id, kind="link", title="场地图",
-                           url="https://v.ruc.edu.cn/x"))
+    # 附件表后来也加过列（资料库那几列），按旧库里有的列插
+    old_row(session, Attachment, id=uid("att"), owner_type="shift", owner_id=g.id,
+            activity_id=act.id, kind="link", title="场地图",
+            url="https://v.ruc.edu.cn/x")
     session.commit()
     return {"activity": act.id, "shift": g.id, "periods": [p.id for p in periods],
             "spans": [(p.start_time, p.end_time) for p in periods],
@@ -459,10 +460,14 @@ def test_迁移_场次级材料与条件地点收口到岗位(split_result):
     session, ids = split_result
     shifts = _shifts_of(session, ids["activity"])
 
-    owners = [a.owner_id for a in session.query(Attachment).filter(
-        Attachment.owner_type == "shift").all()]
-    assert sorted(owners) == sorted(g.id for g in shifts.values()), \
-        "挂在场次上的学习材料复制给每个新场次"
+    # 0024 把场次上的材料复制给每个新场次，0036 再把它们并进活动资料库：
+    # 每份对它那个场次的岗位可见
+    rows = session.query(Attachment).filter(
+        Attachment.activity_id == ids["activity"]).all()
+    assert {a.owner_type for a in rows} == {"library"}
+    seen = sorted(p for a in rows for p in a.visible_posts)
+    assert seen == sorted(p.id for g in shifts.values() for p in g.positions), \
+        "挂在场次上的学习材料复制给每个新场次，各自对那个岗位可见"
 
     for g in shifts.values():
         assert g.requirement_tags == {} and g.location == ""
@@ -516,3 +521,65 @@ def test_迁移_单岗位场次的旧场次名改成岗位名():
         with Session(eng) as session:
             assert session.get(Shift, ids[0]).name == "志愿者裁判"
             assert session.get(Shift, ids[1]).name == "统一分配组"
+
+
+# ================== 0036：岗位学习材料并进活动资料库 ==================
+
+def test_迁移_岗位学习材料并进资料库_文件不动():
+    """挂在岗位上的材料搬进「岗位学习材料」文件夹，对原岗位可见；岗位删掉了的
+    改成仅管理者，不删；问卷附件这类别的记录不动。存盘文件名不变。"""
+    from datetime import timedelta
+
+    from sqlalchemy.orm import Session
+
+    from backend.models import (Activity, Attachment, LibraryFolder, Position,
+                                Shift, now, uid)
+
+    with scratch_db("library") as eng:
+        upgrade_to(eng, "0035")
+        with Session(eng) as session:
+            u = old_user(session, id=uid("u"), student_id="7200001", name="资料",
+                         user_type="student", roles=["student"])
+            session.flush()
+            base = now().replace(microsecond=0) + timedelta(days=20)
+            act = old_row(session, Activity, id=uid("act"), title="资料库迁移",
+                          intro="x", location="世纪馆",
+                          contacts=[{"name": "王", "phone": "13900000000"}],
+                          contact_group_qr="x", status="published",
+                          reg_start=base - timedelta(days=10),
+                          reg_end=base - timedelta(days=1), created_by=u.id,
+                          auto_publish=True)
+            g = old_row(session, Shift, id=uid("g"), activity_id=act.id,
+                        name="引导", mode="pick", kind="service", sort=0)
+            p = old_row(session, Position, id=uid("p"), shift_id=g.id,
+                        name="引导", quota=2, sort=0)
+            mat = old_row(session, Attachment, id=uid("att"), owner_type="position",
+                          owner_id=p.id, activity_id=act.id, kind="file",
+                          title="手册.pdf", stored_name="abc.pdf", size=3)
+            gone = old_row(session, Attachment, id=uid("att"),
+                           owner_type="position", owner_id="p_deleted",
+                           activity_id=act.id, kind="link", title="旧链接",
+                           url="https://v.ruc.edu.cn/x")
+            other = old_row(session, Attachment, id=uid("att"),
+                            owner_type="application", owner_id=u.id,
+                            activity_id=act.id, kind="file", title="答卷.pdf",
+                            stored_name="def.pdf", size=3)
+            session.commit()
+            ids = (act.id, p.id, mat.id, gone.id, other.id)
+        migrate.upgrade(eng)
+        with Session(eng) as session:
+            aid, pid, mat_id, gone_id, other_id = ids
+            [folder] = session.query(LibraryFolder).filter(
+                LibraryFolder.activity_id == aid).all()
+            assert (folder.name, folder.system) == ("岗位学习材料", "position")
+            m = session.get(Attachment, mat_id)
+            assert (m.owner_type, m.owner_id, m.folder_id) == ("library", aid, folder.id)
+            assert (m.visibility, m.visible_posts) == ("posts", [pid])
+            assert m.stored_name == "abc.pdf" and not m.by_volunteer
+            g2 = session.get(Attachment, gone_id)
+            assert (g2.owner_type, g2.visibility, g2.visible_posts) == \
+                ("library", "admin", [])
+            o = session.get(Attachment, other_id)
+            assert (o.owner_type, o.folder_id, o.visibility) == ("application", None, "")
+            act = session.get(Activity, aid)
+            assert act.lib_upload_on is False and act.lib_upload_posts == []

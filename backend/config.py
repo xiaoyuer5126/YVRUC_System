@@ -54,6 +54,12 @@ check_data_dir(DATA_DIR, Path(__file__).resolve().parent)
 # 谁能看不由目录决定，由各接口自己的鉴权判断（见 routers/materials.py）。
 # 文件名是内容的指纹，同内容只存一份、几条记录共用（见 filestore）。
 MATERIAL_DIR = DATA_DIR / "files"
+# 活动资料库新传的文件单放一个目录一个卷（yvruc_library）：志愿者传的照片多、
+# 体积大，备份时只同步最近一份（见 backup/job.py），不跟着 files 每天整份打包。
+# 存盘名带 lib/ 前缀，和 files 里的文件分开去重、分开数引用（见 filestore.path_of）
+LIBRARY_DIR = DATA_DIR / "library"
+# 资料库图片的缩略图：放在资料库卷里的点开头目录，随时能从原图重新生成，备份时跳过
+LIBRARY_THUMB_DIR = LIBRARY_DIR / ".thumbs"
 
 # —— 基础设施 ——
 DATABASE_URL = os.environ["YVRUC_DATABASE_URL"]
@@ -472,6 +478,14 @@ VB_REMIND_HOUR = _env_int("YVRUC_VB_REMIND_HOUR", 9)
 # 学习材料单文件上限。文档自己存，视频走链接——自托管大视频要分片上传、
 # 断点续传和对象存储，代价远超收益。
 MAX_MATERIAL_BYTES = _env_int("YVRUC_MAX_MATERIAL_MB", 50) * 1024 * 1024
+
+# 活动资料库（2026-12-16 马霄宇定）：每个活动总共 1GB；志愿者每份不超过 10MB、
+# 每人每个活动最多 10 份，类型不限、不压缩；管理者每份上限同学习材料。
+# 服务器剩余空间低于 1GB 时暂停一切资料库上传，给数据库和备份留余地。
+LIBRARY_ACTIVITY_BYTES = 1024 * 1024 * 1024
+LIBRARY_VOL_FILE_BYTES = 10 * 1024 * 1024
+LIBRARY_VOL_MAX_FILES = 10
+LIBRARY_MIN_FREE_BYTES = 1024 * 1024 * 1024
 
 # 意见反馈：正文字数、每条截图张数与单张大小、每人每小时条数。
 # 截图比答疑群二维码（2MB）大：手机原图截屏动辄两三兆，卡在 2MB 大半传不上

@@ -1,51 +1,28 @@
-"""学习材料：场次/岗位下的培训文档与视频链接。
+"""上传件的下载，和发通知时附带的文件。
 
-文档自己存（上限见 config.MAX_MATERIAL_BYTES），视频走链接——自托管大视频要
-分片上传、断点续传和对象存储，代价远超收益，指向学校平台或网盘即可。
+这里管的是不归别的接口管的那几类附件：问卷附件、立项书/结项书与模板、平台公告
+附件、通知附件。活动资料库（培训材料、岗位学习材料、志愿者传的照片）在
+routers/library.py，有自己的下载和判权。
 """
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session as OrmSession
 
 from .. import config, downloads, filestore
-from ..audit import log as audit_log
 from ..database import db_session
 from ..deps import current_user_download, require_manager
 from ..liaison import SLOTS as PROJECT_SLOTS
-from ..models import Activity, Attachment, Notification, Position, User, uid
+from ..models import Activity, Attachment, Notification, User, uid
 from ..perm import ensure_activity_manager, is_activity_manager
 from .activities import is_public
-from ..stage import ensure_not_finished
 
 router = APIRouter(prefix="/api", tags=["materials"])
 
 MATERIAL_DIR = config.MATERIAL_DIR
-# 这条接口管的材料只挂在岗位上（上传/加链接也只认 position）。其余 owner_type
-# 各有自己的写入方：问卷附件 application、反馈截图 feedback、领取凭证 claim_proof/
-# claim_photo、签到二维码、立项书/结项书（PROJECT_SLOTS）、模板 template、
-# 通知附件 notify（upload_notify_file）。
-MATERIAL_OWNER_TYPES = frozenset({"position"})
 
-
-def drop_orphan_materials(db: OrmSession, activity_id: str) -> int:
-    """删掉本活动里岗位已经不在了的学习材料记录，文件交给保留期（见 filestore）。
-
-    删岗位、删场次时不当场删材料：编辑态里删了岗位还能「放弃改动」，岗位按原
-    编号还原，材料要还挂在上面。所以等编辑态结束（保存发布、超时解冻）、或者
-    活动没在编辑态时再清。不提交事务。
-    """
-    db.flush()
-    rows = (db.query(Attachment)
-            .filter(Attachment.activity_id == activity_id,
-                    Attachment.owner_type.in_(MATERIAL_OWNER_TYPES),
-                    ~Attachment.owner_id.in_(db.query(Position.id)))
-            .all())
-    return filestore.drop_attachments(db, rows)
 EXT_TYPES = {
     "pdf": "application/pdf",
     "doc": "application/msword",
@@ -73,20 +50,9 @@ def is_video(data: bytes) -> bool:
     return data[4:8] in (b"ftyp", b"moov", b"mdat", b"wide", b"free")
 
 
-def _owner(db: OrmSession, owner_type: str, owner_id: str) -> tuple[str, str]:
-    """校验挂载对象存在，返回 (activity_id, 展示名)。材料只挂在岗位上：
-    培训内容是按岗位讲的，场次这一层没有自己的材料。"""
-    if owner_type == "position":
-        row = db.get(Position, owner_id)
-        if row is None:
-            raise HTTPException(404, "岗位不存在")
-        return row.shift.activity_id, row.name
-    raise HTTPException(400, "学习材料只能挂在岗位上")
-
-
 async def _store(db: OrmSession, file: UploadFile,
                  hint: str = "") -> tuple[str, bytes]:
-    """校验类型和大小后存进 MATERIAL_DIR（同内容只存一份），返回 (存盘文件名, 内容)。"""
+    """校验类型和大小后存进 config.MATERIAL_DIR（同内容只存一份），返回 (存盘文件名, 内容)。"""
     ext = Path(file.filename or "").suffix.lower().lstrip(".")
     if ext not in EXT_TYPES:
         raise HTTPException(400, f"不支持的文件类型（可上传 "
@@ -96,87 +62,6 @@ async def _store(db: OrmSession, file: UploadFile,
         limit = config.MAX_MATERIAL_BYTES // (1024 * 1024)
         raise HTTPException(400, f"文件不能超过 {limit}MB{hint}")
     return filestore.store(db, data, ext), data
-
-
-@router.post("/staff/materials")
-async def upload_material(owner_type: str = Form(...), owner_id: str = Form(...),
-                          title: str = Form(""), file: UploadFile = File(...),
-                          db: OrmSession = Depends(db_session),
-                          user: User = Depends(require_manager)):
-    activity_id, owner_name = _owner(db, owner_type, owner_id)
-    ensure_activity_manager(db, user, activity_id)
-    ensure_not_finished(db.get(Activity, activity_id))
-
-    stored, data = await _store(db, file, "；视频请改用「添加链接」")
-
-    row = Attachment(id=uid("att"), owner_type=owner_type, owner_id=owner_id,
-                     activity_id=activity_id, kind="file",
-                     title=(title.strip() or file.filename or stored)[:160],
-                     stored_name=stored, size=len(data), uploaded_by=user.id)
-    db.add(row)
-    audit_log(db, actor=user, action="material", target_type="material",
-              target_id=row.id, target_label=f"{owner_name}·{row.title}",
-              activity_id=activity_id,
-              summary=f"上传学习材料《{row.title}》（{len(data) // 1024} KB）",
-              visible=True)
-    db.commit()
-    return {"id": row.id, "title": row.title, "size": row.size}
-
-
-class LinkBody(BaseModel):
-    owner_type: str
-    owner_id: str
-    title: str
-    url: str
-
-
-@router.post("/staff/materials/link")
-def add_link(body: LinkBody, db: OrmSession = Depends(db_session),
-             user: User = Depends(require_manager)):
-    activity_id, owner_name = _owner(db, body.owner_type, body.owner_id)
-    ensure_activity_manager(db, user, activity_id)
-    ensure_not_finished(db.get(Activity, activity_id))
-    url = body.url.strip()
-    if not re.match(r"^https?://", url):
-        raise HTTPException(400, "链接必须以 http:// 或 https:// 开头")
-    if not body.title.strip():
-        raise HTTPException(400, "请填写材料名称")
-    row = Attachment(id=uid("att"), owner_type=body.owner_type,
-                     owner_id=body.owner_id, activity_id=activity_id,
-                     kind="link", title=body.title.strip()[:160],
-                     url=url[:512], uploaded_by=user.id)
-    db.add(row)
-    audit_log(db, actor=user, action="material", target_type="material",
-              target_id=row.id, target_label=f"{owner_name}·{row.title}",
-              activity_id=activity_id,
-              summary=f"添加学习材料链接《{row.title}》",
-              visible=True)
-    db.commit()
-    return {"id": row.id, "title": row.title}
-
-
-@router.delete("/staff/materials/{material_id}")
-def delete_material(material_id: str, db: OrmSession = Depends(db_session),
-                    user: User = Depends(require_manager)):
-    row = db.get(Attachment, material_id)
-    # 只删学习材料：挂在岗位上的。别的 owner_type 都各有归属和接口——问卷附件
-    # 是报名者自己传的、反馈截图归提交人、领取凭证归本人、立项书/结项书一格只能
-    # 换不能空。从这条接口删会删掉别人的东西，模板类不带活动还会直接报错。
-    if row is None or row.owner_type not in MATERIAL_OWNER_TYPES:
-        raise HTTPException(404, "材料不存在")
-    ensure_activity_manager(db, user, row.activity_id)
-    ensure_not_finished(db.get(Activity, row.activity_id))
-    # 同一个文件可能被好几条记录共用（同内容上传、复制岗位）：没有记录再指着
-    # 它、过了保留期才删文件，见 filestore
-    if row.kind == "file":
-        filestore.release(db, row.stored_name)
-    title, activity_id = row.title, row.activity_id
-    db.delete(row)
-    audit_log(db, actor=user, action="material", target_type="material",
-              target_id=material_id, target_label=title,
-              activity_id=activity_id, summary=f"删除学习材料《{title}》")
-    db.commit()
-    return {"ok": True}
 
 
 @router.post("/staff/activities/{activity_id}/notify-files")
@@ -214,14 +99,14 @@ def _received(db: OrmSession, user: User, row: Attachment) -> bool:
 @router.get("/materials/{material_id}")
 def download_material(material_id: str, db: OrmSession = Depends(db_session),
                       user: User = Depends(current_user_download)):
-    """志愿者下载培训材料。
+    """下载问卷附件、立项书与模板、公告附件、通知附件。
 
     走 current_user_download：这是 <a href> 直链，凭下载票据认人。
-    登录即可下载——材料本身就是发给报名者看的；但筹备中的活动整体不对外，
-    它的材料也不能漏出去。
+    筹备中的活动整体不对外，它的附件也不能漏出去。
     """
     row = db.get(Attachment, material_id)
-    if row is None or row.kind != "file":
+    # 活动资料按可见范围判权，只走 /api/library/{id}，这里不给
+    if row is None or row.kind != "file" or row.owner_type == "library":
         raise HTTPException(404, "材料不存在")
     # 活动公开之前（草稿、审批中、待发布）它的材料也不对外：
     # 只按 draft 判断的话，交上去等审批的那一段时间材料就漏出去了
@@ -250,7 +135,7 @@ def download_material(material_id: str, db: OrmSession = Depends(db_session),
     if row.owner_type == "application" and row.uploaded_by != user.id \
             and not is_activity_manager(db, user, row.activity_id):
         raise HTTPException(404, "材料不存在")
-    path = MATERIAL_DIR / row.stored_name
+    path = filestore.path_of(row.stored_name)
     if not path.is_file():
         raise HTTPException(404, "文件已丢失，请联系负责人重新上传")
     ext = row.stored_name.rsplit(".", 1)[-1]

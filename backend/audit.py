@@ -77,6 +77,7 @@ ACTION_LABELS = {
     "expire": "人员变动",
     "excuse": "人员变动", "unexcuse": "人员变动",
     "material": "材料上传",
+    "library": "活动资料",
     "announcement": "平台公告",
     "submit": "提交审批", "approve": "审批通过", "reject": "审批驳回",
     "view_team": "查看组员",

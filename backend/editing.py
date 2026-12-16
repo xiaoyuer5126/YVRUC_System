@@ -19,7 +19,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session as OrmSession
 
 from .enroll_logic import conflict_pairs, set_conflict_pairs
-from .models import (Activity, Attachment, CheckinTask, Enrollment,
+from .models import (Activity, CheckinTask, Enrollment,
                      FormQuestion, Position, Shift, ShiftPeriod, parse_local_dt)
 
 # 编辑期间能改、放弃时要还原的活动字段
@@ -42,11 +42,6 @@ _POSITION_KEYS = ("name", "location", "quota", "waitlist_quota",
                   "attire_note", "pay_optional", "pay_note", "group_name",
                   "is_placeholder", "sort")
 
-# 学习材料只存「原来有哪几份」：还原时删掉编辑期间新加的，删过的拦下
-_ATTACHMENT_KEYS = ("owner_type", "owner_id", "kind", "title", "stored_name",
-                    "size", "url", "uploaded_by")
-
-
 def _dt_text(value: datetime | None) -> str:
     """时间存成串。带上秒和微秒：还原时按分钟截断，场次就被悄悄挪了几秒。"""
     return value.isoformat() if value else ""
@@ -61,11 +56,6 @@ def snapshot(db: OrmSession, act: Activity) -> dict:
     return {
         "activity": fields,
         "shifts": [_shift_snapshot(g) for g in act.shifts],
-        "attachments": [
-            {k: deepcopy(getattr(a, k)) for k in _ATTACHMENT_KEYS}
-            | {"id": a.id, "activity_id": a.activity_id}
-            for a in _attachments(db, act.id)
-        ],
         # 题目本身发布后改不了，但删岗位、开放选岗会顺手修剪它们圈的岗位
         "questions": {q.id: list(q.applies_to_positions or [])
                       for q in db.query(FormQuestion)
@@ -91,13 +81,6 @@ def _shift_snapshot(g: Shift) -> dict:
     }
 
 
-def _attachments(db: OrmSession, activity_id: str) -> list[Attachment]:
-    """学习材料挂岗位（owner_type=position）。问卷附件、通知附件另有归属。"""
-    return (db.query(Attachment)
-            .filter(Attachment.activity_id == activity_id,
-                    Attachment.owner_type == "position").all())
-
-
 # ======================= 拦下的理由 =======================
 
 def _check(db: OrmSession, act: Activity, snap: dict) -> None:
@@ -109,7 +92,6 @@ def _check(db: OrmSession, act: Activity, snap: dict) -> None:
             409, "调整期间删掉的场次上还有报名记录，它们已经跟着一起清掉了，"
                  "放弃改动也找不回来；请手动把场次和名单补回来，或保存发布")
     _check_title(db, act, snap["activity"])
-    _check_attachments(db, act, snap["attachments"])
     shifts = {g.id: g for g in act.shifts}
     for row in snap["shifts"]:
         g = shifts.get(row["id"])
@@ -137,16 +119,6 @@ def _check_title(db: OrmSession, act: Activity, fields: dict) -> None:
         raise HTTPException(
             409, f"活动名称在这段时间里被别的活动用了「{title}」，"
                  f"放弃改动还原不回去；请先改名，或保存发布")
-
-
-def _check_attachments(db: OrmSession, act: Activity, rows: list[dict]) -> None:
-    now_ids = {a.id for a in _attachments(db, act.id)}
-    missing = {r["id"]: r for r in rows if r["id"] not in now_ids}
-    if missing:
-        first = next(iter(missing.values()))
-        raise HTTPException(
-            409, f"调整期间删掉了《{first['title']}》等 {len(missing)} 份学习材料，"
-                 f"删除时记录已经清掉，放弃改动找不回来；请重新上传，或保存发布")
 
 
 def _check_positions(db: OrmSession, g: Shift, rows: list[dict],
@@ -185,7 +157,6 @@ def restore(db: OrmSession, act: Activity, snap: dict) -> int:
     restored += _restore_shifts(db, act, snap["shifts"])
     restored += _restore_questions(db, act, snap["questions"])
     restored += _restore_conflicts(db, act, snap["conflicts"])
-    restored += _restore_attachments(db, act, snap["attachments"])
     db.flush()
     return restored
 
@@ -311,17 +282,3 @@ def _restore_questions(db: OrmSession, act: Activity, rows: dict) -> int:
     return changed
 
 
-def _restore_attachments(db: OrmSession, act: Activity, rows: list[dict]) -> int:
-    from . import filestore
-
-    keep = {r["id"] for r in rows}
-    changed = 0
-    for a in _attachments(db, act.id):
-        if a.id in keep:
-            continue
-        # 编辑期间新加的：记录撤掉，文件交给保留期，与删除材料时一致
-        if a.kind == "file":
-            filestore.release(db, a.stored_name)
-        db.delete(a)
-        changed += 1
-    return changed

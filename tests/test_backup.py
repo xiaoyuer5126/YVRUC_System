@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
@@ -62,7 +63,7 @@ def test_到点且今天还没备才备():
 @pytest.fixture
 def dirs(tmp_path, monkeypatch):
     data = tmp_path / "data"
-    for vol in job.VOLUMES:
+    for vol in (*job.VOLUMES, *job.MIRRORS):
         (data / vol).mkdir(parents=True)
     root = tmp_path / "backups"
     root.mkdir()
@@ -167,3 +168,42 @@ def test_不认识的文件夹不动(dirs):
 def test_连接串转成_pg_dump_认的写法(monkeypatch):
     monkeypatch.setenv("YVRUC_DATABASE_URL", "postgresql+psycopg://u:p@db.ruc.edu.cn:5432/yvruc?sslmode=require")
     assert job.libpq_url() == "postgresql://u:p@db.ruc.edu.cn:5432/yvruc?sslmode=require"
+
+
+def test_资料库卷只同步最近一份_不进每份备份(dirs):
+    """资料库卷不打包进每份备份，只同步到 library-latest：新增的拷过去，卷里删掉的
+    这里也删掉，缩略图这类点开头的不同步。恢复时照它拷回去。"""
+    root, data = dirs
+    lib = data / "library"
+    (lib / "a.jpg").write_bytes(b"photo-a")
+    (lib / "b.pdf").write_bytes(b"pdf-b")
+    (lib / ".thumbs").mkdir()
+    (lib / ".thumbs" / "a.jpg").write_bytes(b"thumb")
+
+    first = job.make_backup("manual", root=root, now=datetime(2026, 12, 16, 10, 0),
+                            with_db=False)
+    mirror = root / "library-latest"
+    assert sorted(p.name for p in mirror.iterdir()) == ["a.jpg", "b.pdf"]
+    assert not (first / "library.tar.gz").exists()
+    manifest = json.loads((first / "manifest.json").read_text())
+    assert manifest["mirrors"]["library-latest"]["copied"] == 2
+
+    # 第二天：删了一份、新传一份。只拷新的那一份，删掉的从镜像里也删掉
+    (lib / "b.pdf").unlink()
+    (lib / "c.png").write_bytes(b"png-c")
+    second = job.make_backup("manual", root=root, now=datetime(2026, 12, 17, 10, 0),
+                             with_db=False)
+    manifest = json.loads((second / "manifest.json").read_text())
+    assert manifest["mirrors"]["library-latest"] == {
+        "copied": 1, "removed": 1, "bytes": len(b"photo-a") + len(b"png-c")}
+    assert sorted(p.name for p in mirror.iterdir()) == ["a.jpg", "c.png"]
+    # list 不把镜像当成一份备份
+    assert [n for n, _, _ in job.list_backups(root)] == [first.name, second.name]
+
+    # 卷丢了一份、多了一份没同步的：恢复成镜像的样子，缩略图不动
+    (lib / "a.jpg").unlink()
+    (lib / "d.txt").write_bytes(b"later")
+    job.restore(second.name, "files", root=root)
+    assert sorted(p.name for p in lib.iterdir() if p.is_file()) == ["a.jpg", "c.png"]
+    assert (lib / "a.jpg").read_bytes() == b"photo-a"
+    assert (lib / ".thumbs" / "a.jpg").is_file()

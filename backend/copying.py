@@ -1,11 +1,13 @@
 """复制活动 / 批量复制岗位。
 
 多天活动、每年重办的固定活动，岗位表几乎一模一样，一个个重建既慢又容易漏。
-复制**只带结构**：活动信息、场次、岗位、岗位冲突、学习材料。报名、签到、时长、留痕、
-管理者名单一概不带——那些属于上一次活动，跟着复制过来就是脏数据。
+复制**只带结构**：活动信息、场次、岗位、岗位冲突、岗位学习材料。报名、签到、时长、
+留痕、管理者名单、活动资料库里别的资料一概不带——那些属于上一次活动，跟着复制
+过来就是脏数据。
 
-学习材料只新建记录、和原岗位共用同一个物理文件（见 filestore）：文件要等
-没有任何记录指着它才删，删原岗位的材料不会让副本打不开。
+岗位学习材料在活动资料库的「岗位学习材料」文件夹里（见 library）。同一活动里
+复制岗位，是让新岗位也看得到原岗位的那几份；复制整个活动，是在新活动里新建
+记录、和原记录共用同一个物理文件（见 filestore）。
 """
 from __future__ import annotations
 
@@ -13,32 +15,11 @@ from datetime import timedelta
 
 from sqlalchemy.orm import Session as OrmSession
 
-from . import filestore
+from . import library
 from .enroll_logic import conflict_pairs, pair_key
-from .models import (Activity, ActivityManager, Attachment, FormQuestion,
+from .models import (Activity, ActivityManager, FormQuestion,
                      Position, Shift, ShiftConflict, ShiftPeriod, User, iso,
                      parse_local_dt, uid)
-
-
-def copy_attachments(db: OrmSession, src_type: str, src_id: str,
-                      dst_id: str, activity_id: str, operator: User) -> int:
-    rows = (db.query(Attachment)
-            .filter(Attachment.owner_type == src_type,
-                    Attachment.owner_id == src_id).all())
-    # 先按文件名顺序把锁拿齐，两个请求同时复制同一批材料时不会互相等成死锁
-    for name in sorted({a.stored_name for a in rows if a.kind == "file"}):
-        filestore.share(db, name)
-    n = 0
-    for a in rows:
-        # share 拿着文件锁直到本事务提交：这期间原记录被删，也删不掉这个文件
-        if a.kind == "file" and not filestore.share(db, a.stored_name):
-            continue          # 原件已丢，跳过而不是复制出一条死记录
-        db.add(Attachment(id=uid("att"), owner_type=src_type, owner_id=dst_id,
-                          activity_id=activity_id, kind=a.kind, title=a.title,
-                          stored_name=a.stored_name, size=a.size, url=a.url,
-                          uploaded_by=operator.id))
-        n += 1
-    return n
 
 
 def copy_position(db: OrmSession, src: Position, target: Shift,
@@ -59,8 +40,9 @@ def copy_position(db: OrmSession, src: Position, target: Shift,
                  is_placeholder=src.is_placeholder, sort=sort)
     db.add(p)
     db.flush()
-    copy_attachments(db, "position", src.id, p.id,
-                     target.activity_id, operator)
+    # 复制整个活动时，岗位学习材料等全部岗位复制完再一起带（见 copy_activity）
+    if target.activity_id == src.shift.activity_id:
+        library.share_posts(db, target.activity_id, src.id, p.id)
     return p
 
 
@@ -152,6 +134,7 @@ def copy_activity(db: OrmSession, src: Activity, operator: User, *,
             db.add(ShiftConflict(id=uid("sc"), activity_id=act.id,
                                  shift_a_id=na, shift_b_id=nb,
                                  created_by=operator.id))
+    library.copy_position_materials(db, src.id, act.id, all_positions, operator.id)
     # 培训/彩排挂在整个活动上，等全部岗位复制完再建，要叫的岗位才换得成新 id
     for t in src.trainings():
         clone(t, all_positions)

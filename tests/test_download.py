@@ -23,15 +23,11 @@ def _names(resp) -> tuple[str, str]:
 
 def test_材料下载的文件名有普通写法兜底(client, admin, enrolled_activity):
     act, shift, _u = enrolled_activity
-    r = client.post("/api/staff/materials", headers=admin,
-                    data={"owner_type": "position",
-                          "owner_id": shift.positions[0].id,
-                          "title": "岗前培训手册.pdf"},
-                    files={"file": ("培训.pdf", io.BytesIO(b"x" * 8),
-                                    "application/pdf")})
+    from conftest import upload_library
+    r = upload_library(client, admin, act.id, [("岗前培训手册.pdf", b"x" * 8)])
     assert r.status_code == 200, r.text
 
-    r = client.get(dl_url(client, admin, f"/api/materials/{r.json()['id']}"))
+    r = client.get(dl_url(client, admin, f"/api/library/{r.json()['ids'][0]}"))
     assert r.status_code == 200
     plain, starred = _names(r)
     assert starred == "岗前培训手册.pdf"

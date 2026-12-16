@@ -101,6 +101,7 @@ const TAGS = {
   hours_approved: ['success', '时长核准'],
   hours_locked: ['success', '时长确认'],
   ack_reminder: ['warning', '待签收提醒'],
+  library_new: ['primary', '活动资料'],
   custom: ['info', '通知'],
 }
 const tagType = k => TAGS[k]?.[0] || 'info'

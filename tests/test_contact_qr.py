@@ -64,15 +64,19 @@ def test_compose_把_data_下每个目录都挂上了卷():
     mounts = dict(re.findall(r"^\s*-\s+([\w.-]+):(/app/data/[\w.-]+)\s*$",
                              text, re.M))          # 卷名 → 容器里的挂载点
     assert set(mounts.values()) == {"/app/data/files", "/app/data/tiles",
-                                    "/app/data/oplog"}
-    for d in (config.MATERIAL_DIR, config.TILE_CACHE_DIR, config.OPLOG_DIR):
+                                    "/app/data/oplog", "/app/data/library"}
+    for d in (config.MATERIAL_DIR, config.TILE_CACHE_DIR, config.OPLOG_DIR,
+              config.LIBRARY_DIR):
         target = "/app/data/" + str(d.relative_to(config.DATA_DIR))
         assert target in mounts.values(), f"{d} 没有对应的挂载"
     # 上传件只有一个卷，备份额外挂了它；名字处处一致：目录、卷名、备份包同名
     files_vol = next(v for v, t in mounts.items() if t == "/app/data/files")
     assert files_vol == f"yvruc_{config.MATERIAL_DIR.name}"
     backup = dict(re.findall(r"^\s*-\s+([\w.-]+):(/data/[\w.-]+)\s*$", text, re.M))
-    assert {d.rsplit("/", 1)[-1] for d in backup.values()} == set(job.VOLUMES)
+    assert {d.rsplit("/", 1)[-1] for d in backup.values()} == \
+        set(job.VOLUMES) | set(job.MIRRORS)
+    lib_vol = next(v for v, t in mounts.items() if t == "/app/data/library")
+    assert backup[lib_vol] == f"/data/{config.LIBRARY_DIR.name}"
     assert backup[files_vol] == f"/data/{config.MATERIAL_DIR.name}"
     # 合并掉的那两个卷不该再出现
     assert "yvruc_uploads" not in text and "yvruc_materials" not in text

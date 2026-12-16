@@ -95,6 +95,18 @@
            两块的合计高度跟着左边活动信息卡片走，冲突多了在卡片里滚。 -->
       <el-col :span="7">
         <div class="side-col" :style="sideColStyle">
+          <!-- 活动资料：正式报名的人才能打开；没报名、候补中的置灰 -->
+          <el-card v-if="!act.record_only" shadow="never" class="lib-entry"
+                   :class="{ locked: !act.library_open }" data-test="library-entry"
+                   @click="act.library_open && (libraryDlg = true)">
+            <div class="lib-entry-row">
+              <div class="lib-entry-text">
+                <b>{{ t('活动资料') }}</b>
+                <div class="dim">{{ act.library_open ? t('培训材料、活动照片等') : t('报名成功后可查看') }}</div>
+              </div>
+              <el-button v-if="act.library_open" size="small" type="primary" plain>{{ t('打开') }}</el-button>
+            </div>
+          </el-card>
           <el-card v-if="act.change_logs?.length" shadow="never" class="logs-card">
             <div class="logs-head">
               <b>{{ t('变更记录') }}</b>
@@ -329,6 +341,19 @@
       <div v-if="showPickRule" class="dim pick-rule">{{ PICK_RULE }}</div>
     </el-card>
 
+    <!-- 活动资料：手机上全屏 -->
+    <el-dialog v-if="act.library_open" v-model="libraryDlg" :fullscreen="narrow"
+               :show-close="!narrow" :width="narrow ? undefined : '960px'" class="lib-dialog"
+               append-to-body destroy-on-close>
+      <template #header>
+        <div class="lib-dlg-head">
+          <b>{{ t('活动资料') }}</b>
+          <el-button v-if="narrow" link type="primary" @click="libraryDlg = false">{{ t('关闭') }}</el-button>
+        </div>
+      </template>
+      <ActivityLibrary :activity-id="act.id" />
+    </el-dialog>
+
     <!-- 变更记录全文：卡片上只留标题行，字段改动都在这里看 -->
     <el-dialog v-model="logDialog" :title="t('变更记录')" width="560">
       <el-timeline v-if="act.change_logs?.length" style="padding-left:4px">
@@ -490,6 +515,7 @@ import ProfileDialog from '../components/ProfileDialog.vue'
 import GroupQrDialog from '../components/GroupQrDialog.vue'
 import ApplicationPanel from '../components/ApplicationPanel.vue'
 import MaterialList from '../components/MaterialList.vue'
+import ActivityLibrary from '../components/ActivityLibrary.vue'
 import QuestionFields from '../components/QuestionFields.vue'
 import RefreshBar from '../components/RefreshBar.vue'
 import PositionAction from '../components/PositionAction.vue'
@@ -873,6 +899,8 @@ const loadedAt = ref(0)
 
 // 变更记录全文的弹窗：右边卡片只留标题行，点「查看全部」到这里看
 const logDialog = ref(false)
+// 活动资料弹窗；从「新增活动资料」通知点进来（?library=1）时直接打开
+const libraryDlg = ref(false)
 
 /** 右栏两块的高度跟着左栏的活动信息卡片走：变更记录在上，时间冲突占剩下的
  * 高度并内部滚动。手机上两栏已经拉直，不限高（见样式里的 .side-col）。 */
@@ -917,7 +945,12 @@ async function load() {
   loadedAt.value = at
   const ms = d.opens_in_ms ?? d.opens_in * 1000
   opensAt.value = ms ? at + ms : 0
+  if (route.query.library && d.library_open && !libraryOpened) {
+    libraryOpened = true
+    libraryDlg.value = true
+  }
 }
+let libraryOpened = false
 onMounted(load)
 onMounted(loadRules)
 
@@ -1183,6 +1216,12 @@ const openProfileDialog = () => profileDialog.value.open(true)
 /* 右栏：变更记录只留标题行；时间冲突占剩下的高度，在这块里滚。
    两块合计的高度由脚本按左栏活动信息卡片算出来。 */
 .side-col { display: flex; flex-direction: column; gap: 12px; }
+.lib-entry { cursor: pointer; flex: none; }
+.lib-entry :deep(.el-card__body) { padding: 12px 16px; }
+.lib-entry.locked { cursor: not-allowed; opacity: 0.6; }
+.lib-entry-row { display: flex; align-items: center; gap: 12px; }
+.lib-entry-text { flex: 1; min-width: 0; }
+.lib-dlg-head { display: flex; align-items: center; justify-content: space-between; }
 .logs-card :deep(.el-card__body) { padding: 12px 16px; }
 .logs-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .conflict-wrap { flex: 1; min-height: 0; overflow: auto; }

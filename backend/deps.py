@@ -161,6 +161,8 @@ TRAINEE_DENIED_READS = {
     "export_activities_summary",
     # 角色名单：部门成员本来进不了角色管理页，同样点名
     "export_role_users",
+    # 活动资料打包下载：部门成员能逐个看、逐个下（下载记操作日志），整包不给
+    "staff_zip",
 }
 TRAINEE_READONLY = "TRAINEE_READONLY"
 

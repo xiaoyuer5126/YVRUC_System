@@ -9,11 +9,11 @@ import math
 from collections import defaultdict
 from datetime import datetime
 
-from sqlalchemy import case, func, or_
+from sqlalchemy import case, or_
 from sqlalchemy.orm import Session as OrmSession
 from sqlalchemy.orm.attributes import set_committed_value
 
-from . import pubcache, rules
+from . import library, pubcache, rules
 from .enroll_logic import (Occupancy, active_rows, reusable_answers, applies_to_shift, conflicts_among,
                            conflict_pairs, partners_of, shift_labels,
                            dedupe_conflicts,
@@ -243,6 +243,7 @@ def opens_in(act: Activity, t=None) -> int:
 #             application         报名后筛选：题目 + **我的**申请
 #             contact_group_qr    联络群二维码，只给管理者
 #             attire_issued       只给管理者（后台有没有服装台账）
+#             library_open        正式报名了才能打开活动资料（候补、待确认不算）
 #             manager / review_preview   路由里按人填
 #             subscribed          我订阅了报名开始提醒没有（广场卡片在路由里填）
 #   场次      my_enrollment       我的报名状态、候补名次、是否组长、确认期限
@@ -528,28 +529,6 @@ def _position_public(p: Position, g: Shift, siblings: list[Position],
     }
 
 
-def attachments_by_owner(db: OrmSession, owner_type: str,
-                         owner_ids: list[str]) -> dict[str, list[dict]]:
-    """一批 owner 的材料，一次查完：{owner_id: [材料…]}。
-
-    活动详情页要列十几个岗位的材料，各自去查的话就是十几条 SQL，而结果
-    往往还是空的。
-    """
-    ids = list(dict.fromkeys(owner_ids))
-    out: dict[str, list[dict]] = {i: [] for i in ids}
-    if not ids:
-        return out
-    rows = (db.query(Attachment)
-            .filter(Attachment.owner_type == owner_type,
-                    Attachment.owner_id.in_(ids))
-            .order_by(Attachment.created_at).all())
-    for a in rows:
-        out.setdefault(a.owner_id, []).append({
-            "id": a.id, "kind": a.kind, "title": a.title, "size": a.size,
-            "url": (a.url if a.kind == "link" else f"/api/materials/{a.id}")})
-    return out
-
-
 def answer_attachments(db: OrmSession, activity_id: str) -> dict[str, Attachment]:
     """这个活动里志愿者在报名问卷上传的全部文件，{附件 id: 附件}。
 
@@ -563,14 +542,11 @@ def answer_attachments(db: OrmSession, activity_id: str) -> dict[str, Attachment
                     Attachment.owner_type == "application").all()}
 
 
-def _material_counts(db: OrmSession, position_ids: list[str]) -> dict[str, int]:
-    """各岗位有几份材料，一条分组查询（公共部分只要数量，不要列表）。"""
-    if not position_ids:
-        return {}
-    return dict(db.query(Attachment.owner_id, func.count(Attachment.id))
-                .filter(Attachment.owner_type == "position",
-                        Attachment.owner_id.in_(position_ids))
-                .group_by(Attachment.owner_id).all())
+def _material_counts(db: OrmSession, activity_id: str,
+                     position_ids: list[str]) -> dict[str, int]:
+    """各岗位有几份学习材料（公共部分只要数量，不要列表），一条 SQL。"""
+    found = library.position_materials(db, activity_id, position_ids)
+    return {pid: len(items) for pid, items in found.items() if items}
 
 
 def _attached_public(s: Shift, occ: Occupancy) -> dict:
@@ -702,7 +678,7 @@ def _detail_public(db: OrmSession, act: Activity) -> dict:
     # 各自去 count 的话光这一页就是几十条 SQL
     occ = Occupancy(db, act.id)
     n_materials = _material_counts(
-        db, [p.id for g in act.shifts for p in g.positions])
+        db, act.id, [p.id for g in act.shifts for p in g.positions])
     # 岗位组跨场次（口径同 enroll_logic.group_positions）：本活动全部服务场次的
     # 真实岗位排成一份，各岗位在这里面找同组的
     group_pool = [p for g in sorted(act.main_shifts(), key=lambda x: x.sort)
@@ -802,7 +778,7 @@ def _for_viewer(db: OrmSession, act: Activity, out: dict, user,
         if manager:
             qrs = dict(db.query(Position.id, Position.group_qr)
                        .filter(Position.id.in_(visible_pids)).all())
-        atts = attachments_by_owner(db, "position", visible_pids)
+        atts = library.position_materials(db, act.id, visible_pids)
         leaders = _leaders(db, act.id)
 
     # 组名 → 组里各岗位的 id。组跨场次（口径同 enroll_logic.group_positions），
@@ -888,6 +864,8 @@ def _for_viewer(db: OrmSession, act: Activity, out: dict, user,
         out["subscribed"] = db.query(ActivitySubscription.id).filter(
             ActivitySubscription.activity_id == act.id,
             ActivitySubscription.user_id == user.id).first() is not None
+    # 活动资料只给正式志愿者：候补、待确认的人入口置灰（见 library.formal_posts）
+    out["library_open"] = any(e.status == "enrolled" for e in mine.values())
     # 离报名开始不到这么久就不显示订阅按钮（订了也赶不上发）
     out["reg_reminder_minutes"] = rules.REG_REMINDER_MINUTES
     return with_times(out)

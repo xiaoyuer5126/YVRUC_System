@@ -461,6 +461,11 @@ class Activity(Base):
     # 参与，加分时间记在最后一段结束这一刻）。别的活动留空。
     held_periods: Mapped[list] = mapped_column(JSON, default=list)
 
+    # 活动资料库里志愿者能不能上传（默认不能，管理者在「志愿者上传设置」里开），
+    # 开给哪些岗位的正式志愿者：岗位 id 列表，空 = 全体正式志愿者。见 library.py
+    lib_upload_on: Mapped[bool] = mapped_column(Boolean, default=False)
+    lib_upload_posts: Mapped[list] = mapped_column(JSON, default=list)
+
     # —— 志愿时长 ——
     # 核准 = 把这场活动的时长定下来，通知每个人查看，并给一段申诉时间。
     # 截止时没人申诉就自动报校青协审批，通过即锁定，活动落「待外联确认」；
@@ -1208,7 +1213,7 @@ class ShiftConflict(Base):
 
 
 class Attachment(Base):
-    """用户上传的文件（学习材料、问卷附件、立项书、反馈截图等），以及学习材料的外部链接。
+    """用户上传的文件（活动资料、问卷附件、立项书、反馈截图等），以及活动资料里的外部链接。
 
     视频不自托管——大文件的上传成功率、带宽和备份代价都不划算，
     走 url 字段指向学校平台/网盘的链接。
@@ -1216,7 +1221,8 @@ class Attachment(Base):
     __tablename__ = "attachments"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    # shift / position：学习材料；application：报名问卷里志愿者上传的文件；
+    # library：活动资料库里的一份资料（owner_id = 活动 id，见 library.py）；
+    # application：报名问卷里志愿者上传的文件；
     # proposal / stamped：立项书与盖章立项书（owner_id = 活动 id，各留一份）；
     # announce：平台公告附件（不挂活动，最多 5 份）
     owner_type: Mapped[str] = mapped_column(String(12))
@@ -1232,10 +1238,40 @@ class Attachment(Base):
     url: Mapped[str] = mapped_column(String(512), default="")
     uploaded_by: Mapped[str] = mapped_column(String(32), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    # —— 只有活动资料（owner_type=library）用下面几列 ——
+    # 所在文件夹（LibraryFolder.id），空 = 根目录
+    folder_id: Mapped[str | None] = mapped_column(String(32), nullable=True,
+                                                  index=True)
+    # 谁能看：all 全体正式志愿者 / posts 指定岗位（visible_posts）/ admin 仅
+    # 管理者。上传人自己始终看得到，所以志愿者传的 admin 就是「仅管理者和上传人」
+    visibility: Mapped[str] = mapped_column(String(8), default="")
+    visible_posts: Mapped[list] = mapped_column(JSON, default=list)
+    # 志愿者传的：列表里写上传人姓名学号，管理者下载时文件名带上「姓名-学号-」，
+    # 算进每人 10 份的额度
+    by_volunteer: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class LibraryFolder(Base):
+    """活动资料库里的文件夹，可以套娃。
+
+    system 非空的是默认文件夹，不能删、不能改名：volunteer「志愿者上传」收志愿者
+    传的全部文件；position「岗位学习材料」放各岗位的学习材料。每个活动各一个，
+    用到时才建（见 library.system_folder）。
+    """
+    __tablename__ = "library_folders"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    activity_id: Mapped[str] = mapped_column(ForeignKey("activities.id"), index=True)
+    parent_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    name: Mapped[str] = mapped_column(String(64))
+    system: Mapped[str] = mapped_column(String(12), default="")
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
 class StoredFile(Base):
-    """磁盘上的一个上传文件（config.MATERIAL_DIR 下），名字是内容指纹。
+    """磁盘上的一个上传文件（config.MATERIAL_DIR 下；lib/ 开头的在
+    config.LIBRARY_DIR 下），名字是内容指纹。
 
     「谁在用」看 Attachment.stored_name；这张表记的是「数据库知道有这个文件」。
     定时清理只删这里登记过、没人用满 config.FILE_KEEP_DAYS 天的文件，库里没有

@@ -7,7 +7,7 @@
 import terms from './terms.md?raw'
 import privacy from './privacy.md?raw'
 
-export const LEGAL_VERSION = '2026-12-01'
+export const LEGAL_VERSION = '2026-12-16'
 
 export const LEGAL_DOCS = {
   terms: { title: '用户协议', path: '/terms', body: terms },
