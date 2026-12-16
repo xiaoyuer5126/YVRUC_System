@@ -34,7 +34,7 @@
 
     <!-- 现场找人：几十上百人的台账，靠翻页找一个名字太慢 -->
     <div class="toolbar">
-      <el-input v-model="flt.q" placeholder="搜索姓名或学号" clearable style="width:200px" />
+      <el-input v-model="flt.q" placeholder="搜索姓名、学号或手机号" clearable style="width:200px" />
       <!-- 「全部」那一项是空串：empty-values 去掉空串，让「全部岗位」照常显示出来 -->
       <el-select v-model="flt.position" :empty-values="[null, undefined]" style="width:160px">
         <el-option value="" label="全部岗位" />
@@ -59,7 +59,7 @@
 
     <DataCards v-if="narrow" :rows="rows" title-key="name"
                row-key="student_id" :selectable="true" @selection-change="onSelect"
-               :fields="[{ key: 'student_id', label: '学号' },
+               :fields="[{ key: 'phone_text', label: '手机号' },
                          { key: 'position_text', label: '岗位' }]"
                empty="暂无需要领取服装的志愿者">
       <template #extra="{ row }">
@@ -73,7 +73,7 @@
               @selection-change="onSelect">
       <el-table-column type="selection" width="40" />
       <el-table-column prop="name" label="姓名" width="110" />
-      <el-table-column prop="student_id" label="学号" width="120" />
+      <el-table-column prop="phone_text" label="手机号" width="130" />
       <el-table-column prop="position_text" label="岗位" min-width="130" />
       <el-table-column label="状态" width="100">
         <template #default="{ row }">
@@ -212,12 +212,14 @@ const RANK = { taken: 0, not_taken: 1, returned: 2 }
 const rows = computed(() => {
   const q = flt.value.q.trim().toLowerCase()
   return (data.value?.items || [])
-    .filter(r => !q || r.name.toLowerCase().includes(q) || r.student_id.includes(q))
+    .filter(r => !q || r.name.toLowerCase().includes(q) || r.student_id.includes(q)
+      || (r.phone || '').includes(q))
     .filter(r => !flt.value.position || r.position === flt.value.position)
     .filter(r => !flt.value.state || stateOf(r) === flt.value.state)
     .sort((a, b) => RANK[stateOf(a)] - RANK[stateOf(b)] || a.name.localeCompare(b.name, 'zh'))
     // 领了衣服又退出的人没有岗位，空着一栏会让人以为数据丢了
-    .map(r => ({ ...r, position_text: r.withdrawn ? '已退出' : r.position }))
+    .map(r => ({ ...r, position_text: r.withdrawn ? '已退出' : r.position,
+                 phone_text: r.phone || '—' }))
 })
 
 const tagText = r => (r.returned ? '已归还' : r.taken ? '未归还' : '未领取')

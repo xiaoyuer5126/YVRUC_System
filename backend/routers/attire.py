@@ -356,6 +356,8 @@ def attire_board(activity_id: str, db: OrmSession = Depends(db_session),
                        Enrollment.status == "enrolled").first())
         items.append({
             "name": u.name, "student_id": u.student_id, "college": u.college,
+            # 现场发衣服时找人靠手机号联系，名单上显示它，不显示学号
+            "phone": u.phone or "",
             "position": enr[1].name if enr else "",
             # 领了衣服后退出了本活动的人：岗位一栏写「已退出」，未归还里单独数出来
             "withdrawn": enr is None,
