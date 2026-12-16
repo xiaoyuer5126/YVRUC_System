@@ -28,6 +28,9 @@
       <el-menu-item v-if="canSee.feedback()" index="/feedback">
         <el-icon><ChatDotRound /></el-icon>意见反馈
       </el-menu-item>
+      <el-menu-item v-if="canSee.credit()" index="/credit-admin">
+        <el-icon><Medal /></el-icon>学分认定
+      </el-menu-item>
       <el-menu-item index="/audit"><el-icon><Document /></el-icon>审计日志</el-menu-item>
     </template>
     <template v-else>
@@ -35,6 +38,13 @@
       <el-menu-item index="/square"><el-icon><Compass /></el-icon>{{ t('活动广场') }}</el-menu-item>
       <el-menu-item index="/my"><el-icon><Tickets /></el-icon>{{ t('我的报名') }}</el-menu-item>
       <el-menu-item index="/hours"><el-icon><Clock /></el-icon>{{ t('志愿时长') }}</el-menu-item>
+      <el-menu-item v-if="auth.user?.credit_student" index="/credit">
+        <el-icon><Medal /></el-icon>{{ t('学分认定') }}
+      </el-menu-item>
+      <!-- 学生身份的管理人没有工作台视角，管理入口挂在这里 -->
+      <el-menu-item v-if="canSee.credit()" index="/credit-admin">
+        <el-icon><Medal /></el-icon>学分认定管理
+      </el-menu-item>
     </template>
     <el-menu-item index="/messages"><el-icon><Bell /></el-icon>{{ t('消息通知') }}</el-menu-item>
   </el-menu>
@@ -42,7 +52,7 @@
 
 <script setup>
 import {
-  Bell, Calendar, ChatDotRound, Clock, Compass, Document, Key, List, Odometer,
+  Bell, Calendar, ChatDotRound, Clock, Compass, Document, Key, List, Medal, Odometer,
   Setting, Stamp, Tickets, UserFilled,
 } from '@element-plus/icons-vue'
 import { auth, canSee, ROLE_LABELS } from '../store'

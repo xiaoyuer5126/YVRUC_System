@@ -128,6 +128,8 @@ export const canSee = {
   // 会长团与对外联络部骨干、部长（后端下发 vb_feedback）只看志愿活动反馈
   feedback: () => auth.activeIdentity === 'admin'
     || (auth.activeIdentity === 'qingxie' && !!auth.user?.vb_feedback),
+  // 学分认定管理：管理员视角，或管理员指定的管理人（任何视角都行，后端按名单判）
+  credit: () => auth.activeIdentity === 'admin' || !!auth.user?.credit_manager,
   personal: () => true,
   pin: () => full(),          // 置顶急招：全校层面的调度，会长团/管理员
 }

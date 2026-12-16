@@ -21,7 +21,9 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session as OrmSession
 
-from .models import Activity, Attachment, Department, User, VbConfirm, now, uid
+from . import credit
+from .models import (Activity, Attachment, CreditManager, Department, User, VbConfirm,
+                     now, uid)
 
 # 能值班的：部门骨干与部长。部门成员是学习权限，拍不了板。
 ELIGIBLE_POSTS = ("core", "head")
@@ -183,13 +185,17 @@ def session_user(db: OrmSession, user: User) -> dict:
         target = db.get(User, user.merged_into_id)
         return {**user.brief(), "merged_to": target.student_id if target else ""}
     dept = vb_dept(db)
+    credit.sync_auto(db, user)
     return {**user.full(), "duty_eligible": duty_eligible(db, user, real=True),
             "vb_dept_name": dept.name if dept is not None else "校青协",
             # 会长团与对外联络部的骨干、部长：前端据此在侧栏露出「意见反馈」（只有志愿者反馈页签）
             "vb_feedback": user.is_council(real=True)
                            or (dept is not None and eligible(user, dept)),
             # 同意过的协议版本：前端拿它和当前协议版本比，对不上就弹同意框
-            "legal_version": user.legal_version}
+            "legal_version": user.legal_version,
+            # 学分认定：名单里有他就在个人菜单露出入口；管理员指定的管理人露出管理入口
+            "credit_student": credit.student_batch(db, user) is not None,
+            "credit_manager": db.get(CreditManager, user.id) is not None}
 
 
 # ======================= 二级团体活动与立项书 =======================
