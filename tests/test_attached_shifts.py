@@ -584,6 +584,7 @@ def test_服务岗位写法_待分配与多个岗位(db, act_with_positions, tak
     holder = Position(id=uid("p"), shift_id=batch.id, name="待分配", quota=5,
                       is_placeholder=True, sort=-1, **POSITION_TEXT)
     db.add(holder)
+    db.flush()      # 报名记录引用占位岗位，岗位要先落库
     u = student_row(db, take_student())
     db.add_all([
         Enrollment(id=uid("e"), activity_id=act.id, shift_id=g.id,
