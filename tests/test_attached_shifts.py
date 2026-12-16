@@ -529,6 +529,76 @@ def test_培训彩排可以请假(client, admin, db, act_with_positions, take_st
     assert board["expected"] == 1 and board["excused"] == 0
 
 
+def test_培训名单岗位列写本人服务岗位_请假的人排最后(client, admin, db,
+                                       act_with_positions, take_student):
+    """培训报名不挂岗位：签到面板的「岗位」写本人报的服务岗位，不写「待分配」；
+    志愿者管理页的「培训/彩排请假」只列还请着假的人。"""
+    act, g, east, check = act_with_positions
+    sid = _add_attached(client, admin, act, g, kind="training")
+    a = student_row(db, take_student())
+    b = student_row(db, take_student())
+    ha = _enroll(client, a.student_id, act, g, east)
+    _enroll(client, b.student_id, act, g, check)
+    enr_a = db.query(Enrollment).filter(Enrollment.shift_id == sid,
+                                        Enrollment.user_id == a.id).one()
+    r = client.post(f"/api/activities/enrollments/{enr_a.id}/excuse",
+                    headers=ha, json={"excused": True, "reason": "与专业课冲突"})
+    assert r.status_code == 200, r.text
+
+    board = client.get(f"/api/staff/shifts/{sid}/board", headers=admin).json()
+    pos = {x["student_id"]: x["position"] for x in board["records"]}
+    assert pos == {a.student_id: "东门引导", b.student_id: "检录台"}
+    # 请了假又没签到的排在最后
+    assert [x["student_id"] for x in board["records"]][-1] == a.student_id
+
+    roster = client.get(f"/api/staff/activities/{act.id}/roster",
+                        headers=admin).json()
+    rows = roster["excused"]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["user"]["student_id"] == a.student_id
+    assert row["shift_id"] == sid and row["kind_label"] == "培训"
+    assert row["position_name"] == "东门引导"
+    assert row["position_ids"] == [east.id]
+    assert row["excuse_reason"] == "与专业课冲突" and row["excused_at"]
+
+    # 销了假就不在这一块里
+    client.post(f"/api/activities/enrollments/{enr_a.id}/excuse",
+                headers=ha, json={"excused": False})
+    roster = client.get(f"/api/staff/activities/{act.id}/roster",
+                        headers=admin).json()
+    assert roster["excused"] == []
+
+
+def test_服务岗位写法_待分配与多个岗位(db, act_with_positions, take_student):
+    """统一分配里还没分岗的写「批名（待分配）」；几个岗位顿号连起来，没有写「—」。"""
+    from backend.enroll_logic import service_posts, service_posts_text
+
+    act, g, east, _c = act_with_positions
+    batch = mk_shift(id=uid("g"), activity_id=act.id, name="下午场",
+                     start_time=now() + timedelta(days=11),
+                     end_time=now() + timedelta(days=11, hours=3),
+                     mode="assign", sort=1)
+    db.add(batch)
+    db.flush()
+    holder = Position(id=uid("p"), shift_id=batch.id, name="待分配", quota=5,
+                      is_placeholder=True, sort=-1, **POSITION_TEXT)
+    db.add(holder)
+    u = student_row(db, take_student())
+    db.add_all([
+        Enrollment(id=uid("e"), shift_id=g.id, user_id=u.id,
+                   position_id=east.id, status="enrolled"),
+        Enrollment(id=uid("e"), shift_id=batch.id, user_id=u.id,
+                   position_id=holder.id, status="enrolled"),
+    ])
+    db.commit()
+
+    posts = service_posts(db, act.id, [u.id])[u.id]
+    assert posts == [(east.id, "东门引导"), (holder.id, "下午场（待分配）")]
+    assert service_posts_text(posts) == "东门引导、下午场（待分配）"
+    assert service_posts_text([]) == "—"
+
+
 def test_服务场次不能请假(client, admin, db, act_with_positions, take_student):
     """服务场次不来就是退选，那条路有信用分规则，不能靠请假绕过。"""
     act, g, east, _c = act_with_positions

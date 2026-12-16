@@ -22,7 +22,8 @@ from ..database import db_session
 from ..deps import require_manager, require_manager_download
 from ..exporter import (build_activity_workbook, build_answers_workbook,
                         build_application_workbook, build_hours_workbook)
-from ..enroll_logic import Occupancy, closed_reason, enroll_deadline, shift_locked
+from ..enroll_logic import (Occupancy, closed_reason, enroll_deadline,
+                            service_posts, service_posts_text, shift_locked)
 from ..perm import ensure_activity_manager
 from ..qrcodes import trusted_root
 from ..integrations import msgcenter
@@ -830,6 +831,9 @@ def board(task_id: str, db: OrmSession = Depends(db_session),
         if t.position_id is not None:
             q = q.filter(Enrollment.position_id == t.position_id)
         roster = q.order_by(User.college, User.name).all()
+        # 培训/彩排的报名不挂岗位：岗位一格写本人报的服务岗位
+        posts = (service_posts(db, act.id, [u.id for _, u in roster])
+                 if shift.is_attached() else {})
         # 这一段的码：大屏说的是这一段到了多少人，不把上午的记录算进下午
         recs = (db.query(CheckinRecord)
                 .filter(CheckinRecord.shift_id == shift.id,
@@ -853,7 +857,9 @@ def board(task_id: str, db: OrmSession = Depends(db_session),
                 "record_id": rec.id if rec else "",
                 "name": u.name, "student_id": u.student_id,
                 "college": u.college or "",
-                "position": st.name if st else "待分配",
+                "position": (service_posts_text(posts.get(u.id, []))
+                             if shift.is_attached()
+                             else st.name if st else "待分配"),
                 "is_leader": enr.is_leader,
                 "checked_in": bool(rec),
                 "method": rec.method if rec else "",
@@ -944,7 +950,12 @@ def shift_board(shift_id: str, period_id: str = "",
     show_period = period or active_period(g, now())
     task = (_live_task(db, g, show_period) if g.flexible_time else None)
     rec_by_user, rounds = _board_records(g, recs, task)
-    rows = [(enr, u, rec_by_user.get(u.id)) for enr, u in roster]
+    # 请了假又没签到的排到最后：现场点名先看该来的人，不让他们夹在中间
+    rows = sorted(((enr, u, rec_by_user.get(u.id)) for enr, u in roster),
+                  key=lambda x: bool(x[0].excused and not x[2]))
+    # 培训/彩排的报名不挂岗位：岗位一格写本人报的服务岗位
+    posts = (service_posts(db, act.id, [u.id for _, u in roster])
+             if g.is_attached() else {})
 
     items = []
     checked = checked_out = excused = 0
@@ -971,7 +982,9 @@ def shift_board(shift_id: str, period_id: str = "",
             "college": u.college or "",
             # 现场联系不上人时才找得到人：手机号和微信号跟着名单一起给
             "phone": u.phone or "", "wechat": u.wechat or "",
-            "position": st.name if st else "待分配",
+            "position": (service_posts_text(posts.get(u.id, []))
+                         if g.is_attached()
+                         else st.name if st else "待分配"),
             "is_leader": enr.is_leader,
             "checked_in": bool(rec),
             "method": rec.method if rec else "",

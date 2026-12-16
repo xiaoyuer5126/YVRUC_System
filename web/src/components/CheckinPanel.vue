@@ -201,8 +201,12 @@
           <template v-else>
             <el-tag v-if="!batchTaskId" size="small" type="warning" effect="plain">请先生成并开启签到码</el-tag>
           </template>
+          <!-- 请了假又没签到的人排在名单最后；勾上只看他们 -->
+          <el-checkbox v-if="board.excused" v-model="onlyExcused">
+            只看已请假
+          </el-checkbox>
         </div>
-        <DataCards v-if="narrow" :rows="board.records" title-key="name"
+        <DataCards v-if="narrow" :rows="boardRows" title-key="name"
                row-key="student_id" :selectable="!!batchTaskId && !hoursFrozen"
                @selection-change="onSelect"
                :fields="[{ key: 'phone', label: '手机号' },
@@ -224,7 +228,7 @@
         </el-tag>
       </template>
     </DataCards>
-    <el-table v-else :data="board.records" size="small" max-height="320"
+    <el-table v-else :data="boardRows" size="small" max-height="320"
                   :row-class-name="rowClass" @selection-change="onSelect">
           <el-table-column type="selection" width="40" />
           <el-table-column label="签到" width="90">
@@ -505,6 +509,14 @@ const guardGeo = useCloseGuard(() => geoForm.value)
 const guardReminder = useCloseGuard(() => [reminderScope.value, reminderGroup.value, reminderPositions.value, reminderAck.value])
 
 const shiftOptions = computed(() => props.allShifts)
+
+// 到场名单「只看已请假」：只在这一场有人请假时出现，换到没人请假的场次自动失效
+const onlyExcused = ref(false)
+const boardRows = computed(() => {
+  const rows = board.value?.records || []
+  return onlyExcused.value && board.value?.excused
+    ? rows.filter(r => r.excused && !r.checked_in) : rows
+})
 
 /** 即选岗位的真实岗位。占位岗位「待分配」不是岗位，是「这一批还没分岗」。 */
 function realPositions(g) {
