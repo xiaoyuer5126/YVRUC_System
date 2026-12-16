@@ -431,6 +431,17 @@ def test_详情页岗位卡片照旧列出学习材料(client, admin, enrolled_a
     assert client.get(dl_url(client, a, f"/api/library/{att}")).status_code == 200
 
 
+def test_详情页的资料入口只对正式报名的人开(client, db, enrolled_activity, take_student):
+    act, _shift, a_user = enrolled_activity
+    _p, waiting = _second_post(db, act, take_student, status="waitlisted")
+    outsider = student_row(db, take_student())
+    db.commit()
+    for user, want in ((a_user, True), (waiting, False), (outsider, False)):
+        h = login(client, user.student_id)
+        d = client.get(f"/api/activities/{act.id}", headers=h).json()
+        assert d["library_open"] is want, user.student_id
+
+
 def test_岗位删掉后可见范围收口(db, enrolled_activity):
     """只给已删岗位看的学习材料跟着删；别处的资料没人能看了改成仅管理者，不删；
     开给已删岗位的上传范围拿掉，一个不剩就关掉上传。"""

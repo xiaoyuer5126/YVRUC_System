@@ -243,6 +243,7 @@ def opens_in(act: Activity, t=None) -> int:
 #             application         报名后筛选：题目 + **我的**申请
 #             contact_group_qr    联络群二维码，只给管理者
 #             attire_issued       只给管理者（后台有没有服装台账）
+#             library_open        正式报名了才能打开活动资料（候补、待确认不算）
 #             manager / review_preview   路由里按人填
 #             subscribed          我订阅了报名开始提醒没有（广场卡片在路由里填）
 #   场次      my_enrollment       我的报名状态、候补名次、是否组长、确认期限
@@ -863,6 +864,8 @@ def _for_viewer(db: OrmSession, act: Activity, out: dict, user,
         out["subscribed"] = db.query(ActivitySubscription.id).filter(
             ActivitySubscription.activity_id == act.id,
             ActivitySubscription.user_id == user.id).first() is not None
+    # 活动资料只给正式志愿者：候补、待确认的人入口置灰（见 library.formal_posts）
+    out["library_open"] = any(e.status == "enrolled" for e in mine.values())
     # 离报名开始不到这么久就不显示订阅按钮（订了也赶不上发）
     out["reg_reminder_minutes"] = rules.REG_REMINDER_MINUTES
     return with_times(out)

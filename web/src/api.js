@@ -306,6 +306,11 @@ export async function downloadExport(base, query = '') {
   await download(`${base}/attachments.zip${q}`)
 }
 
+/** 发一个 multipart 表单（可以带几个字段和文件），错误提示同 api.post。 */
+export function postForm(url, form, opts) {
+  return request('POST', url, form, opts)
+}
+
 /** 上传一个文件（multipart）。FormData 不能走 api 的 JSON 封装，错误提示照旧。 */
 export async function uploadFile(url, file) {
   const form = new FormData()

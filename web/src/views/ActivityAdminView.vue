@@ -760,6 +760,13 @@
         </el-row>
       </el-tab-pane>
 
+      <!-- ============ 活动资料 ============ -->
+      <!-- 补记录的活动没有资料库：活动已经办完，只补名单和时长 -->
+      <el-tab-pane v-if="isPublic && !isRecord" label="活动资料" name="library" lazy>
+        <ActivityLibrary :activity-id="act.id" staff :post-filter="libraryPost"
+                         @changed="loadAll" />
+      </el-tab-pane>
+
       <!-- ============ 签到管理 ============ -->
       <el-tab-pane v-if="isPublic && !isRecord" label="签到管理" name="checkin" lazy>
         <!-- 场次由面板自己选：这一页在盯现场，跟「志愿者管理」那边排人是两件事 -->
@@ -1768,11 +1775,14 @@
                     placeholder="选填，志愿者在活动页看得到：如 雨天顺延" />
         </el-form-item>
         <el-form-item label="学习材料">
-          <!-- 新建时也能传：先攒在本地，保存建出岗位后再一并上传 -->
-          <MaterialManager ref="materialMgr" owner-type="position"
-                           :owner-id="positionDlg.editing?.id || ''"
-                           :items="positionDlg.editing?.attachments || []"
-                           @changed="onMaterialChanged" />
+          <!-- 学习材料在「活动资料」里管：这里只显示份数，点了跳过去并按这个岗位筛好 -->
+          <div v-if="positionDlg.editing" class="material-jump">
+            <span v-if="positionDlg.editing.attachments?.length" class="muted">
+              {{ positionDlg.editing.attachments.length }} 份
+            </span>
+            <el-button v-if="isPublic" @click="openLibraryFor(positionDlg.editing.id)">在「活动资料」中管理</el-button>
+          </div>
+          <span v-else class="muted">保存岗位后，可在「活动资料」中为它添加学习材料</span>
         </el-form-item>
         </div>
         </div>
@@ -2120,7 +2130,7 @@ import UploadBox from '../components/UploadBox.vue'
 import CheckinPanel from '../components/CheckinPanel.vue'
 import RefreshBar from '../components/RefreshBar.vue'
 import AttirePanel from '../components/AttirePanel.vue'
-import MaterialManager from '../components/MaterialManager.vue'
+import ActivityLibrary from '../components/ActivityLibrary.vue'
 import AuditChanges from '../components/AuditChanges.vue'
 import DataCards from '../components/DataCards.vue'
 import FoldTitle from '../components/FoldTitle.vue'
@@ -2292,8 +2302,7 @@ const moreSummary = computed(() => {   // vuecheck: script-only
   if (f.pay_optional) out.push('可选劳务')
   if (f.training_note?.trim()) out.push('有培训内容')
   if (isPost.value && f.note?.trim()) out.push('有备注')
-  const files = (positionDlg.value.editing?.attachments?.length || 0)
-    + (materialMgr.value?.pendingCount() || 0)
+  const files = positionDlg.value.editing?.attachments?.length || 0
   if (files) out.push(`学习材料 ${files} 份`)
   return out
 })
@@ -3021,12 +3030,6 @@ function findPosition(id) {
   return null
 }
 
-async function onMaterialChanged() {
-  const id = positionDlg.value.editing?.id
-  await loadAll()
-  if (id) positionDlg.value.editing = findPosition(id)
-}
-
 // —— 时长认定 ——
 const HOURS_HINT = {
   fixed: '志愿者扫码签到，不要求签退，时长直接按服务时段的总长计。',
@@ -3162,7 +3165,13 @@ async function copyPoster() {
   }
 }
 
-const materialMgr = ref(null)
+// 从岗位设置的「学习材料」跳到「活动资料」页签，只看对这个岗位可见的
+const libraryPost = ref('')
+function openLibraryFor(positionId) {
+  libraryPost.value = positionId
+  positionDlg.value.visible = false
+  tab.value = 'library'
+}
 
 /** 暂停 / 恢复报名。暂停期间名单不动：不收新报名，候补也不顶上，
  *  恢复时按候补顺序补齐空位。
@@ -3363,13 +3372,7 @@ async function saveStation() {
         ? await api.post(`/api/staff/activities/${activityId}/posts`, body)
         : await api.post(`/api/staff/shifts/${positionDlg.value.groupId}/positions`,
                          { ...body, copy_from: positionDlg.value.copyFrom || '' })
-      // 建出岗位后才有 id 可挂，这时把弹窗里攒的材料一并传上去
-      const failed = await materialMgr.value?.flush(d.id)
-      if (failed) {
-        ElMessage.warning(`岗位已创建，但有 ${failed} 个材料没传上，请在编辑里重试`)
-      } else {
-        ElMessage.success('岗位已创建')
-      }
+      ElMessage.success('岗位已创建')
       if (d.warning) ElMessage.warning(d.warning)
       positionDlg.value.visible = false
       await saveGroupQr(d.id, '', f.group_qr || '')
@@ -4287,6 +4290,8 @@ function toISO(v) {
 .conflict-row { display: flex; align-items: center; gap: 8px; padding: 8px 0;
   border-bottom: 1px solid var(--el-border-color-lighter); flex-wrap: wrap; }
 .conflict-names { flex: 1; min-width: 0; }
+.material-jump { display: flex; align-items: center; gap: 8px; }
+.material-jump .muted, .muted { color: var(--el-text-color-secondary); font-size: 12px; }
 .notify-file { display: flex; align-items: center; gap: 8px; line-height: 24px; }
 /* 手机版时长卡片里的一行：标签 + 控件 */
 .mh-row { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
