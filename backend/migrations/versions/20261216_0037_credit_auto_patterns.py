@@ -1,16 +1,16 @@
 """学分认定批次加开放范围（学号通配写法列表），已有批次取空列表
 
-Revision ID: 0035
-Revises: 0034
-Create Date: 2026-12-10
+Revision ID: 0037
+Revises: 0036
+Create Date: 2026-12-16
 """
 from __future__ import annotations
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0035"
-down_revision = "0034"
+revision = "0037"
+down_revision = "0036"
 branch_labels = None
 depends_on = None
 

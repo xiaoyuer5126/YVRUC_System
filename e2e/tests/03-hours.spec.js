@@ -16,13 +16,13 @@ test.describe.serial('时长审核到外联确认', () => {
   test('提交审核：核准时长，再填志愿北京活动名称提交', async ({ asUser }) => {
     const page = await asUser(MANAGER, 'initiator')
     await page.goto(`/manage/${actId}?tab=hours`)
-    await page.getByRole('button', { name: '确认核准时长' }).click()
+    await page.getByRole('button', { name: '② 核准并通知志愿者' }).click()
     let dlg = page.locator('.el-dialog:visible').filter({ hasText: '申诉截止' })
     await expect(dlg).toBeVisible()
     await dlg.getByRole('button', { name: '核准并通知' }).click()
     await toast(page, '已核准')
 
-    await page.getByRole('button', { name: '提交时长审核' }).click()
+    await page.getByRole('button', { name: '③ 提交时长审核' }).click()
     dlg = page.locator('.el-dialog:visible').filter({ hasText: '志愿北京' })
     await expect(dlg).toBeVisible()
     await dlg.getByPlaceholder('志愿北京上的活动名称（全称）').first().fill('中国人民大学学院读书会志愿服务（点击测试）')

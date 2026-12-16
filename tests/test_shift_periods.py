@@ -150,3 +150,161 @@ def test_签到码按时段各开一张(client, admin, db, take_student):
     # 同一段不能同时开两张；不同的段互不影响
     again = client.post(url, headers=admin, json=first)
     assert again.status_code == 409
+
+
+# ============ 多段岗位：签到/签退认哪一段，按码的可签时段判断 ============
+#
+# 2026-12-12 四六级考务现场：岗位两段 07:20–09:00、11:10–11:50，码各开
+# 06:50–09:30、10:40–12:20。9:05 志愿者在「我的报名」里没有签退按钮——
+# 选段只看服务时段，9:00 一过就跳到第二段，而第二段的码 10:40 才开。
+
+GEO_LAT, GEO_LNG = 39.9603, 116.3130
+
+
+def _two_codes(db, act, g, windows):
+    """每段一张定位签到码，可签时段按 windows 给。"""
+    from backend.models import CheckinGeo
+    admin_user = student_row(db, ADMIN)
+    tasks = []
+    for p, (vf, vt) in zip(g.sorted_periods(), windows):
+        t = CheckinTask(id=uid("tsk"), activity_id=act.id, shift_id=g.id,
+                        period_id=p.id, mode="shift", valid_from=vf,
+                        valid_to=vt, token=new_checkin_token(),
+                        created_by=admin_user.id)
+        db.add(t)
+        db.flush()
+        db.add(CheckinGeo(id=uid("geo"), task_id=t.id, lat=GEO_LAT,
+                          lng=GEO_LNG, radius_m=200, set_by=admin_user.id))
+        tasks.append(t)
+    db.commit()
+    return tasks
+
+
+def _volunteer(client, db, act, g, take_student):
+    sid = take_student()
+    u = student_row(db, sid)
+    enr = Enrollment(id=uid("enr"), activity_id=act.id, shift_id=g.id,
+                     user_id=u.id, position_id=g.test_position_id,
+                     status="enrolled", joined_at=now() - timedelta(days=1))
+    db.add(enr)
+    db.commit()
+    return u, enr, login(client, sid)
+
+
+def _checked_in(db, act, g, task, u, minutes_ago=90):
+    db.add(CheckinRecord(id=uid("ckr"), task_id=task.id, activity_id=act.id,
+                         shift_id=g.id, period_id=task.period_id,
+                         position_id=g.test_position_id, user_id=u.id,
+                         method="geo",
+                         checkin_at=now() - timedelta(minutes=minutes_ago)))
+    db.commit()
+
+
+def _row(client, h, g):
+    rows = client.get("/api/me/enrollments", headers=h).json()
+    return next(r for r in rows if r["shift"]["id"] == g.id)
+
+
+def _geo(client, h, enr):
+    return client.post(f"/api/checkin/enrollments/{enr.id}", headers=h,
+                       json={"lat": GEO_LAT, "lng": GEO_LNG, "accuracy": 10})
+
+
+def _rec(db, g, u, period):
+    db.expire_all()
+    return (db.query(CheckinRecord)
+            .filter(CheckinRecord.shift_id == g.id,
+                    CheckinRecord.user_id == u.id,
+                    CheckinRecord.period_id == period.id).first())
+
+
+def test_前一段服务结束但码还开着_还能签退且记到前一段(client, db,
+                                                      take_student):
+    t0 = now().replace(second=0, microsecond=0)
+    act, g = _activity_with_shift(db, [
+        {"start_time": t0 - timedelta(minutes=100),
+         "end_time": t0 - timedelta(minutes=5)},
+        {"start_time": t0 + timedelta(minutes=125),
+         "end_time": t0 + timedelta(minutes=165)},
+    ])
+    p1, p2 = g.sorted_periods()
+    t1, _t2 = _two_codes(db, act, g, [
+        (t0 - timedelta(minutes=130), t0 + timedelta(minutes=25)),
+        (t0 + timedelta(minutes=95), t0 + timedelta(minutes=195)),
+    ])
+    u, enr, h = _volunteer(client, db, act, g, take_student)
+    _checked_in(db, act, g, t1, u)
+
+    row = _row(client, h, g)
+    assert row["checkin"]["open"] is True
+    assert row["checkin"]["period_id"] == p1.id
+    assert row["checked_in"] is True and row["checkout_at"] is None
+
+    r = _geo(client, h, enr)
+    assert r.status_code == 200, r.text
+    assert r.json()["action"] == "checkout"
+    assert _rec(db, g, u, p1).checkout_at is not None
+    assert _rec(db, g, u, p2) is None
+
+
+def test_两段的码重叠_签了前一段没签退的签退_其他人签后一段(client, db,
+                                                         take_student):
+    t0 = now().replace(second=0, microsecond=0)
+    act, g = _activity_with_shift(db, [
+        {"start_time": t0 - timedelta(minutes=100),
+         "end_time": t0 - timedelta(minutes=5)},
+        {"start_time": t0 + timedelta(minutes=5),
+         "end_time": t0 + timedelta(minutes=55)},
+    ])
+    p1, p2 = g.sorted_periods()
+    t1, _t2 = _two_codes(db, act, g, [
+        (t0 - timedelta(minutes=130), t0 + timedelta(minutes=25)),
+        (t0 - timedelta(minutes=25), t0 + timedelta(minutes=85)),
+    ])
+    a, enr_a, ha = _volunteer(client, db, act, g, take_student)
+    _checked_in(db, act, g, t1, a)
+    b, enr_b, hb = _volunteer(client, db, act, g, take_student)
+
+    ra = _row(client, ha, g)
+    assert ra["checkin"]["period_id"] == p1.id and ra["checkin"]["open"]
+    assert ra["checked_in"] is True and ra["checkout_at"] is None
+    rb = _row(client, hb, g)
+    assert rb["checkin"]["period_id"] == p2.id and rb["checkin"]["open"]
+    assert rb["checked_in"] is False
+
+    r = _geo(client, ha, enr_a)
+    assert r.status_code == 200 and r.json()["action"] == "checkout", r.text
+    assert _rec(db, g, a, p1).checkout_at is not None
+    r = _geo(client, hb, enr_b)
+    assert r.status_code == 200 and r.json()["action"] == "checkin", r.text
+    assert _rec(db, g, b, p2) is not None and _rec(db, g, b, p1) is None
+
+    # 签完前一段的退，下一次就该认后一段的签到
+    ra = _row(client, ha, g)
+    assert ra["checkin"]["period_id"] == p2.id and ra["checked_in"] is False
+
+
+def test_前一段的码关了就切到后一段(client, db, take_student):
+    t0 = now().replace(second=0, microsecond=0)
+    act, g = _activity_with_shift(db, [
+        {"start_time": t0 - timedelta(minutes=100),
+         "end_time": t0 - timedelta(minutes=30)},
+        {"start_time": t0 + timedelta(minutes=10),
+         "end_time": t0 + timedelta(minutes=60)},
+    ])
+    p1, p2 = g.sorted_periods()
+    t1, _t2 = _two_codes(db, act, g, [
+        (t0 - timedelta(minutes=130), t0 - timedelta(minutes=1)),
+        (t0 - timedelta(minutes=20), t0 + timedelta(minutes=90)),
+    ])
+    u, enr, h = _volunteer(client, db, act, g, take_student)
+    _checked_in(db, act, g, t1, u)
+
+    row = _row(client, h, g)
+    assert row["checkin"]["period_id"] == p2.id and row["checkin"]["open"]
+    assert row["checked_in"] is False
+
+    r = _geo(client, h, enr)
+    assert r.status_code == 200 and r.json()["action"] == "checkin", r.text
+    assert _rec(db, g, u, p2) is not None
+    assert _rec(db, g, u, p1).checkout_at is None

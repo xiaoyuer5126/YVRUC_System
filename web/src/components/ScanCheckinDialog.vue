@@ -25,6 +25,7 @@ import { ElMessage } from 'element-plus'
 import { api } from '../api'
 import { useNarrow } from '../composables/useNarrow'
 import { t, tCheckin } from '../i18n'
+import { retryImport } from '../chunkError'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -102,7 +103,7 @@ async function start() {
   await nextTick()
   if (!reader) {
     try {
-      const { BrowserQRCodeReader } = await import('@zxing/browser')
+      const { BrowserQRCodeReader } = await retryImport(() => import('@zxing/browser'))
       reader = new BrowserQRCodeReader()
     } catch {
       fail(t('扫码功能加载失败，请检查网络后重新打开'))

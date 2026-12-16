@@ -755,15 +755,19 @@ def test_招募文案写剩余人数_满员的岗位不出现(client, admin, db,
     assert not any("检录台" in s for s in body), body
 
 
-def test_招募文案不写暂停锁定截止的岗位_全都招不了写招满(client, admin, db,
-                                             act_with_positions):
+def test_招募文案不写暂停截止的岗位_全都招不了写招满(client, admin, db,
+                                           act_with_positions):
     act, g, east, check = act_with_positions
-    east.enroll_paused = True
+    # 名单确认不挡报名，照样写进招募文案
     check.list_locked = True
+    east.enroll_paused = True
+    db.commit()
+    assert _poster_body(client, admin, act) != ["各岗位均已招满"]
+    check.enroll_paused = True
     db.commit()
     assert _poster_body(client, admin, act) == ["各岗位均已招满"]
 
-    east.enroll_paused = check.list_locked = False
+    east.enroll_paused = check.enroll_paused = check.list_locked = False
     db.get(Activity, act.id).reg_end = now() - timedelta(hours=1)
     db.commit()
     assert _poster_body(client, admin, act) == ["各岗位均已招满"]

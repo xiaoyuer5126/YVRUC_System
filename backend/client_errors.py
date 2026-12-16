@@ -247,12 +247,18 @@ def diag_chunks(diag: str) -> dict[str, str]:
     return {f"启动诊断{i}": c for i, c in enumerate(chunks[:10], 1)}
 
 
+# 前端事件的异常类型带这个前缀（见 build_event），频次告警的通知里再去掉
+FRONTEND_TYPE_PREFIX = "前端｜"
+
+
 def build_event(report: dict) -> dict:
     """前端那份报告 → 监控事件。report 的字段见 routers/platform.py 的 ClientError。"""
     kind = report["kind"]
     route = mask(report.get("route") or "") or "/"
     frames = parse_stack(report.get("stack") or "")
-    exc = {"type": mask(report.get("type") or "Error")[:100],
+    # 类型前面加「前端｜」：监控服务的问题标题就是「类型: 消息」，不加的话列表里
+    # 「BootFailure: 页面启动失败」和后端的「HTTPException: …」看不出哪边出的错
+    exc = {"type": FRONTEND_TYPE_PREFIX + mask(report.get("type") or "Error")[:100],
            "value": mask(report.get("message") or "")[:1000],
            "mechanism": {"type": f"frontend.{kind}", "handled": False}}
     if frames:

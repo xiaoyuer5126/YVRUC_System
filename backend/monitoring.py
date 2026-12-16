@@ -25,7 +25,7 @@
 脱敏自己出错时整条事件丢掉，不上报半成品：少看到一个错误，比漏出一个身份证号
 轻得多。
 
-同一个错误短时间内反复出现，还会给管理员推一条站内通知（`alert_frequent`，由定时
+出了错还会给管理员推一条站内通知（同一个错误每天至多一条）（`alert_frequent`，由定时
 任务调用）：上报的那一刻只在 Redis 上记一次数，不碰数据库——错误风暴十有八九就是
 数据库出了问题，那时候再去查一遍管理员名单只会雪上加霜。
 """
@@ -142,8 +142,8 @@ def options() -> dict:
     # 哪些状态码的 HTTPException 算错误。默认是 500～599 全算，而本平台的 503 是
     # **有意的拒绝**：抢报时闸门把超出名额的请求挡回去（locks._busy 的「当前操作
     # 人数较多」）、瓦片额度到顶、签到码连着撞码。一场抢报就能凑出几十条同类事件，
-    # 10 分钟 20 次正好触发「后端报错频繁」——管理员每次抢报都收到一条假警报，
-    # 下次就不看通知了。所以 503 跳过，其余 5xx 照报。
+    # 正好触发「后端报错频繁」——管理员每次抢报都收到一条假警报，下次就不看通知了。
+    # 所以 503 跳过，其余 5xx 照报。
     failed = {*range(500, 503), *range(504, 600)}
     return {
         "integrations": [StarletteIntegration(failed_request_status_codes=failed),
@@ -264,9 +264,9 @@ def alert_frequent(db: OrmSession) -> int:
     """同一个错误在一个窗口里到了阈值，给管理员推一条站内通知，返回推了几种错误。
 
     窗口是固定的时间桶，只看当前这一桶（见 locks 里「错误频次」那一节）。
-    后端错误按 SENTRY_ALERT_THRESHOLD 算（偶发几条是常态，刷屏才提醒）；页面上的
-    错误按 SENTRY_FRONTEND_ALERT_THRESHOLD 算，默认出现一次就提醒：按钮点了报错
-    这种问题，用户多半不会来说，等它攒够次数可能要好几天。
+    后端错误按 SENTRY_ALERT_THRESHOLD 算，页面上的错误按
+    SENTRY_FRONTEND_ALERT_THRESHOLD 算，默认都是 10 分钟内 5 次：偶发一两次不打扰
+    管理员。
 
     同一个错误一天只推一次：这条通知要是跟着错误一起刷屏，管理员会先把通知关掉，
     再也不看——那就连第一条也白发了。
@@ -289,6 +289,8 @@ def alert_frequent(db: OrmSession) -> int:
         admins = (db.query(User)
                   .filter(User.roles.contains(["admin"])).all())
         if where.startswith(FRONTEND_PREFIX):
+            # 类型上的「前端｜」是给监控列表区分前后端的，通知标题已经说了是页面
+            kind = kind.removeprefix("前端｜")
             title = "页面报错"
             content = (f"最近 {config.SENTRY_ALERT_WINDOW_MINUTES} 分钟内，页面"
                        f" {where[len(FRONTEND_PREFIX):]} 上出现「{kind}」{count} 次。"

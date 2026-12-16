@@ -130,7 +130,7 @@ def test_有违规或锁定后退出的活动不加分(db, take_student):
     db.commit()
 
     d = scoring.detail(db, u)
-    assert [it["label"] for it in d["items"]] == ["无故请假", "其他", "锁定后退出"]
+    assert [it["label"] for it in d["items"]] == ["无故请假", "其他", "确认后退出"]
     assert d["score"] == config.SCORE_BASE - W["leave"] - W["other"] - LOCKED
 
 

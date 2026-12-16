@@ -50,7 +50,7 @@ def test_开场前的候补不动(client, admin, db, open_group, take_student):
 
 def test_开场后不能手动转正(client, admin, db, open_group, take_student):
     act, g, _queued, wl_id = _fill_and_queue(client, db, open_group, take_student,
-                                             lock=True)
+                                             pause=True)
     _raise_quota(client, admin, act, g, 2)
     _start_now(db, g)
     r = client.post(f"/api/staff/enrollments/{wl_id}/promote", headers=admin)

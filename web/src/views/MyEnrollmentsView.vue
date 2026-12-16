@@ -10,7 +10,7 @@
             {{ row.activity.title }}
           </b>
           <EnrollStatusTag :row="row" />
-          <el-tag v-if="row.status === 'enrolled' && row.list_locked" size="small" type="info">{{ t('名单已锁定') }}</el-tag>
+          <el-tag v-if="row.status === 'enrolled' && row.list_locked" size="small" type="info">{{ t('名单已确认') }}</el-tag>
         </div>
         <div class="dim">{{ row.activity.location }}</div>
         <div class="mob-line">
@@ -28,7 +28,7 @@
             {{ tTime(p.text) }} · {{ t(p.checked_out ? '已签退' : p.checked_in ? '已签到' : '未签到') }}
           </el-tag>
         </div>
-        <div v-if="row.shift.attached" class="dim">{{ t('随岗位的报名产生；不能参加请到活动页请假') }}<template v-if="row.shift.location"> · {{ row.shift.location }}</template>
+        <div v-if="row.shift.attached" class="dim">{{ t('随岗位的报名产生') }}
           <el-tag v-if="row.excused" size="small" type="info" effect="plain">{{ t('已请假') }}</el-tag>
         </div>
         <div v-if="row.position" class="mob-line">
@@ -37,6 +37,10 @@
           <el-tag v-if="row.is_leader" size="small" type="warning" effect="dark">{{ t('组长') }}</el-tag>
           <span v-if="row.position.location" class="dim"> {{ row.position.location }}</span>
         </div>
+        <!-- 培训/彩排不分岗位，这一行写它在哪；没填地点用活动地点，同活动页 -->
+        <template v-else-if="row.shift.attached">
+          <div v-if="attachedPlace(row)" class="dim">{{ attachedPlace(row) }}</div>
+        </template>
         <div v-else-if="row.status === 'enrolled'" class="dim">{{ t('岗位待分配') }}</div>
         <div v-if="row.is_leader && row.leader_task" class="dim">{{ t('组长任务：{0}', [row.leader_task]) }}</div>
         <div class="mob-line">
@@ -62,6 +66,9 @@
                      @click="openCheckin(row)">{{ signAction(row) }}</el-button>
           <el-button v-if="row.contact_group_qr" size="small" plain
                      @click="showQr(row)">{{ t('查看联络群') }}</el-button>
+          <el-button v-if="canExcuse(row)" size="small" plain
+                     :type="row.excused ? 'primary' : 'warning'"
+                     @click="excuse(row)">{{ t(row.excused ? '销假' : '请假') }}</el-button>
           <el-button v-if="row.position_group_qr" size="small" plain
                      @click="showPosQr(row)">{{ t('岗位群') }}</el-button>
           <el-button v-if="row.is_leader" size="small" type="warning" plain
@@ -95,7 +102,7 @@
             {{ t(row.shift.kind_label) }}
           </el-tag>
           {{ row.shift.display_name }}{{ t('（{0}）', [tTime(row.shift.time_text)]) }}
-          <div v-if="row.shift.attached" class="dim">{{ t('随岗位的报名产生') }}<template v-if="row.shift.location"> · {{ row.shift.location }}</template>
+          <div v-if="row.shift.attached" class="dim">{{ t('随岗位的报名产生') }}
             <el-tag v-if="row.excused" size="small" type="info" effect="plain">{{ t('已请假') }}</el-tag>
           </div>
           <!-- 有几个时段的岗位：逐段列出签到状态，宽屏窄屏一样 -->
@@ -114,6 +121,9 @@
             <!-- 时段跟上面那行重复：这里只留岗位地点（手机端也是这么显示的） -->
             <span v-if="row.position.location" class="dim"> {{ row.position.location }}</span>
           </div>
+          <template v-else-if="row.shift.attached">
+            <div v-if="attachedPlace(row)" class="dim">{{ attachedPlace(row) }}</div>
+          </template>
           <div v-else-if="row.status === 'enrolled'" class="dim">{{ t('岗位待分配') }}</div>
           <div v-if="row.is_leader && row.leader_task" class="dim">{{ t('组长任务：{0}', [row.leader_task]) }}</div>
         </template>
@@ -138,7 +148,7 @@
       <el-table-column :label="t('状态')" width="150">
         <template #default="{ row }">
           <EnrollStatusTag :row="row" />
-          <el-tag v-if="row.status === 'enrolled' && row.list_locked" size="small" type="info">{{ t('名单已锁定') }}</el-tag>
+          <el-tag v-if="row.status === 'enrolled' && row.list_locked" size="small" type="info">{{ t('名单已确认') }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column :label="t('签到')" width="120">
@@ -155,6 +165,9 @@
                        @click="openCheckin(row)">{{ signAction(row) }}</el-button>
             <el-button v-if="row.contact_group_qr" size="small" plain
                        @click="showQr(row)">{{ t('查看联络群') }}</el-button>
+            <el-button v-if="canExcuse(row)" size="small" plain
+                       :type="row.excused ? 'primary' : 'warning'"
+                       @click="excuse(row)">{{ t(row.excused ? '销假' : '请假') }}</el-button>
             <el-button v-if="row.position_group_qr" size="small" plain
                        @click="showPosQr(row)">{{ t('岗位群') }}</el-button>
             <el-button v-if="row.is_leader" size="small" type="warning" plain
@@ -173,7 +186,7 @@
     </el-table>
 
     <el-alert type="info" :closable="false">
-      <p style="margin:0;font-size:12.5px;line-height:1.6">{{ t('退选规则：每个岗位会按页面说明在设定时间锁定名单，负责人也可能提前锁定；志愿者名单敲定后退出会被记录一次。') }}</p>
+      <p style="margin:0;font-size:12.5px;line-height:1.6">{{ t('退选规则：每个岗位会按设定的时间自动确认名单，负责人也可能提前确认；名单确认后退出岗位会被记录一次。') }}</p>
     </el-alert>
 
     <GroupQrDialog ref="groupQr" />
@@ -221,6 +234,7 @@ import CheckinStatusTag from '../components/CheckinStatusTag.vue'
 import GroupQrDialog from '../components/GroupQrDialog.vue'
 import ScanCheckinDialog from '../components/ScanCheckinDialog.vue'
 import DataCards from '../components/DataCards.vue'
+import { toggleExcuse } from '../composables/excuse'
 import { t, tCheckin, tTime } from '../i18n'
 
 const narrow = useNarrow()
@@ -351,6 +365,20 @@ function started(r) {
   return !!r.shift.start_time && new Date(r.shift.start_time.replace(' ', 'T')) <= new Date()
 }
 
+/** 培训/彩排的地点：没单独填就是活动地点，和活动页的培训条一样 */
+function attachedPlace(r) {
+  return r.shift.location || r.activity.location || ''
+}
+// 培训/彩排请假：开始之后后端不再收（到没到现场说了算），按钮也不摆
+function canExcuse(r) {
+  return r.shift.attached && r.status === 'enrolled' && !started(r)
+}
+async function excuse(row) {
+  const s = { enrollmentId: row.id, name: row.shift.name, kind_label: row.shift.kind_label,
+              time_text: row.shift.time_text, excused: row.excused }
+  if (await toggleExcuse(s)) load()
+}
+
 
 async function load() {
   loading.value = true
@@ -388,7 +416,7 @@ async function cancel(row) {
   } catch { /* 取不到就按页面上这份算，服务端仍会按锁后的规矩处理 */ }
   const locked = fresh.status === 'enrolled' && fresh.list_locked
   await ElMessageBox.confirm(
-    t(locked ? '名单已锁定，此时退出会被记录一次。确定退出吗？' : '确定退选吗？'),
+    t(locked ? '名单已确认，此时退出会被记录一次。确定退出吗？' : '确定退选吗？'),
     t('确认退选'), { type: 'warning' })
   const d = await api.del(`/api/activities/enrollments/${row.id}`)
   ElMessage[d.effect === 'locked' ? 'warning' : 'success'](t(d.message))

@@ -7,7 +7,7 @@
     不会拼出谁都没写过的组合；
   · 删记录不留孤儿段：relationship 的 delete-orphan 加上外键的 ON DELETE CASCADE。
 
-结算口径：一笔之内，志愿时长与劳务各自向上取整到 0.5，两者之和是结算合计
+结算口径：一笔之内，志愿时长与劳务各自取整到 0.5（零头不足 10 分钟舍去，满 10 分钟进位），两者之和是结算合计
 （可能略大于原始合计，见 HoursRecord.split）。
 """
 from __future__ import annotations
@@ -445,7 +445,7 @@ def test_并发给同一人记第一笔不撞唯一约束(client, admin, db, tak
 
 # ======================= ⑥ 结算取整 =======================
 
-def test_两半各自向上取整到05(client, admin, db, take_student):
+def test_两半各自取整(client, admin, db, take_student):
     # 2.17 + 2.17 都选劳务：劳务 4.5，志愿时长 0
     sid = take_student()
     act, u, shifts = _make(db, sid, [("第一场", 2.17), ("第二场", 2.17)],
@@ -465,14 +465,14 @@ def test_两半各自向上取整到05(client, admin, db, take_student):
     assert d["total"] == 0.0 and d["records"][0]["hours"] == 4.5
     assert d["records"][0]["reward_label"] == "劳务"
 
-    # 1.2 + 1.2 + 2.6（最后一段劳务）：志愿 2.5、劳务 3.0，结算 5.5
+    # 1.2 + 1.2 + 2.7（最后一段劳务）：志愿 2.5、劳务 3.0，结算 5.5
     sid2 = take_student()
     act2, u2, shifts2 = _make(db, sid2, [("第一场", 1.2), ("第二场", 1.2),
-                                         ("第三场", 2.6)], pay_idx=(2,))
+                                         ("第三场", 2.7)], pay_idx=(2,))
     _confirm_all(client, admin, act2, approve=True)
     stu2 = login(client, sid2)
     rec2 = _invariant(db, act2, u2)
-    assert rec2.hours == 5.0
+    assert rec2.hours == 5.1
     assert _pick(client, stu2, rec2.id,
                  (shifts2[0][0], shifts2[0][1], "hours"),
                  (shifts2[1][0], shifts2[1][1], "hours"),
@@ -629,7 +629,7 @@ def test_核定的数就是结算合计(client, admin, db, take_student):
                if x["user"]["id"] == u.id)
     assert row["hours"] == 5.0
 
-    # 不是 0.5 整数倍的数按结算口径向上取整
+    # 不是 0.5 整数倍的数按结算口径取整（4 小时 12 分，零头满 10 分钟进位）
     assert _override(client, admin, act, sid, 4.2).status_code == 200
     assert _invariant(db, act, u).settled_hours() == 4.5
 
@@ -732,3 +732,18 @@ def test_核准后手动加时_撤销核准且重新核准通知到他(client, a
     assert r.status_code == 200 and r.json()["reapproval_required"] is True
     db.expire_all()
     assert db.get(Activity, act.id).hours_approved_at is None
+
+
+def test_取整零头不足10分钟舍去_满10分钟进位():
+    r = HoursRecord.round_hours
+    assert r(0) == 0
+    assert r(2) == 2.0
+    assert r(2 + 9 / 60) == 2.0            # 2 小时 9 分
+    assert r(2 + 10 / 60) == 2.5           # 2 小时 10 分
+    assert r(2.17) == 2.5                  # 段上写到两位的 2 小时 10 分
+    assert r(2.5) == 2.5
+    assert r(2 + 39 / 60) == 2.5           # 2 小时 39 分：零头 9 分
+    assert r(2 + 40 / 60) == 3.0           # 2 小时 40 分：零头 10 分
+    assert r(2 + 59 / 60) == 3.0
+    assert r(0.1) == 0.0                   # 6 分钟
+    assert r(2.5 + 2) == 4.5               # 二进制尾巴不进位

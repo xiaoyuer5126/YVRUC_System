@@ -307,7 +307,7 @@ def test_到点无人申诉自动提交审批_通过后才锁定(client, admin, 
     assert row.hours_locked_at is not None and row.status == "vb_pending"
     assert (db.query(Notification)
             .filter(Notification.user_id == u.id,
-                    Notification.title.like("志愿时长已锁定%")).count() == 1)
+                    Notification.title.like("志愿时长已确认%")).count() == 1)
 
     # 锁定之后：志愿者申诉不了，管理者也改不动
     stu = login(client, u.student_id)
@@ -835,7 +835,7 @@ def test_明细写的是实际签到签退那一段不是场次时段(client, ad
     小时数却只有 2 小时出头，谁看都得问一句。写实际那一段，数就解释得通。
 
     明细里的小时数是**原始值**（2 小时 10 分 → 2.17），只有合计才按
-    「向上取整到 0.5」换算成 2.5——取整是给整笔账定的政策，明细记的是事实。
+    结算规则（零头满 10 分钟进到 0.5）换算成 2.5——取整是给整笔账定的政策，明细记的是事实。
     """
     act, g, u = served
     late = g.start_time + timedelta(minutes=40)
@@ -846,7 +846,7 @@ def test_明细写的是实际签到签退那一段不是场次时段(client, ad
 
     _confirm(client, admin, act, approve=False)
     row = _record(client, login(client, u.student_id))
-    assert row["hours"] == 2.5                     # 合计：2 小时 10 分向上取整
+    assert row["hours"] == 2.5                     # 合计：2 小时 10 分，零头满 10 分钟进位
     assert row["parts"][0]["hours"] == 2.17        # 明细：实际那一段
     # 跨不跨零点格式不同（见 span_text），跑用例的钟点不同，这段可能跨天
     assert row["parts"][0]["time"] == span_text(late, left)
@@ -1002,3 +1002,45 @@ def test_党校同学_时长带标签_不进导出_不计入本人累计(client,
     assert mine["total"] == 0
     # 别人照常
     assert client.get("/api/me/hours", headers=login(client, u.student_id)).json()["total"] == 4
+
+
+def _lock_notice(db, act, u) -> str:
+    return (db.query(Notification)
+            .filter(Notification.user_id == u.id,
+                    Notification.title == f"志愿时长已确认｜{act.title}").one().content)
+
+
+def test_确认通知提到志愿北京_党校同学不提(client, admin, db, served,
+                                          take_student):
+    """锁定后发给本人的通知叫「志愿时长已确认」，有志愿时长的人多一句
+    「将稍后录入志愿北京」；党校同学的时长不进志愿北京，不说。"""
+    act, g, u = served
+    party = student_row(db, take_student())
+    r = client.post(f"/api/staff/shifts/{g.id}/add-walkin", headers=admin,
+                    json={"student_id": party.student_id, "party_school": True,
+                          "force": True})
+    assert r.status_code == 200, r.text
+    r = _add_manual(client, admin, act, party.student_id, 2, "场外支援")
+    assert r.status_code == 200, r.text
+    _confirm(client, admin, act)
+    _appeal_window_closes(db, act)
+    _approve_lock(client, admin, act)
+    db.expire_all()
+
+    normal = _lock_notice(db, act, u)
+    assert "的志愿时长已确认，本次记 4 小时。\n志愿时长将稍后录入志愿北京。" in normal
+    other = _lock_notice(db, act, party)
+    assert "已确认" in other and "志愿北京" not in other
+
+
+def test_确认通知_整笔劳务不提志愿北京(client, admin, db, served):
+    act, _g, u = served
+    _served_pay_position(db, act)
+    _confirm(client, admin, act)
+    stu = login(client, u.student_id)
+    assert _choose(client, stu, _record(client, stu), "pay").status_code == 200
+    _appeal_window_closes(db, act)
+    _approve_lock(client, admin, act)
+    db.expire_all()
+    body = _lock_notice(db, act, u)
+    assert "本次按劳务计，不记入志愿时长。" in body and "志愿北京" not in body

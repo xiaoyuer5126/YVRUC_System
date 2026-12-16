@@ -356,3 +356,82 @@ def test_组长联系方式只给同组正式志愿者(client, admin, db, enroll
     # 完全没报名的人：连姓名都看不到
     stranger = positions_seen_by(take_student())[pos.name]
     assert stranger["leader_name"] == "" and stranger["leader_contact"] is None
+
+
+def test_退选记录按退出时间排只取最近20条(client, admin, db, open_group,
+                                         take_student):
+    """此前按报名时间倒序取 20 条：报名早、刚退出的人排在后面甚至被挤掉。"""
+    act, g = open_group(30, day_offset=0, start_in_hours=100)
+    sids = [take_student() for _ in range(22)]
+    for sid in sids:
+        enr_id = _enroll(client, act, g, sid).json()["enrollment_id"]
+        client.delete(f"/api/activities/enrollments/{enr_id}",
+                      headers=login(client, sid))
+    db.expire_all()
+    t0 = now()
+    by_sid = {student_row(db, s).id: s for s in sids}
+    rows = {by_sid[e.user_id]: e for e in
+            db.query(Enrollment).filter(Enrollment.shift_id == g.id).all()}
+    for i, sid in enumerate(sids):
+        e = rows[sid]
+        e.joined_at = t0 - timedelta(days=30) + timedelta(hours=i)  # 越往后报名越晚
+        e.cancelled_at = t0 - timedelta(hours=100 - i)              # 越往后退得越晚
+    # 报名最早的人退得最晚；报名第二早的是没记退出时间的老记录
+    rows[sids[0]].cancelled_at = t0
+    rows[sids[1]].cancelled_at = None
+    db.commit()
+
+    cancelled = client.get(f"/api/staff/shifts/{g.id}/roster",
+                           headers=admin).json()["cancelled"]
+    got = [c["user"]["student_id"] for c in cancelled]
+    assert len(got) == 20
+    assert got[0] == sids[0], "报名早但退出最晚的人要排在最前"
+    # 其余按退出时间从新到旧；退出最早的 sids[2] 和没时间的 sids[1] 被挤出
+    assert got[1:] == list(reversed(sids[3:]))
+    assert cancelled[0]["cancelled_at"]
+
+
+def test_退选记录没有退出时间的排最后(client, admin, db, open_group, take_student):
+    act, g = open_group(3, day_offset=0, start_in_hours=100)
+    old, new = take_student(), take_student()
+    for sid in (old, new):
+        enr_id = _enroll(client, act, g, sid).json()["enrollment_id"]
+        client.delete(f"/api/activities/enrollments/{enr_id}",
+                      headers=login(client, sid))
+    db.expire_all()
+    e_old = (db.query(Enrollment)
+             .filter(Enrollment.shift_id == g.id,
+                     Enrollment.user_id == student_row(db, old).id).one())
+    e_old.cancelled_at = None
+    e_old.joined_at = now() + timedelta(hours=1)  # 报名更晚也不该排前面
+    db.commit()
+
+    cancelled = client.get(f"/api/staff/shifts/{g.id}/roster",
+                           headers=admin).json()["cancelled"]
+    assert [c["user"]["student_id"] for c in cancelled] == [new, old]
+    assert cancelled[1]["cancelled_at"] is None
+
+
+def test_退选记录区分退出候补(client, admin, db, open_group, take_student):
+    """从候补里退出的和正常退选在报名记录上都是 normal，口径跟人员变动流水。"""
+    act, g = open_group(1, day_offset=0, start_in_hours=100)
+    first, queued = take_student(), take_student()
+    enr_id = _enroll(client, act, g, first).json()["enrollment_id"]
+    r = _enroll(client, act, g, queued)
+    assert r.json()["status"] == "waitlisted"
+    r = client.delete(f"/api/activities/enrollments/{r.json()['enrollment_id']}",
+                      headers=login(client, queued))
+    assert r.json()["effect"] == "quit_queue"
+    client.delete(f"/api/activities/enrollments/{enr_id}",
+                  headers=login(client, first))
+
+    cancelled = client.get(f"/api/staff/shifts/{g.id}/roster",
+                           headers=admin).json()["cancelled"]
+    quit = {c["user"]["student_id"]: c["quit_queue"] for c in cancelled}
+    assert quit == {first: False, queued: True}
+    # 整个活动的名单是同一份口径
+    act_roster = client.get(f"/api/staff/activities/{act.id}/roster",
+                            headers=admin)
+    assert act_roster.status_code == 200, act_roster.text
+    assert {c["user"]["student_id"]: c["quit_queue"]
+            for c in act_roster.json()["cancelled"]} == quit

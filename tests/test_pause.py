@@ -39,7 +39,7 @@ def test_待分配与培训不单独暂停_学生不能切(client, admin, db, op
     act, g = open_group(3, mode="assign")
     r = client.post(f"/api/staff/positions/{g.placeholder().id}/pause", headers=admin,
                     json={"paused": True})
-    assert r.status_code == 400 and "整个场次" in r.json()["detail"]
+    assert r.status_code == 400 and "这一批岗位" in r.json()["detail"]
     att = mk_shift(id=uid("g"), activity_id=act.id, name="彩排", kind="rehearsal",
                 start_time=g.start_time, end_time=g.end_time, sort=1)
     db.add(att)

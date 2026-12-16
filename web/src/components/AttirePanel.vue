@@ -19,12 +19,31 @@
       <span class="dim">领取与归还各一个码，现场也可手动登记</span>
     </div>
 
-    <el-row :gutter="16" style="margin-bottom:12px">
-      <el-col :span="6"><el-card shadow="never" class="num"><b>{{ data?.expected || 0 }}</b><div class="dim">应领</div></el-card></el-col>
-      <el-col :span="6"><el-card shadow="never" class="num"><b>{{ (data?.taken || 0) + (data?.returned || 0) }}</b><div class="dim">已领</div></el-card></el-col>
-      <el-col :span="6"><el-card shadow="never" class="num"><b>{{ data?.returned || 0 }}</b><div class="dim">已归还</div></el-card></el-col>
-      <el-col :span="6"><el-card shadow="never" class="num warn"><b>{{ data?.outstanding || 0 }}</b><div class="dim">未归还</div></el-card></el-col>
-    </el-row>
+    <!-- 应领 = 已领 + 未领，只算现在岗位统一发放服装的人；
+         已归还、未归还算所有领过衣服的人，领了之后退出的也要追回 -->
+    <div class="nums" :class="{ narrow }">
+      <el-card shadow="never" class="num"><b>{{ data?.expected || 0 }}</b><div class="dim">应领</div></el-card>
+      <el-card shadow="never" class="num"><b>{{ data?.received || 0 }}</b><div class="dim">已领</div></el-card>
+      <el-card shadow="never" class="num"><b>{{ data?.not_taken || 0 }}</b><div class="dim">未领</div></el-card>
+      <el-card shadow="never" class="num"><b>{{ data?.returned || 0 }}</b><div class="dim">已归还</div></el-card>
+      <el-card shadow="never" class="num warn">
+        <b>{{ data?.outstanding || 0 }}</b><div class="dim">未归还</div>
+        <small v-if="data?.outstanding_withdrawn" class="dim">含已退出 {{ data.outstanding_withdrawn }} 人</small>
+      </el-card>
+    </div>
+
+    <!-- 现场找人：几十上百人的台账，靠翻页找一个名字太慢 -->
+    <div class="toolbar">
+      <el-input v-model="flt.q" placeholder="搜索姓名或学号" clearable style="width:200px" />
+      <!-- 「全部」那一项是空串：empty-values 去掉空串，让「全部岗位」照常显示出来 -->
+      <el-select v-model="flt.position" :empty-values="[null, undefined]" style="width:160px">
+        <el-option value="" label="全部岗位" />
+        <el-option v-for="p in positions" :key="p" :value="p" :label="p" />
+      </el-select>
+      <el-select v-model="flt.state" :empty-values="[null, undefined]" style="width:130px">
+        <el-option v-for="o in STATE_OPTIONS" :key="o.value" :value="o.value" :label="o.label" />
+      </el-select>
+    </div>
 
     <!-- 勾一批再点，一次登记一整个岗位；单个的人就在他那一行上点（见手动登记列） -->
     <div class="toolbar">
@@ -38,10 +57,10 @@
       <span v-else class="dim">勾选多个人可批量登记；单个人直接在他那一行点</span>
     </div>
 
-    <DataCards v-if="narrow" :rows="data?.items || []" title-key="name"
+    <DataCards v-if="narrow" :rows="rows" title-key="name"
                row-key="student_id" :selectable="true" @selection-change="onSelect"
                :fields="[{ key: 'student_id', label: '学号' },
-                         { key: 'position', label: '岗位' }]"
+                         { key: 'position_text', label: '岗位' }]"
                empty="暂无需要领取服装的志愿者">
       <template #extra="{ row }">
         <el-tag size="small" :type="tagType(row)">{{ tagText(row) }}</el-tag>
@@ -50,21 +69,29 @@
         <AttireOps :row="row" @do="one" />
       </template>
     </DataCards>
-    <el-table v-else :data="data?.items || []" size="small" max-height="360"
+    <el-table v-else :data="rows" size="small" max-height="360"
               @selection-change="onSelect">
       <el-table-column type="selection" width="40" />
       <el-table-column prop="name" label="姓名" width="110" />
       <el-table-column prop="student_id" label="学号" width="120" />
-      <el-table-column prop="position" label="岗位" min-width="130" />
+      <el-table-column prop="position_text" label="岗位" min-width="130" />
       <el-table-column label="状态" width="100">
         <template #default="{ row }">
           <el-tag size="small" :type="tagType(row)">{{ tagText(row) }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="领取 / 归还" min-width="170">
+        <!-- 代登的那一次在自己的时间下面写一行「由某某代登」，登记错了能找到人 -->
         <template #default="{ row }">
-          <span class="dim">{{ fmtDT(row.taken_at) || '—' }}</span>
-          <span class="dim"> / {{ fmtDT(row.returned_at) || '—' }}</span>
+          <span class="att-time dim">
+            <span>{{ fmtDT(row.taken_at) || '—' }}</span>
+            <small v-if="row.taken_proxy">由{{ row.taken_proxy }}代登</small>
+          </span>
+          <span class="dim"> / </span>
+          <span class="att-time dim">
+            <span>{{ fmtDT(row.returned_at) || '—' }}</span>
+            <small v-if="row.returned_proxy">由{{ row.returned_proxy }}代登</small>
+          </span>
         </template>
       </el-table-column>
       <!-- 现场没网、码贴反了都得有人工兜底，所以按钮就放在人这一行上 -->
@@ -128,7 +155,7 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { api, fmtDT, qrBase } from '../api'
@@ -168,6 +195,29 @@ onMounted(async () => {
   try {
     campuses.value = (await api.get('/api/auth/constants', { silent: true })).campuses || []
   } catch { /* 拿不到就只按场次筛 */ }
+})
+
+// 筛选项与表格里的状态标签同一套叫法：领了还没还的就是「未归还」
+const STATE_OPTIONS = [
+  { value: '', label: '全部状态' }, { value: 'not_taken', label: '未领取' },
+  { value: 'taken', label: '未归还' }, { value: 'returned', label: '已归还' },
+]
+const flt = ref({ q: '', position: '', state: '' })
+const stateOf = r => (r.returned ? 'returned' : r.taken ? 'taken' : 'not_taken')
+const positions = computed(() => [...new Set((data.value?.items || [])
+  .map(r => r.position).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh')))
+// 分组顺序与后端一致（未还在前、其中已领在未领前），同一类里姓名按拼音排：
+// 库里按编码排的汉字看着像乱序，浏览器的 zh 排序就是拼音序
+const RANK = { taken: 0, not_taken: 1, returned: 2 }
+const rows = computed(() => {
+  const q = flt.value.q.trim().toLowerCase()
+  return (data.value?.items || [])
+    .filter(r => !q || r.name.toLowerCase().includes(q) || r.student_id.includes(q))
+    .filter(r => !flt.value.position || r.position === flt.value.position)
+    .filter(r => !flt.value.state || stateOf(r) === flt.value.state)
+    .sort((a, b) => RANK[stateOf(a)] - RANK[stateOf(b)] || a.name.localeCompare(b.name, 'zh'))
+    // 领了衣服又退出的人没有岗位，空着一栏会让人以为数据丢了
+    .map(r => ({ ...r, position_text: r.withdrawn ? '已退出' : r.position }))
 })
 
 const tagText = r => (r.returned ? '已归还' : r.taken ? '未归还' : '未领取')
@@ -222,7 +272,16 @@ async function remind() {
 </script>
 
 <style scoped>
+/* 五张卡一排；手机上分两排：领取三张一排、归还两张一排 */
+.nums { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; margin-bottom: 12px; }
+.nums.narrow { grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.nums.narrow .num { grid-column: span 2; }
+.nums.narrow .num:nth-child(n+4) { grid-column: span 3; }
+.nums.narrow .num :deep(.el-card__body) { padding: 8px 4px; }
 .num { text-align: center; border-radius: 4px; }
+.num small { display: block; font-size: 12px; margin-top: 4px; }
 .num b { font-size: 26px; color: var(--ruc-red); }
 .num.warn b { color: var(--el-color-warning); }
+.att-time { display: inline-flex; flex-direction: column; vertical-align: top; }
+.att-time small { font-size: 12px; }
 </style>

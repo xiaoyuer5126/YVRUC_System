@@ -23,9 +23,11 @@ from ..models import (Activity, ActivitySubscription, Application, Enrollment,
                       like_pattern, now, parse_local_dt, uid)
 from ..perm import is_activity_manager, managed_activity_ids
 from ..qrcodes import page_qr
+from ..stage import prereg_lock_at, prereg_open
 from .. import pubcache
 from ..serializers import (activity_detail, brief_parts, display_status_expr,
-                           recruit_scope_text, reg_started, with_times)
+                           iso_of, recruit_scope_text, reg_started,
+                           with_times)
 from .approvals import can_review
 
 router = APIRouter(prefix="/api/activities", tags=["activities"])
@@ -335,6 +337,10 @@ def get_activity(activity_id: str,
                           cached=not (manager or review))
     out["manager"] = manager
     out["review_preview"] = review
+    # 报名开始前不进调整状态就能改岗位和问卷，到这一刻为止；不能直接改时为空
+    if manager:
+        out["prereg_lock_at"] = (iso_of(prereg_lock_at(act))
+                                 if prereg_open(db, act) else None)
     # 「撤回发布」按钮：有人报名、候补、待确认或申请中时置灰，悬停说人数
     if manager and act.status in ("published", "closed"):
         out["unpublish_blockers"] = logic.occupying_count(db, act.id)
@@ -743,6 +749,9 @@ def enroll(activity_id: str, shift_id: str, body: EnrollBody,
                 msgcenter.send_user(db, user, "signup_success", activity=act.title,
                                 shift=g.volunteer_label(), time=g.span_text(),
                                 detail=_signup_place(g, position) + extra)
+                # 报上的组按意愿自动设组长、又还缺组长：这个位子当场就是他的，
+                # 不用等管理者来点。先发报名成功、再发组长任命，顺序和事情一致
+                logic.auto_leader_on_join(db, enr)
             else:
                 msgcenter.send_user(db, user, "waitlist_queued", activity=act.title,
                                 shift=g.volunteer_label(), pos=wl_pos,
@@ -883,8 +892,6 @@ def cancel_enroll(enrollment_id: str,
             enr.confirm_deadline = None
             logic.record_change(db, user, enr, "abandon")
             db.flush()                   # 递补按落库后的人数算，但先不提交（见上）
-            # 锁定后这个位子不会自动补上：和退选同一个口径告诉管理者
-            notify.notify_locked_dropout_if_locked(db, enr, user, what="abandon")
             logic.promote_all(db, g)
             db.commit()
             invalidate_gates(g.id, _seat_gate_id(g, enr.position_id))
@@ -906,8 +913,8 @@ def cancel_enroll(enrollment_id: str,
             raise HTTPException(409, "活动已开始，无法退选；如有特殊情况请联系负责人。")
 
         hours_left = (g.start_time - t).total_seconds() / 3600
-        # 名单锁定（整场或他所在的岗位）后退出记一笔「锁定后退出」，青协在档案里
-        # 看得到次数；空出的位子不自动给候补，由管理者手动转正
+        # 名单确认（整场或他所在的岗位）后退出记一笔「确认后退出」，青协在档案里
+        # 看得到次数；空出的位子照常按候补顺序递补
         position = db.get(Position, enr.position_id) if enr.position_id else None
         locked = logic.position_locked(g, position)
 
@@ -920,12 +927,12 @@ def cancel_enroll(enrollment_id: str,
 
         logic.record_change(
             db, user, enr, "cancel",
-            f"距开始 {hours_left:.1f} 小时" + ("，名单锁定后退出" if locked else ""))
+            f"距开始 {hours_left:.1f} 小时" + (LOCKED_QUIT_NOTE if locked else ""))
         db.flush()                       # 同上：只 flush，和递补一起提交
 
         if locked:
             notify.notify_locked_dropout(db, enr, user)
-        # 名额放回去，候补按顺序递补；暂停、锁定时 promote_all 原地不动
+        # 名额放回去，候补按顺序递补；暂停时 promote_all 原地不动
         logic.promote_all(db, g)
         if was_leader:
             logic.on_leader_vacated(db, vacated)
@@ -936,8 +943,13 @@ def cancel_enroll(enrollment_id: str,
 
     if locked:
         return {"ok": True, "effect": "locked",
-                "message": "已退出。名单已锁定，本次退出已记录。"}
+                "message": LOCKED_QUIT_MESSAGE}
     return {"ok": True, "effect": "released", "message": "退选成功。"}
+
+
+# 名单确认后退出：人员变动里的备注、退出后给本人的提示
+LOCKED_QUIT_NOTE = "，名单确认后退出"
+LOCKED_QUIT_MESSAGE = "已退出。名单已确认，本次退出已记录。"
 
 
 @router.post("/enrollments/{enrollment_id}/confirm-promotion")
@@ -958,6 +970,8 @@ def confirm_promotion(enrollment_id: str,
             raise HTTPException(409, "确认窗口已超时，名额已顺延")
         logic.confirm_promotion(db, enr, user)
         logic.record_change(db, user, enr, "promote")
+        # 转正才算进了这个组：按意愿自动设组长的组缺人时当场设上
+        logic.auto_leader_on_join(db, enr)
         db.commit()
     st_name = ""
     st = None

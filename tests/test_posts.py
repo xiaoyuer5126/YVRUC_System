@@ -192,7 +192,7 @@ def test_复制不给时段就沿用原来的(client, admin, db, draft):
         [(p.start_time, p.end_time) for p in old.sorted_periods()]
 
 
-def test_岗位的暂停与锁定落在它那一场上(client, admin, db, open_group,
+def test_岗位的暂停与名单确认落在它那一场上(client, admin, db, open_group,
                                         take_student):
     act, g = open_group(3)
     pid = g.test_position_id
@@ -213,10 +213,11 @@ def test_岗位的暂停与锁定落在它那一场上(client, admin, db, open_g
     assert r.status_code == 200 and r.json()["locked"] is True, r.text
     db.expire_all()
     assert db.get(Shift, g.id).list_locked is True
+    # 名单确认不挡报名
     r = client.post(f"/api/activities/{act.id}/shifts/{g.id}/enroll",
                     headers=login(client, take_student()),
                     json={"position_id": pid})
-    assert r.status_code == 409 and "锁定" in r.json()["detail"]
+    assert r.status_code == 200 and r.json()["status"] == "enrolled", r.text
 
 
 def test_统一分配的岗位不走岗位接口(client, admin, db, open_group):

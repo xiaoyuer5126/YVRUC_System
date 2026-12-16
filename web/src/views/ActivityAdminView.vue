@@ -178,11 +178,7 @@
         <!-- 结束之后是终态：时长按当时的岗位与名单结的账，再改就对不上，
              连「调整岗位」的入口都不给 -->
         <el-alert v-if="isOver" type="info" show-icon :closable="false"
-                  :title="`活动${act.status_label}，安排与信息均为只读`">
-          <div style="line-height:1.6">
-            时长已由活动管理者核准，不再接受修改，如确需更正请联系校青协会长团。
-          </div>
-        </el-alert>
+                  :title="`活动${act.status_label}，安排与信息均为只读`" />
         <el-alert v-else-if="structureLocked" type="info" show-icon :closable="false">
           <template #title>
             当前只读——改岗位要先点击右侧按钮进入调整状态，期间将暂停报名
@@ -231,7 +227,7 @@
                            @click="row.kind === 'post'
                              ? toggleLock('posts', row.p, !row.st.locked)
                              : toggleLock('shifts', row.g, !row.g.locked)">
-                  {{ row.st.locked ? '解锁名单' : '锁定名单' }}
+                  {{ row.st.locked ? '取消确认' : '确认名单' }}
                 </el-button>
               </template>
               <!-- 开放选岗不用进编辑态：已报名的人都已在那个岗位上，安排不变 -->
@@ -344,7 +340,7 @@
                              @click="row.kind === 'post'
                                ? toggleLock('posts', row.p, !row.st.locked)
                                : toggleLock('shifts', row.g, !row.g.locked)">
-                    {{ row.st.locked ? '解锁名单' : '锁定名单' }}
+                    {{ row.st.locked ? '取消确认' : '确认名单' }}
                   </el-button>
                 </template>
                 <!-- 开放选岗不用进编辑态：已报名的人都已在那个岗位上，安排不变 -->
@@ -459,6 +455,10 @@
           <el-select v-model="rosterDay" clearable placeholder="全部日期" style="width:150px">
             <el-option v-for="d in rosterDays" :key="d" :value="d" :label="d" />
           </el-select>
+          <el-input v-model="rosterQuery" clearable placeholder="按姓名或学号查找"
+                    style="width:180px">
+            <template #prefix><el-icon><Search /></el-icon></template>
+          </el-input>
           <el-button type="primary" plain @click="openNotify">
             <el-icon><Bell /></el-icon>&nbsp;发送通知
           </el-button>
@@ -482,7 +482,7 @@
 
         <!-- 已报名名单整宽；动作按钮在标题行。筛选对下面右栏的候补、退选也生效 -->
         <div class="section-title roster-head" style="margin-top:0">
-          <span>{{ rosterTitle('enrolled') }}</span>
+          <FoldTitle v-model="rosterOpen.enrolled">{{ rosterTitle('enrolled') }}</FoldTitle>
           <span class="roster-actions">
             <!-- 一键分配、导入排班只对「统一分配」有意义（普通岗位的人报名时
                  已各自选好岗位）：筛到某一批时作用于那一批；看全部岗位时，
@@ -508,8 +508,8 @@
           </span>
         </div>
 
-        <DataCards v-if="narrow" :rows="rosterRows('enrolled')" title-key="user.name"
-                   row-key="enrollment_id" style="margin-bottom:12px"
+        <DataCards v-if="narrow" v-show="rosterOpen.enrolled" :rows="rosterRows('enrolled')"
+                   title-key="user.name" row-key="enrollment_id" style="margin-bottom:12px"
                    :fields="[{ key: 'user.student_id', label: '学号' },
                              { key: 'position_name', label: '岗位',
                                format: v => v || '待分配' },
@@ -635,7 +635,10 @@
             </template>
             <!-- 人员变动流水。没有分配方案时它顶到最上面；没有流水也留标题和空状态，
                  不让左栏空着、右栏两张卡孤零零挂在右边 -->
-            <div class="section-title" :style="assignShift ? '' : 'margin-top:0'">人员变动</div>
+            <div class="section-title" :style="assignShift ? '' : 'margin-top:0'">
+              <FoldTitle v-model="rosterOpen.changes">人员变动</FoldTitle>
+            </div>
+            <template v-if="rosterShown('changes')">
               <el-timeline v-if="roster.roster_changes?.length">
                 <el-timeline-item v-for="(c, i) in roster.roster_changes" :key="i"
                                   :timestamp="fmtDT(c.created_at)" placement="top"
@@ -649,14 +652,17 @@
                   <span style="margin-left:8px">{{ c.summary }}</span>
                 </el-timeline-item>
               </el-timeline>
-            <el-empty v-else :image-size="60" description="暂无人员变动" />
+              <el-empty v-else :image-size="60" description="暂无人员变动" />
+            </template>
           </el-col>
 
           <!-- 右栏（窄）：候补队列、退选记录，块与块之间统一 12px -->
           <el-col :xs="24" :md="8" class="side-stack">
             <el-card shadow="never" class="wl-card">
-              <template #header><b>候补队列</b>
+              <template #header>
+                <FoldTitle v-model="rosterOpen.waitlist"><b>候补队列</b></FoldTitle>
                 <span class="dim">（{{ rosterRows('waitlist').length }} 人，含待确认）</span></template>
+              <div v-show="rosterShown('waitlist')">
               <!-- 候补为什么没自动顶上：按筛选到的岗位各说一句 -->
               <el-alert v-for="g in promoteStops" :key="g.id" type="warning" show-icon
                         :closable="false" :title="`${g.name}：${g.auto_promote_stop}`"
@@ -698,9 +704,13 @@
               </div>
               <el-empty v-if="!rosterRows('waitlist').length" :image-size="60"
                         :description="rosterEmpty('waitlist')" />
+              </div>
             </el-card>
             <el-card v-if="roster.cancelled?.length" shadow="never" class="wl-card">
-              <template #header><b>退选记录（近20条）</b></template>
+              <template #header>
+                <FoldTitle v-model="rosterOpen.cancelled"><b>退选记录（近20条）</b></FoldTitle>
+              </template>
+              <div v-show="rosterShown('cancelled')">
               <div v-for="x in rosterRows('cancelled')" :key="x.enrollment_id" class="wl-item">
                 <div class="wl-row">
                   <el-link underline="never" @click="openArchive(x.user)">{{ x.user.name }}</el-link>
@@ -712,9 +722,13 @@
                   <span>{{ x.position_name || x.shift_name || '待分配' }}</span>
                   <span v-if="x.time_text">{{ x.time_text }}</span>
                 </div>
+                <div v-if="x.cancelled_at" class="wl-row wl-sub dim">
+                  <span>{{ fmtDT(x.cancelled_at) }}</span>
+                </div>
               </div>
               <el-empty v-if="!rosterRows('cancelled').length" :image-size="60"
                         :description="rosterEmpty('cancelled')" />
+              </div>
             </el-card>
           </el-col>
         </el-row>
@@ -797,28 +811,40 @@
           <span v-if="isRecord" class="dim" style="margin-left:auto">
             时长以「名单导入」为准，改人改数请到那一页
           </span>
-          <el-button v-if="!isRecord" type="primary" plain
-                     :disabled="hoursFrozen || !hoursSel.length"
-                     @click="confirmSelectedHours" style="margin-left:auto">
-            {{ hoursSel.length ? `确认选中时长（${hoursSel.length} 人）` : '确认选中时长' }}
-          </el-button>
-          <el-tooltip v-if="!isRecord" content="确认正常签退的记录；未签退/自动兜底请逐条核对后手动确认" placement="top">
-            <el-button type="primary" :disabled="hoursFrozen || !hours.length"
-                       @click="confirmAllHours">
-              确认正常签退的
-            </el-button>
-          </el-tooltip>
-          <el-tooltip :disabled="!!confirmedCount" placement="top"
-                      content="请先确认时长">
+          <!-- 三步：① 确认时长（志愿者还看不到）→ ② 核准并通知志愿者 → ③ 提交时长审核。
+               当前该做的那一步用实心主色，其余浅色；送审或锁定后不能再改，确认按钮不显示 -->
+          <template v-if="!isRecord && !hoursFrozen">
+            <el-tooltip :disabled="!!hoursSel.length" content="先在下表勾选志愿者" placement="top">
+              <span style="margin-left:auto">
+                <el-button type="primary" :plain="hoursStep !== 1" :disabled="!hoursSel.length"
+                           @click="confirmSelectedHours">
+                  {{ hoursSel.length ? `① 确认选中时长（${hoursSel.length} 人）` : '① 确认选中时长' }}
+                </el-button>
+              </span>
+            </el-tooltip>
+            <el-tooltip placement="top"
+                        :content="normalUnconfirmed ? '确认正常签退的记录；未签退、自动兜底的请逐条核对后勾选确认'
+                                                    : '正常签退的都已确认'">
+              <span>
+                <el-button type="primary" :plain="hoursStep !== 1" :disabled="!normalUnconfirmed"
+                           @click="confirmAllHours">
+                  ① 确认正常签退的
+                </el-button>
+              </span>
+            </el-tooltip>
+          </template>
+          <el-tooltip v-if="!hoursFrozen" :disabled="!approveBlock" :content="approveBlock"
+                      placement="top">
             <span>
-              <el-button v-if="!hoursFrozen" type="success"
-                         :disabled="!confirmedCount" @click="openApprove">
-                确认核准时长
+              <el-button type="primary" :plain="hoursStep !== 2" :disabled="!!approveBlock"
+                         @click="openApprove">
+                {{ hoursState.approved_at ? '② 重新核准' : '② 核准并通知志愿者' }}
               </el-button>
             </span>
           </el-tooltip>
           <el-button v-if="hoursState.approved_at && !hoursFrozen"
-                     type="warning" plain @click="submitLockNow">提交时长审核</el-button>
+                     type="primary" :plain="hoursStep !== 3"
+                     @click="submitLockNow">③ 提交时长审核</el-button>
           <!-- 二级团体活动凭盖章材料报批：缺了先说，别等点了才被拦 -->
           <el-alert v-if="hoursState.stamped_missing?.length && !hoursState.locked_at"
                     type="warning" :closable="false" show-icon style="flex:1 1 100%"
@@ -879,7 +905,7 @@
         </el-alert>
         <el-alert v-else type="info" show-icon :closable="false"
                   title="时长未核准，志愿者无法查看确认"
-                  description="先算好、核对完，再点击「确认核准时长」，志愿者将收到时长通知" />
+                  description="先确认时长、核对无误，再点击「核准并通知志愿者」，志愿者将收到时长通知" />
         <!-- 手机上这张表有八列，横滑着改时长没法用：改成卡片，
              时长输入框和明细放在卡片正文里，勾选走卡片自己的多选 -->
         <DataCards v-if="narrow && hours.length" :rows="hoursSorted" v-loading="hoursLoading"
@@ -890,8 +916,10 @@
           <template #extra="{ row }">
             <el-tag v-if="row.party_school" size="small" effect="plain">党校</el-tag>
             <el-tag v-if="row.pending" size="small" type="warning" effect="plain">待签退</el-tag>
-            <el-tag v-else-if="row.auto_checkout" size="small" type="danger" effect="plain">
-              待核·自动兜底
+            <!-- 确认过就算核对完了：不再标红，只留「自动兜底」说明时长怎么来的 -->
+            <el-tag v-else-if="row.auto_checkout" size="small"
+                    :type="row.confirmed ? 'info' : 'danger'" effect="plain">
+              {{ row.confirmed ? '自动兜底' : '待核·自动兜底' }}
             </el-tag>
             <el-tag :type="row.confirmed ? 'success' : 'info'"
                     :effect="row.confirmed ? 'light' : 'plain'" size="small">
@@ -944,7 +972,10 @@
               </el-tooltip>
               <el-tooltip v-else-if="row.auto_checkout"
                           content="签到码已过期或关闭时仍未签退，已按服务结束时间自动计算">
-                <el-tag size="small" type="danger" effect="plain">待核·自动兜底</el-tag>
+                <!-- 确认过就算核对完了：不再标红，只留「自动兜底」说明时长怎么来的 -->
+                <el-tag size="small" :type="row.confirmed ? 'info' : 'danger'" effect="plain">
+                  {{ row.confirmed ? '自动兜底' : '待核·自动兜底' }}
+                </el-tag>
               </el-tooltip>
               <span v-else class="dim">正常签退</span>
             </template>
@@ -963,13 +994,13 @@
 
         <!-- 手动添加时长（补记录活动的名单与时长都在「名单导入」里改） -->
         <div v-if="!isRecord" class="section-title" style="margin-top:16px">
-          手动加 / 扣时长（签到漏扫、中途离场等情况）
+          <FoldTitle v-model="rosterOpen.manualHours">手动加 / 扣时长（签到漏扫、中途离场等情况）</FoldTitle>
         </div>
-        <el-card v-if="!isRecord" shadow="never">
+        <el-card v-if="!isRecord" v-show="rosterShown('manualHours')" shadow="never">
           <div class="toolbar" style="align-items:flex-start">
             <el-select v-model="mh.userIds" multiple filterable collapse-tags
                        collapse-tags-tooltip placeholder="选择志愿者（可多选）"
-                       :disabled="hoursFrozen" style="width:300px">
+                       :disabled="hoursFrozen" style="width:300px;max-width:100%">
               <el-option v-for="v in rosterOptions" :key="v.student_id"
                          :value="v.student_id"
                          :label="`${v.name}（${v.student_id}）· ${v.where}`" />
@@ -1239,7 +1270,7 @@
     </el-dialog>
 
     <!-- 核准时长：定下账、通知本人，并给一段申诉时间 -->
-    <el-dialog v-model="approveDlg.visible" title="确认核准时长" width="480"
+    <el-dialog v-model="approveDlg.visible" title="核准并通知志愿者" width="480"
                :before-close="guardApprove" @opened="guardApprove.snap">
       <p class="dim">
         核准之后，志愿者将会收到确认通知，截止前确认无误或提出申诉。截止后若无申诉，系统自动提交校青协审核（须先在「审核」页签填写志愿北京活动名称）；通过即锁定时长，{{ vbDept }}确认志愿北京后活动标记为「已完成」。
@@ -1302,7 +1333,8 @@
     <!-- 报名问卷：题目不常改，收进弹窗，页签上只留一个按钮 -->
     <el-dialog v-model="formDlg" title="报名问卷" width="760"
                :before-close="closeFormDlg">
-      <FormBuilder ref="formBuilder" :key="act.status" :activity-id="act.id" :editable="!isPublic"
+      <FormBuilder ref="formBuilder" :key="`${act.status}-${formLocked}`" :activity-id="act.id"
+                   :editable="!formLocked"
                    :screened="act.recruit_mode === 'screened'"
                    @count="n => formCount = n" />
     </el-dialog>
@@ -1520,14 +1552,13 @@
             <span class="more-toggle">{{ moreOpen ? '收起' : '展开' }}</span>
           </div>
           <div v-show="moreOpen">
-            <el-form-item label="锁定名单" class="fi-lock">
+            <el-form-item label="确认名单" class="fi-lock">
               <span class="dim" style="margin-right:8px">开场前</span>
               <el-input-number v-model="groupForm.lock_hours" :min="0" :max="rules.lock_hours_max" />
-              <span class="dim" style="margin-left:8px">小时自动锁定</span>
+              <span class="dim" style="margin-left:8px">小时自动确认名单</span>
               <div class="dim" style="margin-top:4px">
-                锁定名单后不再接受新报名，停止候补自动转正，此后退出的志愿者会被记录；
-                如需补人请在志愿者管理页面手动转正。
-                上限 72 小时，0 = 不自动锁定，可随时在岗位设置里按需求手动锁定、解锁。
+                确认名单后仍接受报名，候补照常自动转正；此后退出岗位的志愿者会被记录一次。
+                上限 72 小时，0 = 不自动确认，可随时在岗位设置里手动确认或取消确认。
               </div>
             </el-form-item>
             <el-form-item label="时间灵活">
@@ -1572,14 +1603,24 @@
           <span class="dim" style="margin-left:12px">满员后可排队的人数，0 = 不设候补</span>
         </el-form-item>
         <el-form-item label="组长">
-          <el-checkbox v-model="stationForm.needs_leader">本组需要一名组长</el-checkbox>
+          <el-checkbox v-model="stationForm.needs_leader">本组需要</el-checkbox>
+          <el-input-number v-model="stationForm.leader_count" :min="1" :max="20"
+                           :disabled="!stationForm.needs_leader"
+                           style="width:100px;margin:0 8px" />
+          <span>位组长</span>
           <div class="dim" style="width:100%">在「志愿者管理」页面指定，报名时志愿者可表态供您参考。</div>
+          <template v-if="stationForm.needs_leader">
+            <el-checkbox v-model="stationForm.leader_auto">根据报名意愿自动设置组长</el-checkbox>
+            <div class="dim" style="width:100%">
+              按报名先后，报名时愿意担任组长的志愿者自动成为组长，直到满 {{ stationForm.leader_count }} 位；组长退出或调走后，由下一位愿意的志愿者顶上。管理者手动取消的组长不会被自动设回。
+            </div>
+          </template>
         </el-form-item>
         <el-form-item v-if="stationForm.needs_leader" label="组长任务" required>
           <el-input v-model="stationForm.leader_task" maxlength="256" show-word-limit
                     placeholder="组长要带队做什么：如 带队进场、清点人数、结束后对账" />
           <div v-if="stationForm.group_name?.trim()" class="dim">
-            一个岗位组共用一名组长，也共用这一份任务：保存时会同步到本活动里同组的其他岗位
+            一个岗位组共用组长人数和自动设置组长，也共用这一份任务：保存时会同步到本活动里同组的其他岗位。
           </div>
         </el-form-item>
         <el-form-item v-if="showGroupField" label="岗位组">
@@ -1638,14 +1679,13 @@
         <!-- v-show 不 v-if：收起时学习材料里攒下的待传文件不能丢 -->
         <div v-show="moreOpen">
         <template v-if="isPost">
-          <el-form-item label="锁定名单" class="fi-lock">
+          <el-form-item label="确认名单" class="fi-lock">
             <span class="dim" style="margin-right:8px">开场前</span>
             <el-input-number v-model="stationForm.lock_hours" :min="0" :max="rules.lock_hours_max" />
-            <span class="dim" style="margin-left:8px">小时自动锁定</span>
+            <span class="dim" style="margin-left:8px">小时自动确认名单</span>
             <div class="dim" style="margin-top:4px">
-              锁定名单后不再接受新报名，停止候补自动转正，此后退出的志愿者会被记录；
-              如需补人请在志愿者管理页面手动转正。
-              上限 72 小时，0 = 不自动锁定，可随时在岗位设置里手动锁定、解锁。
+              确认名单后仍接受报名，候补照常自动转正；此后退出岗位的志愿者会被记录一次。
+              上限 72 小时，0 = 不自动确认，可随时在岗位设置里手动确认或取消确认。
             </div>
           </el-form-item>
           <el-form-item label="时间灵活">
@@ -2040,7 +2080,7 @@
 </template>
 
 <script setup>
-import { computed, h, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, h, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox, ElTag } from 'element-plus'
 import { api, download as dl, downloadExport, fmtDT, fmtShortDT, pageUrl, qrBase,
@@ -2057,6 +2097,7 @@ import AttirePanel from '../components/AttirePanel.vue'
 import MaterialManager from '../components/MaterialManager.vue'
 import AuditChanges from '../components/AuditChanges.vue'
 import DataCards from '../components/DataCards.vue'
+import FoldTitle from '../components/FoldTitle.vue'
 import ActivityForm from '../components/ActivityForm.vue'
 import ArchiveDrawer from '../components/ArchiveDrawer.vue'
 import DateTimeField from '../components/DateTimeField.vue'
@@ -2121,7 +2162,9 @@ async function closeFormDlg(done) {
   }
 }
 const formCount = ref(0)
-const formLabel = computed(() => (isPublic.value ? '查看报名问卷'
+// 问卷和岗位同一个时刻锁：没发布的，或者报名开始前直接改的那一段（见 preregOpen）
+const formLocked = computed(() => isPublic.value && !preregOpen.value)
+const formLabel = computed(() => (formLocked.value ? '查看报名问卷'
   : formCount.value ? `报名问卷（${formCount.value} 题）` : '设置报名问卷'))
 const modes = ref({})
 const colleges = ref([])
@@ -2198,7 +2241,7 @@ const lockHours = ref(2)
 // 多数岗位用默认值就行的几项收在这里，默认收起。收起时标题上写出哪几项改过默认值，
 // 不然改过的设置藏在里面，复制或修改时容易漏看
 const moreOpen = ref(false)
-const lockLabel = n => (n === 0 ? '不自动锁定' : `锁定名单（开场前 ${n} 小时）`)
+const lockLabel = n => (n === 0 ? '不自动确认' : `确认名单（开场前 ${n} 小时）`)
 /** 「其他选项」里和默认值不一样的那几项，按表单里的顺序。 */
 const moreSummary = computed(() => {   // vuecheck: script-only
   const out = []
@@ -2231,9 +2274,9 @@ const moreSummary = computed(() => {   // vuecheck: script-only
 // 收起时的标题按表各写各的：统一分配批次和分配岗位里没有的项不写进去
 const moreTitle = computed(() => {
   if (moreSummary.value.length) return `其他选项 · 已修改：${moreSummary.value.join('、')}`
-  if (isAssign.value) return '其他选项（锁定名单、时间灵活、时长认定、备注）'
+  if (isAssign.value) return '其他选项（确认名单、时间灵活、时长认定、备注）'
   if (!isPost.value) return '其他选项（岗位群、报酬方式、培训内容、学习材料）'
-  return '其他选项（锁定名单、岗位群、报酬方式、培训内容等）'
+  return '其他选项（确认名单、岗位群、报酬方式、培训内容等）'
 })
 // 岗位组跟着「需要组长」出现。同组别的岗位勾了需要组长时整组共用组长，这个岗位自己
 // 没勾也已经在组里：打开时就填着组名的照样显示，不然组名被藏起来改不了
@@ -2247,7 +2290,7 @@ function initPositionMore() {
 }
 // 校验没过的字段在「其他选项」里时，展开并滚到那一项，不然人看不到错在哪
 const MORE_FIELDS = [
-  [/劳务/, 'fi-pay-note'], [/锁定/, 'fi-lock'], [/培训/, 'fi-training'],
+  [/劳务/, 'fi-pay-note'], [/确认名单/, 'fi-lock'], [/培训/, 'fi-training'],
   [/岗位群/, 'fi-group-qr'],
   [/(^|[^服装])备注/, 'fi-note'],
 ]
@@ -2382,10 +2425,15 @@ const roster = ref({ enrolled: [], waitlist: [], cancelled: [],
 // 名单的筛选条件：岗位（多选）、某一天、看哪一组人
 const rosterPositions = ref([])
 const rosterDay = ref('')
+const rosterQuery = ref('')
+// 手机上名单页几大块默认收起，点标题展开（见 FoldTitle）；电脑上始终展开
+const rosterOpen = reactive({ enrolled: false, changes: false, waitlist: false,
+                              cancelled: false, manualHours: false })
+const rosterShown = k => !narrow.value || rosterOpen[k]
 const hours = ref([])
-// 要人过目的排前面：待核（未签退/自动兜底）→ 未确认 → 已确认。
+// 要人过目的排前面：待核（未签退/自动兜底且未确认）→ 未确认 → 已确认。
 // 组内保持后端顺序，行对象引用不变，编辑框与勾选都不受影响。
-const hoursRank = r => (r.pending || r.auto_checkout ? 0 : r.confirmed ? 2 : 1)
+const hoursRank = r => (r.pending || (r.auto_checkout && !r.confirmed) ? 0 : r.confirmed ? 2 : 1)
 const hoursSorted = computed(
   () => [...hours.value].sort((a, b) => hoursRank(a) - hoursRank(b)))
 const hoursLoading = ref(false)
@@ -2418,10 +2466,29 @@ let mhDateFor = ''
 const editLabel = computed(() =>
   act.value?.status === 'published' ? '调整岗位（暂停报名）' : '调整岗位')
 
+// 已发布、还没到报名开始前那个锁定时刻、名单上也没人：同样直接改（后端给出
+// prereg_lock_at）。到点重新拉一次活动，页面换成只读；没到点的长计时器分段续上
+const preregOpen = ref(false)   // vuecheck: script-only
+let preregTimer = null
+function armPrereg() {
+  clearTimeout(preregTimer)
+  const at = act.value?.prereg_lock_at
+  const ms = at ? new Date(at).getTime() - Date.now() : 0
+  preregOpen.value = ms > 0
+  if (ms > 0) {
+    preregTimer = setTimeout(() => {
+      if (new Date(at).getTime() <= Date.now()) loadAll()
+      else armPrereg()
+    }, Math.min(ms, 86400000))
+  }
+}
+watch(() => act.value?.prereg_lock_at, armPrereg)
+onUnmounted(() => clearTimeout(preregTimer))
+
 // 已发布的活动，不进编辑态就不能动结构；没发布的（草稿、待审批、待发布）没人能报名，直接改
 const structureLocked = computed(
   () => !!act.value && !['draft', 'pending', 'approved'].includes(act.value.status)
-    && !act.value.editing)
+    && !act.value.editing && !preregOpen.value)
 
 // 报名是否已经截止：截止后还有人没岗位，就不再是「等着分」而是漏排了
 const regClosed = computed(  // vuecheck: script-only
@@ -2492,8 +2559,9 @@ async function loadLogs() {
     logs.value = d.items || []
   } finally { logsLoading.value = false }
 }
-// 口径同 models.Enrollment 的 cancel_type；空串是负责人那边取消的
-const cancelType = x => ({ normal: '退选', locked: '锁定后退出', expired: '确认超时',
+// 口径同 models.Enrollment 的 cancel_type；空串是负责人那边取消的。
+// 从候补里退出的也记 normal，后端按人员变动流水另给 quit_queue
+const cancelType = x => x.quit_queue ? '退出候补' : ({ normal: '退选', locked: '确认后退出', expired: '确认超时',
                            abandoned: '放弃候补', rejected: '未录取',
                            unfilled: '未能递补',
                            not_chosen: '未选中',
@@ -2655,8 +2723,8 @@ function trainingText(p) {
 function lockTags(st) {
   const out = []
   if (st.enroll_paused) out.push({ text: '暂停报名', type: 'warning' })
-  if (st.locked) out.push({ text: '名单已锁定', type: 'info', effect: 'light' })
-  else if (st.lock_hours) out.push({ text: `开场前 ${st.lock_hours} 小时锁定`, type: 'info' })
+  if (st.locked) out.push({ text: '名单已确认', type: 'info', effect: 'light' })
+  else if (st.lock_hours) out.push({ text: `开场前 ${st.lock_hours} 小时确认名单`, type: 'info' })
   return out
 }
 // —— 岗位冲突 ——
@@ -2769,6 +2837,22 @@ const promoPending = computed(
   () => (roster.value.waitlist || []).some(w => w.status === 'pending_confirm'))
 // 已经确认下来的时长条数（手动补录的也在各自那一笔里）：有账才谈得上核准
 const confirmedCount = computed(() => hours.value.filter(h => h.confirmed).length)
+// 还有没确认的正常签退记录：没有时「确认正常签退的」点了也不会变，按钮灰掉
+const normalUnconfirmed = computed(() => hours.value.some(
+  h => !h.confirmed && !h.pending && !h.auto_checkout))
+// 核准按钮为什么不能点；空串 = 能点。没有任何时长的活动也能核准，核准即完成
+const approveBlock = computed(() => {
+  // 时长还没取回来时 hours 是空的，这时放行就会被当成「没有时长、直接完成」
+  if (!hoursState.value.items) return '正在加载时长'
+  if (act.value?.status !== 'finished') return '活动结束后才能核准'
+  if (hours.value.length && !confirmedCount.value) return '请先确认时长'
+  return ''
+})
+// 时长流程走到第几步：1 确认、2 核准、3 提交审核，那一步的按钮用实心主色
+const hoursStep = computed(() => {
+  if (!isRecord.value && hours.value.some(h => !h.confirmed)) return 1
+  return hoursState.value.approved_at ? 3 : 2
+})
 
 // —— 时段 ——
 // PeriodEditor 下面那句说明：一条岗位的几个时段是「同一批人全部要来」，
@@ -3062,21 +3146,21 @@ async function togglePause(kind, item, paused) {
   loadAll()
 }
 
-/** 锁定 / 解锁名单，kind 同 togglePause。锁定前说清楚它意味着什么 */
+/** 确认 / 取消确认名单，kind 同 togglePause。确认前说清楚它意味着什么 */
 async function toggleLock(kind, item, locked) {
   if (locked) {
     try {
       await ElMessageBox.confirm(
-        '锁定后志愿者名单视为基本敲定：不再接受新报名，停止候补自动转正，此时退出的志愿者会被记录；如需补人请在志愿者管理页面手动转正。',
-        `锁定「${item.name}」的名单`, { confirmButtonText: '锁定', type: 'warning' })
+        '确认名单后仍接受报名，候补照常自动转正；此后退出岗位的志愿者会被记录一次。',
+        `确认「${item.name}」的名单`, { confirmButtonText: '确认', type: 'warning' })
     } catch { return }
   }
-  const d = await api.post(`/api/staff/${kind}/${item.id}/lock`, { locked })
-  reopenedMessage(d, locked ? `已锁定「${item.name}」的名单` : `已解锁「${item.name}」的名单`)
+  await api.post(`/api/staff/${kind}/${item.id}/lock`, { locked })
+  ElMessage.success(locked ? `已确认「${item.name}」的名单` : `已取消「${item.name}」的名单确认`)
   loadAll()
 }
 
-/** 解除暂停或锁定之后：补上了几位候补，或者为什么还没补 */
+/** 恢复报名之后：补上了几位候补，或者为什么还没补 */
 function reopenedMessage(d, done) {
   if (d.hint) ElMessage.warning(`${done}。${d.hint}`)
   else ElMessage.success(d.promoted ? `${done}，${d.promoted} 位候补已转为待确认` : done)
@@ -3116,7 +3200,7 @@ async function openPick(g) {
 // 岗位表单的空白一份：普通岗位还要填时段与计时，分配岗位用不到那几项
 const emptyStation = () => ({
   name: '', location: '', quota: 2, waitlist_quota: 3, needs_leader: false,
-  leader_task: '',
+  leader_task: '', leader_count: 1, leader_auto: false,
   attire: 'none', attire_note: '',
   pay_optional: false, pay_note: '',
   group_name: '', group_qr: '',
@@ -3132,7 +3216,8 @@ function stationOf(st) {
   return {
     name: st.name, location: st.location, quota: st.quota,
     waitlist_quota: st.waitlist_quota, needs_leader: st.needs_leader,
-    leader_task: st.leader_task || '',
+    leader_task: st.leader_task || '', leader_count: st.leader_count || 1,
+    leader_auto: !!st.leader_auto,
     attire: st.attire || 'none', attire_note: st.attire_note || '',
     pay_optional: !!st.pay_optional, pay_note: st.pay_note || '',
     group_name: st.group_name || '', group_qr: st.group_qr || '',
@@ -3217,6 +3302,7 @@ async function saveStation() {
       name: f.name, quota: f.quota, location: f.location,
       waitlist_quota: f.waitlist_quota, needs_leader: f.needs_leader,
       leader_task: f.needs_leader ? f.leader_task : '',
+      leader_count: f.leader_count || 1, leader_auto: f.needs_leader && f.leader_auto,
       attire: f.attire, attire_note: f.attire === 'none' ? '' : f.attire_note,
       pay_optional: !!f.pay_optional, pay_note: f.pay_optional ? f.pay_note : '',
       group_name: f.group_name || '',
@@ -3720,7 +3806,20 @@ async function delManualPart(row, part) {
 }
 
 // 核准：定下这场活动的时长，通知每个人，并给一段申诉时间
-function openApprove() {
+async function openApprove() {
+  if (!hours.value.length) {
+    // 没有任何时长：没什么可通知、可申诉的，后台核准即锁定，活动直接完成
+    try {
+      await ElMessageBox.confirm('本活动没有时长记录，核准后直接完成。', '核准时长',
+                                 { confirmButtonText: '核准', type: 'warning' })
+    } catch { return }
+    const r = await api.post(`/api/staff/activities/${activityId}/hours/approve`,
+                             { appeal_deadline: '' })
+    ElMessage.success(r.message)
+    hoursPreview(true)
+    loadAll()
+    return
+  }
   approveDlg.value = {
     visible: true, busy: false,
     deadline: new Date(hoursState.value.default_deadline.replace(' ', 'T')),
@@ -3834,13 +3933,16 @@ const rosterGroupName = { enrolled: '已报名名单', waitlist: '候补与待�
                           cancelled: '退选记录（近 20 条）' }
 function rosterRows(st) {
   const pick = new Set(rosterPositions.value)
+  const q = rosterQuery.value.trim().toLowerCase()
   return (roster.value[st] || []).filter(
     r => (!pick.size || pick.has(r.position_id))
-      && (!rosterDay.value || (r.days || []).includes(rosterDay.value)))
+      && (!rosterDay.value || (r.days || []).includes(rosterDay.value))
+      && (!q || (r.user?.name || '').toLowerCase().includes(q)
+          || (r.user?.student_id || '').includes(q)))
 }
 const rosterTitle = st => `${rosterGroupName[st]}（${rosterRows(st).length} 人）`
 const rosterEmpty = st => (rosterPositions.value.length || rosterDay.value
-  ? '该筛选条件下暂无人员' : { enrolled: '暂无志愿者报名', waitlist: '暂无候补',
+  || rosterQuery.value.trim() ? '该筛选条件下暂无人员' : { enrolled: '暂无志愿者报名', waitlist: '暂无候补',
                               cancelled: '暂无退选' }[st])
 /** 筛到的那一批统一分配：要求选中的岗位全都属于同一批统一分配——
  *  混着普通岗位时「排哪一场」没有答案。 */

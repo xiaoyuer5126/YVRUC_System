@@ -227,9 +227,10 @@ def download_material(material_id: str, db: OrmSession = Depends(db_session),
     # 只按 draft 判断的话，交上去等审批的那一段时间材料就漏出去了
     act = db.get(Activity, row.activity_id) if row.activity_id else None
     if not row.activity_id:
-        # 不挂活动的只有两种：立项书/结项书模板，发给发起方照着填，登录即可下载；
-        # 意见反馈的截图有自己的接口（只给管理员和提交人），这里一律不给
-        if row.owner_type != "template":
+        # 不挂活动的：立项书/结项书模板（发给发起方照着填）和平台公告附件（操作
+        # 指南之类，给全体看），登录即可下载，部门成员也能下；意见反馈的截图有
+        # 自己的接口（只给管理员和提交人），这里一律不给
+        if row.owner_type not in ("template", "announce"):
             raise HTTPException(404, "材料不存在")
     elif row.owner_type in PROJECT_SLOTS:
         # 立项书是内部材料：不管活动公没公开，只给管理者与审批线上的人

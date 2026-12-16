@@ -17,7 +17,8 @@ from . import pubcache, rules
 from .enroll_logic import (Occupancy, active_rows, reusable_answers, applies_to_shift, conflicts_among,
                            conflict_pairs, partners_of, shift_labels,
                            dedupe_conflicts,
-                           enroll_deadline, group_leader_task, group_needs_leader, lock_at,
+                           enroll_deadline, group_leader_auto, group_leader_count,
+                           group_leader_task, group_needs_leader, lock_at,
                            shift_counts, unmet_for_tags, waitlist_position)
 from .models import (Activity, ActivitySubscription, Application, Attachment,
                      AuditLog, Enrollment, FormQuestion, Position, Shift,
@@ -238,7 +239,7 @@ def opens_in(act: Activity, t=None) -> int:
 # 给所有人共用（见 pubcache）。所以凡是随「谁在看」而变的字段，一律不许
 # 进 _detail_public / _brief_public，只能在 _for_viewer 里每次现算：
 #
-#   活动      my_time_conflicts   我的有效报名里与本活动场次压上时的提示（含本活动别的场次）
+#   活动      my_time_conflicts   我在别的活动的有效报名里与本活动场次压上时的提示
 #             application         报名后筛选：题目 + **我的**申请
 #             contact_group_qr    联络群二维码，只给管理者
 #             attire_issued       只给管理者（后台有没有服装台账）
@@ -505,8 +506,8 @@ def _position_public(p: Position, g: Shift, siblings: list[Position],
         "service_task": p.service_task,
         "position_requirement": p.position_requirement,
         "group_name": p.group_name,
-        # 组长任务：指名组长时要告诉他做什么（任命通知里也带一份）。一个组
-        # 共用一名组长、也共用一份任务，所以按组给
+        # 组长任务：指名组长时要告诉他做什么（任命通知里也带一份）。一份任务
+        # 是整组的，几位组长做的是同一件事，所以按组给
         "leader_task": group_leader_task(siblings),
         "is_placeholder": p.is_placeholder,
         "enroll_paused": p.enroll_paused,
@@ -517,10 +518,13 @@ def _position_public(p: Position, g: Shift, siblings: list[Position],
         # 材料数量始终公开：让人知道「报名后有 3 份培训材料」是招募信息，
         # 内容本身才需要报名后才能看
         "material_count": n_materials,
-        # 组长按「组」取：同组岗位共用一名组长
+        # 组长按「组」取：同组岗位共用组长
         "group_positions": ([x.name for x in siblings]
                             if len(siblings) > 1 else []),
         "needs_leader": group_needs_leader(siblings),
+        # 本组要几位组长、要不要按报名意愿自动设上：也是按组给的一份
+        "leader_count": group_leader_count(siblings),
+        "leader_auto": group_leader_auto(siblings),
     }
 
 
@@ -750,7 +754,12 @@ def _detail_public(db: OrmSession, act: Activity) -> dict:
 
 
 def _leaders(db: OrmSession, activity_id: str) -> dict[str, User]:
-    """本活动各岗位的组长：{岗位 id: 用户}，一条 SQL。"""
+    """本活动各岗位的组长：{岗位 id: 报名最早的那位组长}，一条 SQL。
+
+    岗位卡上只摆一位联络人（见 _for_viewer 里的 leader_name）：一个组可以有
+    好几位组长，而报了名的人要知道的是「现场先找谁」，列一串名字反而不知道
+    该找谁。
+    """
     rows = (db.query(Enrollment.position_id, User)
             .join(User, User.id == Enrollment.user_id)
             .filter(Enrollment.activity_id == activity_id,
@@ -863,13 +872,11 @@ def _for_viewer(db: OrmSession, act: Activity, out: dict, user,
     if out["recruit_mode"] == "screened":
         out["application"] = application_out(db, act, user)
     # 「您有时间冲突的活动」（报名前预检用）：我的有效报名查一次，逐场次在内存里比。
-    # 本活动里我报了的场次也比：它跟本活动别的场次压着，再报那一场就是同一时间
-    # 两头跑（比某一场时不算那一场自己，见 conflicts_among）。本活动的意向记录
-    # （筛选活动的 applied）不比：意向之间本来就可以重叠，他只是说这几场都能来。
+    # 只比别的活动的报名：本活动里时段重叠的岗位报名时直接拦住，本人报上的岗位
+    # 表格里已标「已报名」，这里再列一遍只会让人以为报错了。
     # 列表里同一条报名只留一行：本活动有几个场次跟它压上，那也只是同一段报名。
     if user is not None:
-        rows = [r for r in active_rows(db, user)
-                if r[2].id != act.id or r[0].status != "applied"]
+        rows = [r for r in active_rows(db, user) if r[2].id != act.id]
         clashes: list[dict] = []
         for g in act.shifts:
             clashes += conflicts_among(rows, g)

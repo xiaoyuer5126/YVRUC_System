@@ -170,7 +170,7 @@ def test_上报的事件带页面和源码位置且不带个人信息(client, ma
     assert event["tags"]["source"] == "frontend"
     assert event["tags"]["component"] == "ActivityDetailView"
     exc = event["exception"]["values"][0]
-    assert exc["type"] == "DataCloneError"
+    assert exc["type"] == "前端｜DataCloneError"
     assert exc["stacktrace"]["frames"][-1]["filename"] == "src/views/ActivityDetailView.vue"
     # 是浏览器里的错，不是「POST /api/client-errors」这个上报接口的错
     assert "/api/client-errors" not in text
@@ -196,16 +196,22 @@ def test_转报不记操作日志():
     assert "report_client_error" in oplog.SKIP_HANDLERS
 
 
-def test_页面报错出现一次就提醒管理员(db):
+def test_页面报错到阈值就提醒管理员(db):
     kind = f"TypeError{uuid.uuid4().hex[:8]}"
     window = config.SENTRY_ALERT_WINDOW_MINUTES * 60
-    locks.note_error(f"{kind}|前端 /activity/:id", window)
+    for _ in range(config.SENTRY_FRONTEND_ALERT_THRESHOLD - 1):
+        locks.note_error(f"前端｜{kind}|前端 /activity/:id", window)
+    monitoring.alert_frequent(db)
+    assert not [n for n in inbox(db, ADMIN, "页面报错") if kind in n.content]
+    locks.note_error(f"前端｜{kind}|前端 /activity/:id", window)
     assert monitoring.alert_frequent(db) >= 1
     发出的 = [n for n in inbox(db, ADMIN, "页面报错") if kind in n.content]
     assert len(发出的) == 1
+    # 监控列表用的「前端｜」前缀不进通知：标题已经说了是页面报错
+    assert f"「{kind}」" in 发出的[0].content
     assert "/activity/:id" in 发出的[0].content
     # 当天同一个错误不再提醒
-    locks.note_error(f"{kind}|前端 /activity/:id", window)
+    locks.note_error(f"前端｜{kind}|前端 /activity/:id", window)
     monitoring.alert_frequent(db)
     assert len([n for n in inbox(db, ADMIN, "页面报错") if kind in n.content]) == 1
 
@@ -315,7 +321,7 @@ def test_启动失败带着诊断转报且不带个人信息(client, sdk):
         assert 不该出现 not in text, f"{不该出现} 被报了出去"
     assert event["tags"]["kind"] == "boot"
     exc = event["exception"]["values"][0]
-    assert exc["type"] == "BootFailure"
+    assert exc["type"] == "前端｜BootFailure"
     assert exc["mechanism"]["type"] == "frontend.boot"
     # 诊断拆成几段放进 extra，每段都没被监控 SDK 截断，拼回去就是原文（脱敏后）
     parts = [event["extra"][k] for k in sorted(event["extra"], key=lambda k: int(k[4:]))]

@@ -54,8 +54,9 @@
                                   v-if="auth.user.user_type === 'student'">{{ t('我的志愿时长') }}</el-dropdown-item>
                 <el-dropdown-item divided command="profile"
                                   v-if="auth.user.user_type === 'student'">{{ t('完善个人信息') }}</el-dropdown-item>
-                <el-dropdown-item command="legal:terms"
-                                  :divided="auth.user.user_type !== 'student'">{{ t('用户协议') }}</el-dropdown-item>
+                <el-dropdown-item command="announcement"
+                                  :divided="auth.user.user_type !== 'student'">{{ t('平台公告') }}</el-dropdown-item>
+                <el-dropdown-item command="legal:terms">{{ t('用户协议') }}</el-dropdown-item>
                 <el-dropdown-item command="legal:privacy">{{ t('隐私政策') }}</el-dropdown-item>
                 <el-dropdown-item command="logout">{{ t('退出登录') }}</el-dropdown-item>
               </el-dropdown-menu>
@@ -117,7 +118,7 @@
     <LegalConsentDialog :open="needsConsent" @decline="onCommand('logout')" />
     <!-- 平台公告：登录后第一次进平台时弹一次；点试运行水印也打开它 -->
     <AnnouncementDialog v-model="announcing" :title="announcement.title"
-                        :body="announcement.body" />
+                        :body="announcement.body" :files="announcement.files" />
   </el-container>
 </template>
 
@@ -216,7 +217,7 @@ async function refreshUser() {
 }
 
 const announcing = ref(false)
-const announcement = ref({ title: '', body: '' })
+const announcement = ref({ title: '', body: '', files: [] })
 // 取当前公告并弹出来。onEmpty：没开公告时做什么（登录时不出声，点水印时提示一句）
 async function openAnnouncement(onEmpty) {
   try {
@@ -309,6 +310,10 @@ async function onCommand(cmd) {
   }
   if (cmd === 'profile') {
     openProfileDialog(false)
+    return
+  }
+  if (cmd === 'announcement') {
+    openAnnouncement(() => ElMessage.info(t('暂无平台公告')))
     return
   }
   // 协议在新标签页打开：这边可能正编辑到一半，别把人从当前页带走

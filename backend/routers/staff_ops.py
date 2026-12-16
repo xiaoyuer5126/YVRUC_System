@@ -37,7 +37,7 @@ from ..models import (Activity, ActivitySubscription, CheckinGeo, CheckinRecord,
                       join_names, span_text, uid)
 from ..serializers import (applies_text, iso_of, recruit_scope_phrase,
                            reg_started)
-from .checkin import (active_period, checkout_open, find_record,
+from .checkin import (MOVED, active_period, checkout_open, find_record,
                       group_head, group_tasks, tasks_of_user)
 from .geo import tiles_configured
 
@@ -751,6 +751,52 @@ def send_reminder(shift_id: str, body: ReminderBody | None = None,
                       + ("，要求签收" if body.need_ack else ""))
     db.commit()
     return {"ok": True, "count": n, "scope": scope, "batch_id": batch_id}
+
+
+@router.post("/activities/{activity_id}/checkout-reminder")
+def send_checkout_reminder(activity_id: str,
+                           db: OrmSession = Depends(db_session),
+                           user: User = Depends(require_manager)):
+    """手动补发签退提醒：本活动开着、还没过截止的签到码上，签了到没签退的人。
+
+    定时提醒在每段结束前发一次；现场拖堂、或者结束了还有人没签退时，管理者
+    点一下再催一遍。「几点前」取他签到的那张码的截止，过了它就只能等兜底、
+    标待核。只催按签到签退计时、时间确定的场次，口径同定时提醒
+    （scheduled.send_checkout_reminders）：固定时长、不计时长的签不签退
+    时长都一样，时间待定的场次没有「几点结束」可说。
+    """
+    from ..scheduled import remind_checkout
+
+    ensure_activity_manager(db, user, activity_id)
+    act = _act(db, activity_id)
+    ensure_not_finished(act)
+    t = now()
+    tasks = {x.id: x for x in db.query(CheckinTask)
+             .filter(CheckinTask.activity_id == act.id,
+                     CheckinTask.active.is_(True)).all()}
+    recs = (db.query(CheckinRecord)
+            .filter(CheckinRecord.activity_id == act.id,
+                    CheckinRecord.task_id.in_(list(tasks) or [""]),
+                    CheckinRecord.checkout_at.is_(None))
+            .order_by(CheckinRecord.checkin_at).all())
+    sent = 0
+    for rec in recs:
+        task, g = tasks[rec.task_id], db.get(Shift, rec.shift_id)
+        if g is None or g.flexible_time or g.hours_mode != "checkin":
+            continue
+        pid = rec.period_id or task.period_id
+        period = (g.period_of(pid) if pid
+                  else g.periods[0] if len(g.periods) == 1 else None)
+        if period is None or task.window(period)[1] <= t:
+            continue
+        sent += remind_checkout(db, act, g, period, rec, task, t)
+    if not sent:
+        raise HTTPException(400, "当前开启的签到码上暂无已签到、尚未签退的志愿者")
+    audit_log(db, actor=user, action="update", target_type="notify",
+              target_id=act.id, target_label=act.title, activity_id=act.id,
+              summary=f"补发签退提醒：{sent} 人（已签到未签退）")
+    db.commit()
+    return {"ok": True, "count": sent}
 
 
 @router.get("/checkin-tasks/{task_id}/board")
@@ -1476,9 +1522,16 @@ def shift_hours(rec: CheckinRecord, g: Shift, period, t: datetime,
     if g.hours_mode == "none":
         return 0.0, "", None, None
     if g.hours_mode == "fixed":
-        # 到场即按这一段时长：写这一段的起止，不写他实际几点到的
-        return ((period.end_time - period.start_time).total_seconds() / 3600, "",
-                period.start_time, period.end_time)
+        # 到场即按这一段时长：写这一段的起止，不写他实际几点到的。
+        # 中途调岗的那一头按调岗时刻切开（见 checkin.carry_over_checkin）：
+        # 原岗位记到调岗为止，新岗位从调岗起算，两边合起来不会重复记
+        start = (max(rec.checkin_at, period.start_time)
+                 if rec.method == MOVED else period.start_time)
+        end = (min(rec.checkout_at, period.end_time)
+               if rec.checkout_method == MOVED and rec.checkout_at
+               else period.end_time)
+        end = max(start, end)
+        return (end - start).total_seconds() / 3600, "", start, end
     checkout, kind = effective_checkout(rec, g, still_open, fallback)
     if checkout is None:
         end = min(t, fallback)
@@ -1629,7 +1682,7 @@ def compute_hours(db: OrmSession, act: Activity,
             continue
         u = db.get(User, uid_)
         existing = mine.get(uid_)
-        # 这一行现在算几小时：按结算口径（两半各自向上取整到 0.5）合起来，
+        # 这一行现在算几小时：按结算口径（两半各自按 round_hours 取整）合起来，
         # 跟导出去、锁定时用的是同一套数
         counted, pay = HoursRecord.settle(
             [(float(s["hours"]), part_is_pay(s["kind"], s["reward"]))
@@ -2013,7 +2066,7 @@ def hours_confirm(activity_id: str, body: HoursConfirmBody | None = None,
             db.add(rec)
         before = existing.settled_hours() if existing is not None else None
         _align_shift_segments(rec, computed_segments.get(user_id, []))
-        if hours is not None and rec.settled_hours() != HoursRecord.ceil_half(hours):
+        if hours is not None and rec.settled_hours() != HoursRecord.round_hours(hours):
             # 管理者给的数就是这一笔的结算合计：差额记成一段核定调整（见
             # HoursRecord.settle_to），改回签到算出的数时那段调整随之去掉。
             # 跟表上一样就什么也不动——「勾选几个人确认」发回来的就是表上那个数。
@@ -2292,6 +2345,7 @@ def _overview_cards(shifts: list[Shift], rows: list[dict], due_by: dict,
                           "unassigned": r["unassigned"], "positions": real})
             continue
         p = real[0] if real else None
+        slot["group"] = p["group"] if p else ""
         if p:
             slot["position_id"] = p["id"]
             # 暂停、锁定场次和岗位各有一个开关，哪个开着这个时段都算
@@ -2301,12 +2355,17 @@ def _overview_cards(shifts: list[Shift], rows: list[dict], due_by: dict,
         card = merged.get(name)
         if card is None:
             card = merged[name] = {"key": f"position:{name}", "kind": "position",
-                                   "name": name, "group": p["group"] if p else "",
+                                   "name": name, "group": "",
                                    "slots": [], "unassigned": 0, "positions": []}
             cards.append(card)
         card["slots"].append(slot)
     for card in cards:
         slots = card["slots"]
+        # 卡头的组名只在各时段同属一个岗位组时才写；不一样时卡头只写岗位名，
+        # 组名留在每个时段那一行（slot["group"]），免得卡头只显示第一个时段的组
+        groups = {x.get("group", "") for x in slots}
+        if card["kind"] == "position":
+            card["group"] = groups.pop() if len(groups) == 1 else ""
         total = {k: sum(x[k] for x in slots) for k in _CARD_SUMS}
         total["rate"] = (round(total["arrived"] / total["due"], 4)
                          if total["due"] else None)

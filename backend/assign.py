@@ -19,7 +19,8 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session as OrmSession
 
-from .enroll_logic import (group_leader, group_needs_leader, group_positions,
+from .enroll_logic import (group_leader_count, group_leaders,
+                           group_needs_leader, group_positions,
                            leader_scope_label, position_occupied_count,
                            unmet_requirements)
 from .models import Enrollment, Position, Shift, User, now
@@ -161,11 +162,12 @@ def balance(placed: dict[str, str],
 
 def _leader_picks(db: OrmSession, positions: list[Position],
                   people: list[tuple[Enrollment, User, str]]) -> list[dict]:
-    """组长自动补位：需要组长、眼下又没有组长的组，从排完之后会在这个组
-    岗位上的人里挑愿意当组长、报名最早的一个。
+    """组长建议：需要组长、现任又不够数的组，从排完之后会在这个组岗位上的人里
+    挑愿意当组长、报名最早的几个，补到本组要的位数。
 
     people  [(报名记录, 本人, 排完后所在岗位 id)]，含本次不动的在岗者。
     只是方案里的建议，管理者发布前可以改；发布后才真的设成组长。
+    管理者撤过组长身份的人不再建议：那是他刚做的决定，再推一次就是跟他较劲。
     """
     by_id = {p.id: p for p in positions}
     picks, done = [], set()
@@ -175,18 +177,20 @@ def _leader_picks(db: OrmSession, positions: list[Position],
         if key in done:
             continue
         done.add(key)
-        if not group_needs_leader(siblings) or group_leader(db, p) is not None:
+        if not group_needs_leader(siblings):
+            continue
+        gap = group_leader_count(siblings) - len(group_leaders(db, p))
+        if gap <= 0:
             continue
         ids = set(key)
         willing = sorted((x for x in people
-                          if x[2] in ids and x[0].leader_willing),
+                          if x[2] in ids and x[0].leader_willing
+                          and not x[0].leader_unset and not x[0].is_leader),
                          key=lambda x: x[0].joined_at)
-        if not willing:
-            continue
-        enr, u, pid = willing[0]
-        picks.append({"enrollment_id": enr.id, "name": u.name,
-                      "position_id": pid,
-                      "scope": leader_scope_label(siblings, by_id[pid])})
+        for enr, u, pid in willing[:gap]:
+            picks.append({"enrollment_id": enr.id, "name": u.name,
+                          "position_id": pid,
+                          "scope": leader_scope_label(siblings, by_id[pid])})
     return picks
 
 
@@ -392,6 +396,9 @@ def plan_from_workbook(db: OrmSession, shift: Shift, data: bytes) -> dict:
         return str(v).strip() if v is not None else ""
 
     plan, errors, leaders, leader_picks, seen = [], [], [], [], set()
+    # 每个组的「组长」列已经勾了几个：组要几位是定好的，多出来的行不导入，
+    # 不然表格里随手多勾一个就能绕过这个数
+    leader_n: dict[tuple, int] = {}
     for no, line in enumerate(lines, start=2):
         sid = cell(line, col_sid)
         if not sid:
@@ -422,14 +429,21 @@ def plan_from_workbook(db: OrmSession, shift: Shift, data: bytes) -> dict:
             plan.append(_plan_row(e, u, None if target is holder else target.id, False))
         if col_leader is not None and cell(line, col_leader) and target is not holder:
             siblings = group_positions(db, target)
-            if group_needs_leader(siblings):
-                leaders.append(e.id)
-                leader_picks.append({"enrollment_id": e.id, "name": u.name,
-                                     "position_id": target.id,
-                                     "scope": leader_scope_label(siblings, target)})
-            else:
+            scope = leader_scope_label(siblings, target)
+            key = tuple(sorted(x.id for x in siblings))
+            want = group_leader_count(siblings)
+            if not group_needs_leader(siblings):
                 errors.append({"row": no, "message": f"岗位「{target.name}」没有设组长，"
                                                      "这一行的组长没有导入"})
+            elif leader_n.get(key, 0) >= want:
+                errors.append({"row": no,
+                               "message": f"「{scope}」只要 {want} 位组长，"
+                                          f"这一行的组长没有导入"})
+            else:
+                leader_n[key] = leader_n.get(key, 0) + 1
+                leaders.append(e.id)
+                leader_picks.append({"enrollment_id": e.id, "name": u.name,
+                                     "position_id": target.id, "scope": scope})
     positions = sorted(shift.real_positions(), key=lambda p: p.sort)
     for x in plan:
         x["leader"] = x["enrollment_id"] in leaders
@@ -461,7 +475,8 @@ def apply_plan(db: OrmSession, shift: Shift, actor: User, plan: list[dict], *,
     （调走的人空出来的位子），再一起提交。
     """
     from .audit import log as audit_log
-    from .enroll_logic import on_leader_vacated, sync_attached
+    from .enroll_logic import (auto_leader_on_join, on_leader_vacated,
+                               sync_attached)
 
     positions = {p.id: p for p in shift.positions}
     holder = shift.placeholder()
@@ -540,6 +555,8 @@ def apply_plan(db: OrmSession, shift: Shift, actor: User, plan: list[dict], *,
     for enr, _old, position, _f in changed:
         if position is None or position.is_placeholder:
             continue        # 放回「待分配」不算分到岗位，不发岗位通知
+        # 排进一个按意愿自动设组长、又缺组长的组：他报名时愿意带队就当场设上
+        auto_leader_on_join(db, enr)
         if notify_out is not None:
             notify_out.append({"user_id": enr.user_id,
                                "position_id": position.id,

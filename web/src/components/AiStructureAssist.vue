@@ -23,7 +23,7 @@
         <div class="ai-head">
           <span class="dim">开场前</span>
           <el-input-number v-model="p.lock_hours" :min="0" :max="rules.lock_hours_max" style="width:120px" />
-          <span class="dim">小时锁定名单（0 = 不自动锁定）</span>
+          <span class="dim">小时自动确认名单（0 = 不自动确认）</span>
         </div>
         <el-input v-model="p.service_task" type="textarea" :autosize="{ minRows: 1, maxRows: 4 }"
                   placeholder="服务任务（必填）：到岗做什么"

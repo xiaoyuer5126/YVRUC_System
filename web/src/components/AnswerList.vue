@@ -1,6 +1,6 @@
 <!-- 一个人的报名问卷答案，管理端看：文件题给下载链接，多选顿号连接。 -->
 <template>
-  <el-descriptions :column="1" size="small" border>
+  <el-descriptions class="desc-wrap" :column="1" size="small" border>
     <el-descriptions-item v-for="a in answers" :key="a.question_id" :label="a.title">
       <template v-if="a.kind === 'file'">
         <el-link v-if="a.value" type="primary" underline="never"

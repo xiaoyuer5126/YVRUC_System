@@ -14,8 +14,15 @@ export function useNarrow(px = NARROW_PX) {
   const query = window.matchMedia(`(max-width: ${px}px)`)
   const narrow = ref(query.matches)
   const onChange = e => { narrow.value = e.matches }
-  query.addEventListener('change', onChange)
-  onUnmounted(() => query.removeEventListener('change', onChange))
+  // iOS 13 及更早的 Safari 内核里 MediaQueryList 没有 addEventListener，
+  // 只有老写法 addListener/removeListener；直接调会每次渲染都抛 TypeError
+  if (query.addEventListener) {
+    query.addEventListener('change', onChange)
+    onUnmounted(() => query.removeEventListener('change', onChange))
+  } else {
+    query.addListener(onChange)
+    onUnmounted(() => query.removeListener(onChange))
+  }
   return narrow
 }
 

@@ -76,13 +76,14 @@ m logs -f glitchtip                                # 迁移自己会跑，起来
 
 | 哪种错误 | 什么时候提醒 | 通知标题 | 调阈值 |
 |---|---|---|---|
-| 页面上的错误（事件带 `source=frontend` 标签） | 默认出现一次 | 页面报错 | `.env` 的 `YVRUC_SENTRY_FRONTEND_ALERT_THRESHOLD` |
-| 后端错误 | 同一个错误 10 分钟内到 20 次 | 后端报错频繁 | `.env` 的 `YVRUC_SENTRY_ALERT_THRESHOLD` |
+| 页面上的错误（事件带 `source=frontend` 标签） | 同一个错误 10 分钟内到 5 次 | 页面报错 | `.env` 的 `YVRUC_SENTRY_FRONTEND_ALERT_THRESHOLD` |
+| 后端错误 | 同一个错误 10 分钟内到 5 次 | 后端报错频繁 | `.env` 的 `YVRUC_SENTRY_ALERT_THRESHOLD` |
 
 两种都发给全体管理员，同一个错误每天至多一条，由后台定时任务发（几分钟内到）。
 
 部署后确认提醒通了：用管理员登录平台，在浏览器开发者工具的控制台里执行
-`setTimeout(() => { throw new Error('提醒测试') })`。几分钟内应收到一条「页面报错」
+`for (let i = 0; i < 5; i++) setTimeout(() => { throw new Error('提醒测试') })`（同一个错误
+10 分钟内到 5 次才提醒）。几分钟内应收到一条「页面报错」
 通知，监控页面上多一条 `提醒测试`，看完在监控页面上把它标成已解决。
 
 想让监控服务自己另发邮件时：在 `ops/docker-compose.monitoring.yml` 把 `EMAIL_URL`

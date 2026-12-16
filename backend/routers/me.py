@@ -51,7 +51,7 @@ def _checkin_state(db: OrmSession, enr: Enrollment, g: Shift) -> dict:
     """
     from .checkin import geo_anchor, resolve_task
 
-    task = resolve_task(db, g, enr.position_id)
+    task = resolve_task(db, g, enr.position_id, enr.user_id)
     if task is None:
         return {"state": "none", "method": "scan", "open": False}
     method = "geo" if geo_anchor(db, task) else "scan"
@@ -75,8 +75,7 @@ def _enrollment_row(db: OrmSession, enr: Enrollment) -> dict:
     act = db.get(Activity, enr.activity_id)
     g = db.get(Shift, enr.shift_id)
     st = db.get(Position, enr.position_id) if enr.position_id else None
-    from .checkin import (active_period, checkin_count, find_record,
-                          resolve_task)
+    from .checkin import checkin_count, find_record, resolve_slot
 
     # 多时段的场次：哪几段已经签到、签退，报名卡片上逐段给出来，不让人猜
     # 「这一场的签到做完了没有」。一人一段一条记录，按段号对上
@@ -86,9 +85,11 @@ def _enrollment_row(db: OrmSession, enr: Enrollment) -> dict:
     # 时间灵活的场次一张码一轮：签到/签退按钮跟着现在开着的那张码走，这张码上
     # 没有他的记录就是「签到」（新的一轮）；签过几轮另给 checkin_count。
     # 一般场次看的是此刻该签的那一段，上一段的记录不能算成「已经签过了」
-    period = active_period(g, now())
+    # 按码的可签时段选段（见 checkin.resolve_slot）：前一段服务结束、码还开着，
+    # 仍看前一段，签退按钮和「已签到」才对得上
+    period, slot_task = resolve_slot(db, g, enr.position_id, enr.user_id)
     if g.flexible_time:
-        task = resolve_task(db, g, enr.position_id)
+        task = slot_task
         rec = find_record(db, enr.user_id, g, task)
     else:
         task = None
@@ -193,7 +194,7 @@ def my_team(enrollment_id: str, db: OrmSession = Depends(db_session),
             user=Depends(current_user)):
     """组长看本组组员的联系方式。
 
-    范围是**同一岗位组**（同一活动里组名相同的岗位共用一名组长，不同时段也算），
+    范围是**同一岗位组**（同一活动里组名相同的岗位共用组长，不同时段也算），
     这正是组长的管辖范围。这是把一批同学的手机号给另一个同学，所以每次查看
     都留痕——志愿者侧看不到这条记录，出事时管理员查得到。
     """
@@ -437,7 +438,7 @@ def my_hours(db: OrmSession = Depends(db_session), user=Depends(current_user)):
                     # 补记录活动不公开：前端别给它挂活动详情的链接
                     "record_only": bool(act and act.is_record()),
                     "party_school": r.activity_id in party,
-                    # 显示的是结算合计：志愿时长与劳务各自向上取整到 0.5 之后的和，
+                    # 显示的是结算合计：志愿时长与劳务各自取整之后的和，
                     # 各段的原始值在 parts 里（见 HoursRecord.split）
                     "hours": r.settled_hours(), "parts": parts,
                     "counted_hours": r.counted_hours(), "pay_hours": r.pay_hours(),

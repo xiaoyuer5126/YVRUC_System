@@ -65,7 +65,3 @@ function fill(draft, close) {
 }
 </script>
 
-<style scoped>
-/* 标签列不换行：值里常有几百字的简介，自动布局会把「活动名称」挤成一字一行 */
-:deep(.el-descriptions__label) { white-space: nowrap; }
-</style>

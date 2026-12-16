@@ -36,14 +36,14 @@ const tags = computed(() => {
   }
   if (g.flexible_time) out.push({ text: t('时间灵活·可多次签到'), type: 'success' })
   if (g.enroll_paused) out.push({ text: t('暂停报名'), type: 'danger' })
-  if (g.locked) out.push({ text: t('名单已锁定'), type: 'info', effect: 'light' })
+  if (g.locked) out.push({ text: t('名单已确认'), type: 'info', effect: 'light' })
   return out
 })
 /** 「开场前 N 小时锁定名单」：还没锁、会自动锁的给志愿者提个醒 */
 const lockText = computed(() => {
   const g = props.g
   if (g.locked || !g.lock_hours) return ''
-  return t('开场前 {0} 小时锁定名单', [g.lock_hours])
+  return t('开场前 {0} 小时确认名单', [g.lock_hours])
 })
 // 每条岗位在自己开场时就停止收人，活动整体可能还在报名期
 const closedAt = computed(() => props.regOpen && !props.g.enroll_open)

@@ -179,6 +179,67 @@ def test_领过又还了的人不再被催领取(client, admin, db, attire_activ
     assert r.status_code == 400 and "已经领了" in r.json()["detail"]
 
 
+def test_台账卡片口径_应领等于已领加未领_退出的人仍算未归还(
+        client, admin, db, attire_activity, take_student):
+    """2026-12-12 四六级考务：应领 109、已领 109、未归还 109，筛「未领取」却有 1 人。
+
+    原因是「已领」把领了衣服又退出的人也算进去了。现在「已领」「未领」只算应领的人，
+    「已归还」「未归还」算所有领过衣服的人，未归还里单独数出已退出的。
+    """
+    act, a, b = attire_activity
+    need = db.query(Position).filter(Position.name == "引导",
+                                     Position.attire == "issued").join(
+        Shift, Position.shift_id == Shift.id).filter(
+        Shift.activity_id == act.id).one()
+    plain = db.query(Position).filter(Position.shift_id == need.shift_id,
+                                      Position.attire == "own").one()
+    # 再报三人到统一发放的岗位：c 领了后退出，d 领了后被调到自备岗位，e 还没领
+    c, d, e = (student_row(db, take_student()) for _ in range(3))
+    enr = {}
+    for u in (c, d, e):
+        enr[u.id] = Enrollment(id=uid("enr"), activity_id=act.id,
+                               shift_id=need.shift_id, user_id=u.id,
+                               position_id=need.id, status="enrolled",
+                               joined_at=now())
+        db.add(enr[u.id])
+    db.commit()
+    _tokens(client, admin, act)
+    url = f"/api/staff/activities/{act.id}/attire"
+
+    d0 = client.get(url, headers=admin).json()
+    assert (d0["expected"], d0["received"], d0["not_taken"],
+            d0["returned"], d0["outstanding"], d0["outstanding_withdrawn"]) \
+        == (4, 0, 4, 0, 0, 0)
+
+    r = client.post(f"{url}/batch", headers=admin,
+                    json={"action": "take",
+                          "student_ids": [a.student_id, c.student_id, d.student_id]})
+    assert r.json()["done"] == 3
+    client.post(f"{url}/batch", headers=admin,
+                json={"action": "return", "student_ids": [a.student_id]})
+
+    enr[c.id].status = "cancelled"          # c 退出了活动，衣服还在手上
+    enr[d.id].position_id = plain.id        # d 的岗位改成自备，衣服也还在手上
+    db.commit()
+
+    got = client.get(url, headers=admin).json()
+    # 应领只剩 a、e；a 领过（已还）、e 没领
+    assert got["expected"] == 2
+    assert got["received"] == 1 and got["not_taken"] == 1
+    assert got["expected"] == got["received"] + got["not_taken"]
+    # 未归还算 c、d 两人，其中已退出的只有 c
+    assert got["returned"] == 1 and got["outstanding"] == 2
+    assert got["outstanding_withdrawn"] == 1
+
+    rows = {x["student_id"]: x for x in got["items"]}
+    assert rows[c.student_id]["withdrawn"] is True
+    assert rows[c.student_id]["position"] == ""
+    assert rows[d.student_id]["withdrawn"] is False
+    assert rows[d.student_id]["position"] == "内勤"
+    assert rows[e.student_id]["withdrawn"] is False
+    assert b.student_id not in rows             # 自备岗位、没领过的人不进台账
+
+
 def test_非本活动管理者看不到台账(client, initiator, attire_activity):
     act, _a, _b = attire_activity
     assert client.get(f"/api/staff/activities/{act.id}/attire",
@@ -358,3 +419,216 @@ def test_场次和校区是叠加的(client, admin, db, two_campus, take_student
                           "campuses": ["通州校区"]})
     assert r.status_code == 200, r.text
     assert r.json()["count"] == 1               # 只有通州校区那一个
+
+
+# ======================= 替同学登记 =======================
+
+@pytest.fixture
+def proxy_activity(db, take_student):
+    """代登记用的活动：东门组两个统一发放的岗位（组长在「引导」上）、一个不分组的
+    统一发放岗位、一个自备岗位。返回 (活动, 场次, 各人)。"""
+    from backend.models import AttireTask
+
+    admin = db.query(User).filter(User.student_id == ADMIN).one()
+    act = Activity(id=uid("act"), title=f"代登测试 {uid('t')}",
+                   intro="x", location="世纪馆", organizer="校青协",
+                   contacts=[{"name": "测试", "phone": "13900000000"}],
+                   status="published", reg_start=now() - timedelta(days=1),
+                   reg_end=now() + timedelta(days=2), created_by=admin.id)
+    db.add(act)
+    db.add(ActivityManager(id=uid("mgr"), activity_id=act.id,
+                           user_id=admin.id, added_by=admin.id))
+    g = mk_shift(id=uid("g"), activity_id=act.id, name="当日",
+                 start_time=now() + timedelta(days=3),
+                 end_time=now() + timedelta(days=3, hours=4), mode="pick", sort=0)
+    db.add(g)
+    db.flush()
+
+    def pos(name, attire, group="", sort=0):
+        p = Position(id=uid("p"), shift_id=g.id, name=name, quota=9, attire=attire,
+                     attire_note="北门物资桌", group_name=group, sort=sort,
+                     **POSITION_TEXT)
+        db.add(p)
+        return p
+
+    guide = pos("引导", "issued", "东门", 0)
+    check = pos("检录", "issued", "东门", 1)
+    medic = pos("医疗", "issued", "", 2)
+    inner = pos("内勤", "own", "", 3)
+    db.flush()
+    people = {}
+    for key, p, leader in (("leader", guide, True), ("mate", guide, False),
+                           ("member", check, False), ("other", medic, False),
+                           ("own", inner, False)):
+        u = student_row(db, take_student())
+        db.add(Enrollment(id=uid("enr"), activity_id=act.id, shift_id=g.id,
+                          user_id=u.id, position_id=p.id, status="enrolled",
+                          is_leader=leader, joined_at=now()))
+        people[key] = u
+    for action in ("take", "return"):
+        db.add(AttireTask(id=uid("atk"), activity_id=act.id, action=action,
+                          token=f"{action[0].upper()}{uid('')[-5:].upper()}",
+                          created_by=admin.id))
+    db.commit()
+    tokens = {t.action: t.token for t in
+              db.query(AttireTask).filter(AttireTask.activity_id == act.id).all()}
+    return act, tokens, people
+
+
+def _options(client, h, token):
+    r = client.get(f"/api/attire/task/{token}", headers=h)
+    assert r.status_code == 200, r.text
+    return {o["user_id"]: o for o in r.json()["proxy_options"]}
+
+
+def _proxy(client, h, token, users):
+    return client.post(f"/api/attire/scan/{token}/proxy", headers=h,
+                       json={"user_ids": [u.id for u in users]})
+
+
+def test_代登候选只列需要领服装的人且组长的组员带标记(client, proxy_activity):
+    act, tokens, p = proxy_activity
+    opts = _options(client, login(client, p["leader"].student_id), tokens["take"])
+    # 自备岗位的人、自己都不在里面
+    assert set(opts) == {p["mate"].id, p["member"].id, p["other"].id}
+    # 同组（组名相同、岗位不同也算）的排在「我的组员」
+    assert opts[p["mate"].id]["mine"] and opts[p["member"].id]["mine"]
+    assert not opts[p["other"].id]["mine"]
+    assert opts[p["member"].id]["name"] == p["member"].name
+    assert opts[p["member"].id]["position"] == "当日·检录"
+
+    # 不是组长的人看到的全是「其他同学」
+    opts = _options(client, login(client, p["mate"].student_id), tokens["take"])
+    assert p["leader"].id in opts and not any(o["mine"] for o in opts.values())
+
+    # 自备的人、没参加这个活动的人扫码也能替别人登记，候选里不含自己
+    own = _options(client, login(client, p["own"].student_id), tokens["take"])
+    assert set(own) == {p["leader"].id, p["mate"].id, p["member"].id, p["other"].id}
+
+
+def test_代登领取多选_记代登人并通知本人(client, admin, db, proxy_activity):
+    from backend.models import Notification
+
+    act, tokens, p = proxy_activity
+    h = login(client, p["leader"].student_id)
+    r = _proxy(client, h, tokens["take"], [p["mate"], p["other"]])
+    assert r.status_code == 200, r.text
+    assert r.json()["done"] == 2 and r.json()["skipped"] == []
+
+    for key in ("mate", "other"):
+        row = _ledger_row(client, admin, act, p[key].student_id)
+        assert row["taken"] is True and row["taken_proxy"] == p["leader"].name
+        assert row["returned_proxy"] == ""
+        n = (db.query(Notification)
+             .filter(Notification.user_id == p[key].id,
+                     Notification.title == f"志愿服装已代登记｜{act.title}").one())
+        assert n.content == (f"{p['leader'].name}已替你登记领取志愿服装。"
+                             f"如有误，请联系活动负责人。")
+    # 代登人自己的状态不受影响
+    assert _ledger_row(client, admin, act, p["leader"].student_id)["taken"] is False
+
+    # 领过的人不再出现在领取码的候选里，改出现在归还码的候选里
+    take_opts = _options(client, h, tokens["take"])
+    assert set(take_opts) == {p["member"].id}
+    assert set(_options(client, h, tokens["return"])) == {p["mate"].id, p["other"].id}
+
+
+def test_代登归还只能选领了没还的人(client, admin, db, proxy_activity):
+    act, tokens, p = proxy_activity
+    h_leader = login(client, p["leader"].student_id)
+    _proxy(client, h_leader, tokens["take"], [p["mate"]])
+
+    # 没领的人替不了归还
+    h_other = login(client, p["other"].student_id)
+    r = _proxy(client, h_other, tokens["return"], [p["member"]])
+    assert r.status_code == 409 and r.json()["detail"] == f"{p['member'].name}未登记：已归还"
+
+    r = _proxy(client, h_other, tokens["return"], [p["mate"]])
+    assert r.status_code == 200 and r.json()["done"] == 1
+    row = _ledger_row(client, admin, act, p["mate"].student_id)
+    assert row["returned"] is True and row["returned_proxy"] == p["other"].name
+    assert row["taken_proxy"] == p["leader"].name      # 领取那次的代登人还在
+    assert _options(client, h_other, tokens["return"]) == {}
+
+    # 本人再扫领取码重新领：领取的代登人清掉
+    h_mate = login(client, p["mate"].student_id)
+    assert client.post(f"/api/attire/scan/{tokens['take']}", headers=h_mate).status_code == 200
+    row = _ledger_row(client, admin, act, p["mate"].student_id)
+    assert row["taken"] is True and row["taken_proxy"] == ""
+
+
+def test_代登时已被别人登记的跳过并说明(client, admin, proxy_activity):
+    act, tokens, p = proxy_activity
+    h_mate = login(client, p["mate"].student_id)
+    assert client.post(f"/api/attire/scan/{tokens['take']}", headers=h_mate).status_code == 200
+
+    # 组长页面上还留着 mate：提交时 mate 已经领了，其余照登
+    r = _proxy(client, login(client, p["leader"].student_id), tokens["take"],
+               [p["mate"], p["member"]])
+    assert r.status_code == 200
+    d = r.json()
+    assert d["done"] == 1 and d["skipped"] == [p["mate"].name]
+    assert d["skipped_text"] == f"{p['mate'].name}未登记：已有领取记录"
+    assert _ledger_row(client, admin, act, p["mate"].student_id)["taken_proxy"] == ""
+
+
+def test_代登资格与名单校验(client, admin, db, proxy_activity):
+    from backend.models import AttireTask
+
+    act, tokens, p = proxy_activity
+    # 自己服装不由平台发的人也能替别人登记
+    r = _proxy(client, login(client, p["own"].student_id), tokens["take"], [p["mate"]])
+    assert r.status_code == 200 and r.json()["done"] == 1, r.text
+
+    h = login(client, p["leader"].student_id)
+    # 不在服装名单的人（自备岗位）登记不上
+    r = _proxy(client, h, tokens["take"], [p["own"]])
+    assert r.status_code == 409
+    assert _ledger_row_or_none(client, admin, act, p["own"].student_id) is None
+    # 只选了自己、什么都没选
+    assert _proxy(client, h, tokens["take"], [p["leader"]]).status_code == 400
+    assert _proxy(client, h, tokens["take"], []).status_code == 400
+    # 别的活动的人
+    r = client.post(f"/api/attire/scan/{tokens['take']}/proxy", headers=h,
+                    json={"user_ids": ["u_not_exist"]})
+    assert r.status_code == 400
+
+    # 码关了不能代登，候选也不给
+    task = db.query(AttireTask).filter(AttireTask.token == tokens["take"]).one()
+    task.active = False
+    db.commit()
+    assert _proxy(client, h, tokens["take"], [p["mate"]]).status_code == 409
+    assert _options(client, h, tokens["take"]) == {}
+
+
+def test_代登留操作日志(client, db, proxy_activity):
+    from backend.models import AuditLog
+
+    act, tokens, p = proxy_activity
+    _proxy(client, login(client, p["leader"].student_id), tokens["take"],
+           [p["mate"], p["member"]])
+    log = (db.query(AuditLog)
+           .filter(AuditLog.activity_id == act.id,
+                   AuditLog.action == "manual_checkin").one())
+    assert log.actor_id == p["leader"].id
+    assert log.summary.startswith("替 2 位同学登记领取服装：")
+    assert p["mate"].name in log.summary and p["member"].name in log.summary
+
+
+def _ledger_row_or_none(client, admin, act, student_id):
+    d = client.get(f"/api/staff/activities/{act.id}/attire", headers=admin).json()
+    return next((x for x in d["items"] if x["student_id"] == student_id), None)
+
+
+def test_没参加活动的同学也能代登(client, db, proxy_activity, take_student):
+    """帮忙发放的同学不一定报了这个活动：扫得到码就能替人登记，本人收到通知。"""
+    act, tokens, p = proxy_activity
+    helper = take_student()
+    h = login(client, helper)
+    opts = _options(client, h, tokens["take"])
+    assert p["mate"].id in opts and p["own"].id not in opts
+    r = _proxy(client, h, tokens["take"], [p["mate"], p["member"]])
+    assert r.status_code == 200 and r.json()["done"] == 2, r.text
+    # 他自己扫码领取仍然不行：他不在服装名单里
+    r = client.post(f"/api/attire/scan/{tokens['take']}", headers=h)
+    assert r.status_code == 403

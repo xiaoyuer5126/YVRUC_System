@@ -55,7 +55,7 @@ def _manual_promote(client, admin, db, open_group, take_student, start_in_hours)
     act, g, _queued, wl_id = _fill_and_queue(client, db, open_group, take_student,
                                              day_offset=0,
                                              start_in_hours=start_in_hours,
-                                             lock=True)
+                                             pause=True)
     _raise_quota(client, admin, act, g, 2)
     r = client.post(f"/api/staff/enrollments/{wl_id}/promote", headers=admin)
     assert r.status_code == 200, r.text

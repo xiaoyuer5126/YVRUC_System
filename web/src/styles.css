@@ -127,6 +127,13 @@ p { margin: 8px 0; }
 .el-table .is-center .cell > * { justify-content: center; }
 /* 三段选择器是为了压过 Element 自己的同名规则 */
 .el-descriptions__body .el-descriptions__table .el-descriptions__cell { line-height: 1.5; }
+/* 详情表的标签列一行写完：表格按内容自动分列宽，值一长就把「服务时段」这类
+   四个字的标签挤成两行。标签是问卷题目这类长短不定的文字时，表上加 desc-wrap
+   照常换行，否则一道长题目会把值挤没 */
+.el-descriptions__body .el-descriptions__table .el-descriptions__label { white-space: nowrap; }
+.desc-wrap .el-descriptions__body .el-descriptions__table .el-descriptions__label {
+  white-space: normal; min-width: 96px;
+}
 
 /* 表单项之间：Element 默认 18px，单行输入框一项就占 50px，十来项的表单要
    翻好几屏。那 18px 是给校验报错留的，平台的表单不用 Element 的校验（提交时
@@ -197,27 +204,47 @@ p { margin: 8px 0; }
 
 .el-table .warning-cell { color: #f56c6c !important; font-weight: 600; }
 
-/* ===== 部门下拉（popper-class="dept-popper"）=====
-   好几个地方要选部门（提交审批、转交审批），选项上带部门备注。el-select 的
-   选项默认是 34px 单行 + nowrap：备注写上几行字，在手机上就被裁掉，右边直接
-   看不见。这里放开换行、高度跟着内容走。
-   放在全局样式里而不是组件的 scoped 里：下拉挂在 body 上，scoped 选择器要求
-   有本组件的祖先节点，到了那边一个都匹配不上。 */
-.dept-popper .el-select-dropdown__item {
+/* ===== 下拉弹层：长文字换行、不超出屏幕 =====
+   Element Plus 的下拉选项默认 34px 单行 + nowrap + 省略号，弹层按最长一行撑宽。
+   选项里常带岗位时段、学号、部门备注，一长就在手机上冲出屏幕或被截掉看不全。
+   所以全站统一：弹层最宽不超过视口（桌面再限 560px），选项高度跟着内容走、
+   长文字自动换行。下拉挂在 body 上，只能写在全局样式里，组件 scoped 选不到。
+   覆盖 el-select（含分组、多选）、el-autocomplete。
+   el-dropdown 菜单（右上角头像菜单、「新建」菜单等）不在内：菜单项都是短的固定
+   文字，放开换行后，弹层贴着屏幕右边时会被挤窄，「退出登录」这类也折成两行。 */
+.el-select__popper,
+.el-autocomplete__popper {
+  max-width: min(560px, calc(100vw - 16px));
+}
+.el-select-dropdown__item {
   height: auto;
   min-height: 34px;
   padding-top: 6px;
   padding-bottom: 6px;
   line-height: 1.45;
   white-space: normal;
+  overflow-wrap: anywhere;   /* 一长串没空格的字（学号、链接）也能断开 */
   overflow: visible;
   text-overflow: clip;
 }
+/* 多选时选中项右边有个对勾，长文字换行后别压在对勾上 */
+.el-select-dropdown.is-multiple .el-select-dropdown__item { padding-right: 32px; }
+.el-autocomplete-suggestion li {
+  line-height: 1.45;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/* 部门下拉（popper-class="dept-popper"）的选项下面带一段部门备注 */
 .dept-popper .dept-opt-note {
   margin-top: 4px;
   font-size: 12.5px;
   color: var(--el-text-color-secondary);
-  word-break: break-word;   /* 备注里粘一长串没空格的字也不会撑破 */
+  word-break: break-word;
 }
 
 /* ===== 窄屏（≤860px）===== */

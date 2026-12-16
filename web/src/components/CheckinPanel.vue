@@ -7,6 +7,9 @@
       <el-button :disabled="over" @click="openReminder">
         <el-icon><Bell /></el-icon>&nbsp;补发签到提醒
       </el-button>
+      <el-button :disabled="over" :loading="checkoutReminding" @click="sendCheckoutReminder">
+        <el-icon><Bell /></el-icon>&nbsp;补发签退提醒
+      </el-button>
       <span class="dim">
         {{ hoursFrozen ? '时长已封账，签到记录不再改动'
            : over ? '活动已结束，不再发码；漏签的人仍可在下方手动补签'
@@ -45,11 +48,13 @@
                    :disabled="over" @click="toggle(row)">{{ row.active ? '关闭' : '开启' }}</el-button>
       </template>
     </DataCards>
-    <el-table v-else :data="tasks" size="small" style="margin-bottom:16px">
+    <!-- 码多了会把下面的大屏挤到一屏以外，限高后在表内滚动 -->
+    <el-table v-else :data="tasks" size="small" max-height="360"
+              style="margin-bottom:16px">
       <!-- 不列码：列出来就能被念给群里、抄进聊天框，代签的门槛只剩一张嘴。
            要看码只有一条路——打开二维码弹窗，把那一屏亮在来签到的人面前。
            这张表是整个活动的签到码，所以每张码管哪些签到对象要单独成列 -->
-      <el-table-column label="签到对象" min-width="220">
+      <el-table-column label="签到对象" min-width="160">
         <template #default="{row}">
           {{ row.target_name }}
           <div v-if="row.period_count > 1" class="dim">{{ row.period_text }}</div>
@@ -58,7 +63,7 @@
                   effect="plain">当前大屏</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="有效时段" min-width="180">
+      <el-table-column label="有效时段" min-width="260">
         <template #default="{row}">
           {{ fmtDT(row.valid_from) }} ~ {{ fmtDT(row.valid_to) }}
           <!-- 各岗位按自己那一段算时，这一栏是整张码的范围，不是谁都能
@@ -882,9 +887,18 @@ async function saveWindow() {
   } finally { winDlg.value.busy = false }
 }
 
+/** 弹出这张码，同时把下面的大屏切到它管的签到对象：现场亮码的人要看的
+ *  正是扫这张码的人到没到。已经在看它管的某一场就不动。 */
 function openQR(row) {
   qrTask.value = row
   qrVisible.value = true
+  if (coversBoard(row)) return
+  const m = (row.members || []).find(x => shiftOptions.value.some(g => g.id === x.shift_id))
+  if (!m) return
+  boardShiftId.value = m.shift_id
+  boardPeriodId.value = (boardShift.value?.periods || []).length > 1
+    ? m.period_id : pickDefaultPeriod(boardShift.value)
+  onSwitchBoard()
 }
 
 // ======================= 定位签到 =======================
@@ -980,6 +994,21 @@ async function sendReminder() {
       + (d.batch_id ? '（要求签收）' : ''))
     reminderDlg.value = false
   } finally { reminding.value = false }
+}
+
+// 补发签退提醒按整个活动发，不随上面选的岗位走：现场催签退通常是全场一起催
+const checkoutReminding = ref(false)
+async function sendCheckoutReminder() {
+  try {
+    await ElMessageBox.confirm(
+      '将向本活动当前开启的全部签到码上已签到、尚未签退的志愿者发送签退提醒。',
+      '补发签退提醒', { confirmButtonText: '发送', cancelButtonText: '取消' })
+  } catch { return }
+  checkoutReminding.value = true
+  try {
+    const d = await api.post(`/api/staff/activities/${actId.value}/checkout-reminder`)
+    ElMessage.success(`已向本活动 ${d.count} 位已签到、尚未签退的志愿者发送签退提醒`)
+  } catch { /* 错误已提示 */ } finally { checkoutReminding.value = false }
 }
 
 async function toggle(row) {

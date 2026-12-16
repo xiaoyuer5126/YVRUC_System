@@ -50,6 +50,8 @@ def _chat(system: str, user: str, images: list[str] = ()) -> dict:
             "response_format": {"type": "json_object"},
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": content}]}
+    if config.AI_MAX_TOKENS > 0:
+        body["max_tokens"] = config.AI_MAX_TOKENS
     if config.AI_THINKING in ("enabled", "disabled"):
         body["thinking"] = {"type": config.AI_THINKING}
     started = time.monotonic()
@@ -73,9 +75,12 @@ def _chat(system: str, user: str, images: list[str] = ()) -> dict:
     if r.status_code != 200:
         raise AiError("智能起草服务暂时不可用，请稍后再试")
     try:
-        content = r.json()["choices"][0]["message"]["content"]
-        data = json.loads(content)
-    except (KeyError, IndexError, TypeError, ValueError):
+        choice = r.json()["choices"][0]
+        # 写到输出上限被截断：JSON 必然不完整，重试也会断在同一处，得让人把原文拆开
+        if choice.get("finish_reason") == "length":
+            raise AiError("内容太长，AI 没写完，请把原文分成几段，分几次起草")
+        data = json.loads(choice["message"]["content"])
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
         raise AiError("AI 返回的内容不完整，请再试一次")
     if not isinstance(data, dict):
         raise AiError("AI 返回的内容不完整，请再试一次")
