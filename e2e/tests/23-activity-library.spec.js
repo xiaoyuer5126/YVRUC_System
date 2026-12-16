@@ -31,6 +31,7 @@ async function uploadQr(who) {
 
 test('活动资料：报名前置灰，报名后能看能传，管理端能公开', async ({ asUser }) => {
   const stamp = Date.now()
+  const start = 45 * 24 * 60 + (stamp % 7000)
   const { id } = await api(admin, 'POST', '/api/staff/activities', {
     title: `资料库测试 ${stamp}`, organizer: '校青协测试部', intro: '点击测试自动建的活动。',
     location: '世纪馆', contact_group_qr: await uploadQr(admin),
@@ -39,7 +40,8 @@ test('活动资料：报名前置灰，报名后能看能传，管理端能公�
   }, 'admin')
   const post = await api(admin, 'POST', `/api/staff/activities/${id}/posts`, {
     name: '摄影宣传', location: '', quota: 5, service_task: '拍照',
-    periods: [{ start_time: localTime(6 * 24 * 60), end_time: localTime(6 * 24 * 60 + 120) }],
+    // 排在别的用例都不用的日子：同一个演示学生在别的用例里报过岗位，时段撞了报不上
+    periods: [{ start_time: localTime(start), end_time: localTime(start + 60) }],
   }, 'admin')
   await api(admin, 'POST', `/api/staff/activities/${id}/submit`,
     { department_id: 'council', publish_mode: 'auto' }, 'admin')
