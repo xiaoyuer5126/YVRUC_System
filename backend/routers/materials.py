@@ -21,6 +21,8 @@ from .activities import is_public
 
 router = APIRouter(prefix="/api", tags=["materials"])
 
+MATERIAL_DIR = config.MATERIAL_DIR
+
 EXT_TYPES = {
     "pdf": "application/pdf",
     "doc": "application/msword",

@@ -244,9 +244,10 @@ def staff_library(activity_id: str, db: OrmSession = Depends(db_session),
                   user: User = Depends(require_manager)):
     act = _manage(db, user, activity_id)
     # 两个默认文件夹管理者一进来就看得到（志愿者那边只显示有文件的）
-    made = [lib.system_folder(db, act.id, k) for k in (lib.VOLUNTEER, lib.POSITION)]
-    if any(f in db.new for f in made):
-        db.commit()
+    # system_folder 建了就 flush 过，db.new 里看不出来，直接提交（没新建时是空提交）
+    for k in (lib.VOLUNTEER, lib.POSITION):
+        lib.system_folder(db, act.id, k)
+    db.commit()
     options = lib.post_options(db, act.id)
     names = {o["id"]: o["name"] for o in options}
     rows = lib.files_of(db, act.id)

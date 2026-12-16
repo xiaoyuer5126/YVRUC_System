@@ -95,7 +95,7 @@
         <div v-if="!narrow && selected.length" class="batch">
           <span>{{ t('已选 {0} 项', [selected.length]) }}</span>
           <el-button size="small" @click="downloadMany(selected)">
-            {{ staff && selected.length > 1 ? t('打包下载') : t('下载') }}
+            {{ canZip && selected.length > 1 ? t('打包下载') : t('下载') }}
           </el-button>
           <el-button v-if="staff" size="small" @click="openVis(selected)">{{ t('修改可见范围') }}</el-button>
           <el-button size="small" type="danger" plain @click="askDelete(selected)">{{ t('删除') }}</el-button>
@@ -227,7 +227,7 @@
       <!-- 手机：上传按钮、多选后的操作条 -->
       <div v-if="narrow && selMode && selected.length" class="mbatch">
         <el-button @click="downloadMany(selected)">
-          {{ staff && selected.length > 1 ? t('打包下载') : t('下载') }}
+          {{ canZip && selected.length > 1 ? t('打包下载') : t('下载') }}
         </el-button>
         <el-button v-if="staff" @click="openVis(selected)">{{ t('修改可见范围') }}</el-button>
         <el-button type="danger" plain @click="askDelete(selected)">{{ t('删除') }}（{{ selected.length }}）</el-button>
@@ -580,6 +580,8 @@ function sizeText(bytes) {
 function sizeOrLink(f) { return f.kind === 'link' ? t('外部链接') : sizeText(f.size) }
 function timeText(iso) { return iso ? iso.slice(5, 16).replace('T', ' ') : '' }
 
+// 部门成员（can_write 为假）不给打包下载，多选时逐个下
+const canZip = computed(() => props.staff && data.value?.can_write !== false)
 function canDelete(f) { return props.staff ? data.value?.can_write !== false : f.mine }
 
 // ---------------------------------------------------------------- 导航与选择
@@ -626,7 +628,7 @@ async function downloadOne(f) {
 
 async function downloadMany(list) {
   const files = list.filter(f => f.kind === 'file')
-  if (props.staff && files.length > 1) {
+  if (canZip.value && files.length > 1) {
     ElMessage.success(t('开始下载：{0}', [`${data.value.activity.title}-活动资料-${today()}.zip`]))
     await download(`${base.value}.zip?ids=${files.map(f => f.id).join(',')}`)
     return

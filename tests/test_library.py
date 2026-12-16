@@ -514,7 +514,7 @@ def test_每日清理不碰资料库文件(client, admin, db, enrolled_activity)
 def test_部门成员能看能下载_不能写_下载照样带姓名学号(client, admin, db,
                                          enrolled_activity):
     """资料库对部门成员放开（2026-12-16 马霄宇定）：跟着归属骨干看得到的活动，
-    资料能看能下载，下载志愿者传的文件和管理者一样改名；写请求照例被拦。"""
+    资料能看能逐个下载，下载志愿者传的文件和管理者一样改名；写请求和打包下载照例被拦。"""
     from backend.models import ActivityManager
     from conftest import LIAISON_CORE, LIAISON_MEMBER
     act, _shift, a_user = enrolled_activity
@@ -533,9 +533,10 @@ def test_部门成员能看能下载_不能写_下载照样带姓名学号(clien
     r = client.get(dl_url(client, member, f"/api/library/{att}"))
     assert r.status_code == 200
     assert _names(r) == f"{a_user.name}-{a_user.student_id}-合影.jpg"
+    # 打包下载和别的导出一样不给部门成员（见 deps.TRAINEE_DENIED_READS）
     r = client.get(dl_url(client, member,
                           f"/api/staff/activities/{act.id}/library.zip?ids={att}"))
-    assert r.status_code == 200
+    assert r.status_code == 403
     r = upload_library(client, member, act.id, [("x.pdf", _content())])
     assert r.status_code == 403 and r.json()["detail"]["code"] == "TRAINEE_READONLY"
 
