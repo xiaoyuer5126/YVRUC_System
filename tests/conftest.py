@@ -377,6 +377,38 @@ def enrolled_activity(db, take_student):
     return make_enrolled_activity(db, take_student)
 
 
+def add_position_material(db, activity_id: str, position_ids: list[str], *,
+                          title: str = "培训材料", url: str = "https://v.ruc.edu.cn/x"):
+    """直接在库里加一份岗位学习材料（活动资料库「岗位学习材料」里的一条链接，
+    这几个岗位可见）。不提交。"""
+    from backend import library
+    from backend.models import Attachment, uid
+    folder = library.system_folder(db, activity_id, library.POSITION)
+    row = Attachment(id=uid("att"), owner_type="library", owner_id=activity_id,
+                     activity_id=activity_id, kind="link", title=title, url=url,
+                     folder_id=folder.id, visibility="posts",
+                     visible_posts=list(position_ids))
+    db.add(row)
+    return row
+
+
+def upload_library(client, headers, activity_id: str, files, *, staff: bool = True,
+                   **form):
+    """往活动资料库传文件。files 是 [(文件名, 内容)]。管理者默认全体可见。"""
+    import json as _json
+    if staff:
+        url = f"/api/staff/activities/{activity_id}/library/files"
+        data = {"visibility": "all", "posts": "[]", "folder_id": "", **form}
+        if isinstance(data["posts"], list):
+            data["posts"] = _json.dumps(data["posts"])
+    else:
+        url = f"/api/activities/{activity_id}/library/files"
+        data = {}
+    return client.post(url, headers=headers, data=data,
+                       files=[("files", (n, b, "application/octet-stream"))
+                              for n, b in files])
+
+
 QR_PNG = b"\x89PNG\r\n\x1a\n" + "用例用的二维码图".encode()
 
 

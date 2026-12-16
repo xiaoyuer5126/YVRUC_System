@@ -4,8 +4,8 @@ from __future__ import annotations
 from datetime import timedelta
 
 from backend import config, scheduled
-from backend.models import (Activity, Enrollment, Notification, Position, Shift,
-                            now)
+from backend.models import (Activity, Attachment, Enrollment, Notification,
+                            Position, Shift, now)
 from conftest import mk_shift
 from conftest import POSITION_TEXT, editing, login, mk_post
 
@@ -582,20 +582,23 @@ def test_删过有人的场次就放弃不了改动(client, admin, db, enrolled_
     assert db.get(Activity, act.id).editing_since is not None
 
 
-def test_删过学习材料就放弃不了改动(client, admin, db, enrolled_activity):
-    act, shift, _u = enrolled_activity
-    pos = shift.positions[0]
-    r = client.post("/api/staff/materials", headers=admin,
-                    data={"owner_type": "position", "owner_id": pos.id,
-                          "title": "上岗须知"},
-                    files={"file": ("a.png", b"\x89PNG", "image/png")})
+def test_活动资料不在编辑态里_放弃改动不动资料库(client, admin, db, enrolled_activity):
+    """资料库随时能传能删，不跟着「调整岗位」走：编辑期间删掉的资料，放弃改动
+    也不会回来，放弃本身照常成功。"""
+    from conftest import upload_library
+    act, _shift, _u = enrolled_activity
+    r = upload_library(client, admin, act.id, [("上岗须知.png", b"\x89PNG")])
     assert r.status_code == 200, r.text
+    att = r.json()["ids"][0]
     client.post(f"/api/staff/activities/{act.id}/edit-lock", headers=admin)
-    assert client.delete(f"/api/staff/materials/{r.json()['id']}",
-                         headers=admin).status_code == 200
+    r = client.post(f"/api/staff/activities/{act.id}/library/delete", headers=admin,
+                    json={"ids": [att]})
+    assert r.status_code == 200, r.text
 
     r = client.post(f"/api/staff/activities/{act.id}/discard-changes", headers=admin)
-    assert r.status_code == 409 and "学习材料" in r.json()["detail"]
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    assert db.get(Attachment, att) is None
 
 
 def test_不在编辑态时不能放弃改动(client, admin, enrolled_activity):

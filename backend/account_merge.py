@@ -455,6 +455,15 @@ def merge(db: OrmSession, old: User, new: User, *, actor: User, how: str) -> dic
                        .values(owner_id=new.id, uploaded_by=new.id)
                        .execution_options(synchronize_session=False))
             moved["attachments"] = att
+        # 活动资料库里本人传的文件：「我上传的」、能删自己的、10 份额度都按 uploaded_by 认
+        lib_att = [i for (i,) in db.query(Attachment.id).filter(
+            Attachment.owner_type == "library", Attachment.by_volunteer.is_(True),
+            Attachment.uploaded_by == old.id).all()]
+        if lib_att:
+            db.execute(update(Attachment).where(Attachment.id.in_(lib_att))
+                       .values(uploaded_by=new.id)
+                       .execution_options(synchronize_session=False))
+            moved["library"] = lib_att
 
         role_notes = _strip_roles(db, old, actor)
         filled = _fill_profile(old, new)

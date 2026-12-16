@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import threading
 import time
 from datetime import timedelta
@@ -15,7 +16,7 @@ from uuid import uuid4
 
 from backend import config, filestore
 from backend.database import SessionLocal
-from backend.models import Attachment, StoredFile, now, uid
+from backend.models import Attachment, Position, StoredFile, now, uid
 from conftest import dl_url, editing, file_released, login, make_draft, mk_post
 
 
@@ -23,26 +24,51 @@ def _content() -> bytes:
     return f"%PDF-1.4 {uid('t')}".encode()
 
 
+def _activity_of(position_id: str) -> str:
+    s = SessionLocal()
+    try:
+        return s.get(Position, position_id).shift.activity_id
+    finally:
+        s.close()
+
+
 def _upload_material(client, headers, position_id, data, name="手册.pdf"):
-    r = client.post("/api/staff/materials", headers=headers,
-                    data={"owner_type": "position", "owner_id": position_id,
-                          "title": name},
-                    files={"file": (name, io.BytesIO(data), "application/pdf")})
+    """传一份岗位学习材料：活动资料库「岗位学习材料」文件夹里、这个岗位可见。"""
+    aid = _activity_of(position_id)
+    lib = client.get(f"/api/staff/activities/{aid}/library", headers=headers).json()
+    folder = next(f["id"] for f in lib["folders"] if f["system"] == "position")
+    r = client.post(f"/api/staff/activities/{aid}/library/files", headers=headers,
+                    data={"folder_id": folder, "visibility": "posts",
+                          "posts": json.dumps([position_id])},
+                    files=[("files", (name, io.BytesIO(data), "application/pdf"))])
     assert r.status_code == 200, r.text
-    return r.json()
+    body = r.json()
+    return {**body, "id": body["ids"][0]}
 
 
 def _download(client, headers, att_id):
-    return client.get(dl_url(client, headers, f"/api/materials/{att_id}"))
+    s = SessionLocal()
+    try:
+        library = s.get(Attachment, att_id).owner_type == "library"
+    finally:
+        s.close()
+    path = f"/api/library/{att_id}" if library else f"/api/materials/{att_id}"
+    return client.get(dl_url(client, headers, path))
+
+
+def _stored(db, att_id) -> str:
+    db.expire_all()
+    return db.get(Attachment, att_id).stored_name
 
 
 def _path(db, att_id):
-    db.expire_all()
-    return config.MATERIAL_DIR / db.get(Attachment, att_id).stored_name
+    return filestore.path_of(_stored(db, att_id))
 
 
 def _delete_material(client, headers, att_id):
-    r = client.delete(f"/api/staff/materials/{att_id}", headers=headers)
+    aid = SessionLocal().get(Attachment, att_id).activity_id
+    r = client.post(f"/api/staff/activities/{aid}/library/delete", headers=headers,
+                    json={"ids": [att_id]})
     assert r.status_code == 200, r.text
 
 
@@ -65,21 +91,23 @@ def test_同内容上传两次只存一份_返回里看不出命中(client, admi
 
     a, b = db.get(Attachment, first["id"]), db.get(Attachment, second["id"])
     assert a.id != b.id and a.stored_name == b.stored_name
-    assert a.stored_name == f"{hashlib.sha256(data).hexdigest()}.pdf"
+    digest = hashlib.sha256(data).hexdigest()
+    # 资料库的文件在自己的目录里，存盘名带 lib/
+    assert a.stored_name == f"lib/{digest}.pdf"
     # 磁盘上就这一个文件，文件表里登记一行、有人在用
-    assert [p.name for p in config.MATERIAL_DIR.glob(f"{a.stored_name[:64]}*")] \
-        == [a.stored_name]
+    assert [p.name for p in config.LIBRARY_DIR.glob(f"{digest}*")] == [f"{digest}.pdf"]
     row = db.get(StoredFile, a.stored_name)
     assert row is not None and row.orphaned_at is None and row.size == len(data)
     # 返回的字段一模一样，不透露「这份内容平台上已经有了」
-    assert set(first) == set(second) == {"id", "title", "size"}
+    assert set(first) == set(second)
+    assert first["uploaded"] == second["uploaded"] == 1
 
 
 def test_不同入口传同一份内容_各自鉴权互不牵连(client, admin, db, enrolled_activity,
                                     take_student):
-    """学习材料和志愿者问卷附件内容相同：共用一个文件，但问卷附件仍只给本人和
-    管理者看；删掉学习材料，问卷附件照样打得开。"""
-    act, shift, _u = enrolled_activity
+    """学习材料和志愿者问卷附件内容相同：资料库的文件在自己的目录里，两边各存
+    一份；问卷附件仍只给本人和管理者看；删掉学习材料，问卷附件照样打得开。"""
+    act, shift, u = enrolled_activity
     data = _content()
     mat = _upload_material(client, admin, shift.positions[0].id, data)["id"]
     owner = login(client, take_student())
@@ -87,26 +115,26 @@ def test_不同入口传同一份内容_各自鉴权互不牵连(client, admin, 
                     files={"file": ("证明.pdf", data, "application/pdf")})
     assert r.status_code == 200, r.text
     ans = r.json()["id"]
-    assert _path(db, mat) == _path(db, ans)
+    assert _path(db, mat) != _path(db, ans)
+    assert _path(db, mat).read_bytes() == _path(db, ans).read_bytes() == data
 
-    other = login(client, take_student())
-    assert _download(client, other, mat).status_code == 200
-    assert _download(client, other, ans).status_code == 404
+    member = login(client, u.student_id)
+    assert _download(client, member, mat).status_code == 200
+    assert _download(client, member, ans).status_code == 404
 
     _delete_material(client, admin, mat)
     r = _download(client, owner, ans)
     assert r.status_code == 200 and r.content == data
-    assert not file_released(db, _path(db, ans).name)
+    assert not file_released(db, _stored(db, ans))
 
 
-def test_复制岗位共用文件_删原岗位材料副本仍能下载(client, admin, db,
-                                        enrolled_activity, take_student):
+def test_复制岗位_新岗位也看得到原岗位的材料_不多存文件(client, admin, db,
+                                          enrolled_activity):
     act, shift, _u = enrolled_activity
     src = shift.positions[0]
     data = _content()
     mat = _upload_material(client, admin, src.id, data)["id"]
-    stored = _path(db, mat).name
-    files_before = len(list(config.MATERIAL_DIR.iterdir()))
+    files_before = len(list(config.LIBRARY_DIR.iterdir()))
 
     with editing(client, admin, act.id):
         r = client.post(f"/api/staff/posts/{src.id}/copy", headers=admin,
@@ -114,15 +142,8 @@ def test_复制岗位共用文件_删原岗位材料副本仍能下载(client, a
         assert r.status_code == 200, r.text
         new_id = r.json()["id"]
     db.expire_all()
-    copied = db.query(Attachment).filter(Attachment.owner_type == "position",
-                                         Attachment.owner_id == new_id).one()
-    assert copied.stored_name == stored
-    assert len(list(config.MATERIAL_DIR.iterdir())) == files_before
-
-    _delete_material(client, admin, mat)
-    assert not file_released(db, stored)
-    r = _download(client, login(client, take_student()), copied.id)
-    assert r.status_code == 200 and r.content == data
+    assert db.get(Attachment, mat).visible_posts == [src.id, new_id]
+    assert len(list(config.LIBRARY_DIR.iterdir())) == files_before
 
 
 def test_复制活动共用文件(client, admin, db, enrolled_activity):
@@ -130,15 +151,19 @@ def test_复制活动共用文件(client, admin, db, enrolled_activity):
     act, shift, _u = enrolled_activity
     data = _content()
     mat = _upload_material(client, admin, shift.positions[0].id, data)["id"]
-    stored = _path(db, mat).name
+    stored = _stored(db, mat)
     r = client.post(f"/api/staff/activities/{act.id}/copy", headers=admin,
                     json={"title": f"复制 {uid('t')}",
                           "contact_group_qr": upload_qr(client, admin)})
     assert r.status_code == 200, r.text
     db.expire_all()
     rows = db.query(Attachment).filter(Attachment.activity_id == r.json()["id"],
-                                       Attachment.owner_type == "position").all()
+                                       Attachment.owner_type == "library").all()
     assert [a.stored_name for a in rows] == [stored]
+    from backend.models import Shift
+    new_pid = (db.query(Position.id).join(Shift, Shift.id == Position.shift_id)
+               .filter(Shift.activity_id == r.json()["id"]).scalar())
+    assert rows[0].visible_posts == [new_pid], "可见岗位换成新活动里对应的岗位"
     _delete_material(client, admin, mat)
     assert not file_released(db, stored)
 
@@ -161,19 +186,18 @@ def test_换立项书传的还是同一份内容_文件不丢(client, admin, db)
 
 # ---------------------------------------------------------------- 保留期与定时清理
 
-def test_全删掉先进保留期_满7天定时任务才删(client, admin, db, enrolled_activity,
-                                   take_student):
-    _act, shift, _u = enrolled_activity
+def test_全删掉先进保留期_满7天定时任务才删(client, admin, db, enrolled_activity):
+    _act, shift, u = enrolled_activity
     pid = shift.positions[0].id
     data = _content()
     a = _upload_material(client, admin, pid, data)["id"]
     b = _upload_material(client, admin, pid, data)["id"]
     path = _path(db, a)
-    name = path.name
+    name = _stored(db, a)
 
     _delete_material(client, admin, a)
     assert not file_released(db, name)
-    r = _download(client, login(client, take_student()), b)
+    r = _download(client, login(client, u.student_id), b)
     assert r.status_code == 200 and r.content == data
 
     _delete_material(client, admin, b)
@@ -195,7 +219,7 @@ def test_没人用两天后又有人传同一份_不会被删(client, admin, db,
     data = _content()
     a = _upload_material(client, admin, pid, data)["id"]
     path = _path(db, a)
-    name = path.name
+    name = _stored(db, a)
     _delete_material(client, admin, a)
     _age(db, name, 2)
 
@@ -217,12 +241,12 @@ def test_没人用两天后又有人传同一份_不会被删(client, admin, db,
 def test_倒计时漏清了_定时任务删之前再数一遍(client, admin, db, enrolled_activity):
     _act, shift, _u = enrolled_activity
     mat = _upload_material(client, admin, shift.positions[0].id, _content())["id"]
-    path = _path(db, mat)
-    _age(db, path.name, config.FILE_KEEP_DAYS + 30)      # 有人在用却被记成没人用
+    path, name = _path(db, mat), _stored(db, mat)
+    _age(db, name, config.FILE_KEEP_DAYS + 30)      # 有人在用却被记成没人用
     filestore.sweep(db)
     db.expire_all()
     assert path.is_file()
-    assert db.get(StoredFile, path.name).orphaned_at is None
+    assert db.get(StoredFile, name).orphaned_at is None
 
 
 def test_库里没登记的文件永远不删(db):
@@ -252,7 +276,7 @@ def test_文件表里的怪名字删不到目录外(db):
 
 
 # 所有会存文件的 owner_type。新加一种文件引用就加到这里，确认清理不会误删它
-OWNER_TYPES = ("position", "application", "notify", "proposal", "stamped",
+OWNER_TYPES = ("library", "application", "notify", "proposal", "stamped",
                "closing", "template", "feedback", "claim_proof", "claim_photo",
                "activity_qr")
 
@@ -266,7 +290,7 @@ def test_各类文件记录在用的文件_清理和删除都不碰(client, admi
     act, shift, _u = enrolled_activity
     mat = _upload_material(client, admin, shift.positions[0].id, _content())["id"]
     path = _path(db, mat)
-    stored = path.name
+    stored = _stored(db, mat)
 
     keep = []
     for t in OWNER_TYPES:
@@ -312,7 +336,7 @@ def test_删草稿里的岗位_材料记录一起删_文件进保留期(client, 
     assert r.status_code == 200, r.text
     pid = r.json()["id"]
     mat = _upload_material(client, admin, pid, _content())["id"]
-    stored = _path(db, mat).name
+    stored = _stored(db, mat)
 
     r = client.delete(f"/api/staff/posts/{pid}", headers=admin)
     assert r.status_code == 200, r.text
@@ -321,25 +345,26 @@ def test_删草稿里的岗位_材料记录一起删_文件进保留期(client, 
     assert file_released(db, stored)
 
 
-def test_编辑态删岗位_保存发布时才清材料记录(client, admin, db, enrolled_activity):
-    """编辑态里删了岗位还能放弃改动、按原编号还原，材料得还挂在上面；
-    保存发布之后才清。"""
+def test_编辑态删岗位_保存发布时才从可见范围里拿掉(client, admin, db,
+                                       enrolled_activity):
+    """编辑态里删了岗位还能放弃改动、按原编号还原，可见范围里得还留着它；
+    保存发布之后才拿掉。复制出来的岗位照样看得到。"""
     act, shift, _u = enrolled_activity
     pid = shift.positions[0].id
     mat = _upload_material(client, admin, pid, _content())["id"]
-    stored = _path(db, mat).name
+    stored = _stored(db, mat)
 
     with editing(client, admin, act.id):
         r = client.post(f"/api/staff/posts/{pid}/copy", headers=admin,
                         json={"name": "留下的岗位"})
         assert r.status_code == 200, r.text
+        new_id = r.json()["id"]
         r = client.delete(f"/api/staff/posts/{pid}?force=1", headers=admin)
         assert r.status_code == 200, r.text
         db.expire_all()
-        assert db.get(Attachment, mat) is not None
+        assert db.get(Attachment, mat).visible_posts == [pid, new_id]
     db.expire_all()
-    assert db.get(Attachment, mat) is None
-    # 复制出来的岗位还用着这个文件
+    assert db.get(Attachment, mat).visible_posts == [new_id]
     assert not file_released(db, stored)
 
 
@@ -347,7 +372,7 @@ def test_删活动草稿_挂在活动上的文件记录都删掉(client, admin, 
     aid = make_draft(client, admin, proposal=False)
     pid = mk_post(client, admin, aid, name="又一个岗位").json()["id"]
     mat = _upload_material(client, admin, pid, _content())["id"]
-    stored = _path(db, mat).name
+    stored = _stored(db, mat)
     assert client.delete(f"/api/staff/activities/{aid}",
                          headers=admin).status_code == 200
     db.expire_all()
@@ -369,11 +394,11 @@ def test_存入后事务回滚_别人在用的文件不动(client, admin, db, en
     _act, shift, _u = enrolled_activity
     data = _content()
     mat = _upload_material(client, admin, shift.positions[0].id, data)["id"]
-    path = _path(db, mat)
+    path, stored = _path(db, mat), _stored(db, mat)
     db.commit()
-    assert filestore.store(db, data, "pdf") == path.name
+    assert filestore.store(db, data, "pdf", library=True) == stored
     db.rollback()
-    assert path.is_file() and not file_released(db, path.name)
+    assert path.is_file() and not file_released(db, stored)
 
 
 def test_删除方要等正在共用这个文件的上传提交后再数(client, admin, db,
@@ -383,12 +408,12 @@ def test_删除方要等正在共用这个文件的上传提交后再数(client,
     act, shift, _u = enrolled_activity
     data = _content()
     mat = _upload_material(client, admin, shift.positions[0].id, data)["id"]
-    path = _path(db, mat)
+    path, stored = _path(db, mat), _stored(db, mat)
 
     uploader = SessionLocal()
     try:
-        name = filestore.store(uploader, data, "pdf")     # 拿着文件锁，没提交
-        assert name == path.name
+        name = filestore.store(uploader, data, "pdf", library=True)  # 拿着文件锁，没提交
+        assert name == stored
 
         def delete_last():
             s = SessionLocal()
@@ -402,8 +427,8 @@ def test_删除方要等正在共用这个文件的上传提交后再数(client,
         t.start()
         time.sleep(1.0)
         assert t.is_alive(), "删除方没有等上传方的锁"
-        uploader.add(Attachment(id=uid("att"), owner_type="position",
-                                owner_id=shift.positions[0].id,
+        uploader.add(Attachment(id=uid("att"), owner_type="library",
+                                owner_id=act.id,
                                 activity_id=act.id, kind="file", title="新的.pdf",
                                 stored_name=name, size=len(data), uploaded_by=""))
         uploader.commit()
@@ -412,7 +437,7 @@ def test_删除方要等正在共用这个文件的上传提交后再数(client,
     finally:
         uploader.close()
     assert path.is_file() and path.read_bytes() == data
-    assert not file_released(db, path.name)
+    assert not file_released(db, stored)
 
 
 def test_定时清理要等正在共用这个文件的上传提交后再数(db):

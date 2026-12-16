@@ -142,6 +142,10 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "志愿通知待签收提醒｜{title}",
         "您有一条通知未签收：\n「{title}」\n"
         "请到消息通知点击「我已知悉」，以便统计签收情况。"),
+    # 管理者传活动资料时勾了「通知能看到的人」
+    "library_new": (
+        "「{activity}」新增活动资料：{name}",
+        "「{activity}」新增活动资料：{name}\n请到活动详情页的「活动资料」中查看。"),
     "custom": (
         "{title}",
         "{content}"),
@@ -172,6 +176,7 @@ TEMPLATE_LABELS: dict[str, str] = {
     "checkin_reminder": "签到提醒",
     "checkout_reminder": "签退提醒",
     "ack_reminder": "签收催办",
+    "library_new": "活动资料",
     "custom": "其他",
 }
 
@@ -226,6 +231,9 @@ def page_for(template_key: str, data: dict | None) -> str:
     """
     data = data or {}
     activity_id = data.get("activity_id")
+    # 新增活动资料：进活动页并直接打开「活动资料」弹窗
+    if template_key == "library_new" and activity_id:
+        return f"/activity/{activity_id}?library=1"
     if template_key in TEMPLATE_PAGE:
         return TEMPLATE_PAGE[template_key]
     # 早先的志愿反馈通知记的是「活动审批」页签，那个页签已挪进「意见反馈」

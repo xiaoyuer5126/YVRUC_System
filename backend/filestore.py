@@ -10,6 +10,9 @@ Attachment 的 stored_name 指向同一个文件。复制岗位、复制活动�
 上传总是完整传到服务器、由服务器算指纹，不做「先报指纹、有就免传」：那样
 别人能试探某个文件在不在平台上。接口返回里也不带「是否命中」。
 
+活动资料库新传的文件放在另一个目录（config.LIBRARY_DIR），存盘名带 lib/ 前缀：
+「lib/指纹.扩展名」。两个目录各自去重、各自数引用，磁盘路径统一由 path_of 算。
+
 **引用只有 Attachment.stored_name 一处。** 别的表要挂文件，存 Attachment 的
 编号，不要另存文件名；否则这里数不到那份引用，文件会被当成没人用删掉。
 
@@ -64,32 +67,51 @@ def _now():
     return now()
 
 
-def digest_name(data: bytes, ext: str) -> str:
-    return f"{hashlib.sha256(data).hexdigest()}.{ext.lower()}"
+LIB_PREFIX = "lib/"
 
 
-def _safe(name: str) -> bool:
-    """只认 MATERIAL_DIR 下一层的普通文件名，拼不出目录外的路径。"""
+def digest_name(data: bytes, ext: str, *, library: bool = False) -> str:
+    name = f"{hashlib.sha256(data).hexdigest()}.{ext.lower()}"
+    return LIB_PREFIX + name if library else name
+
+
+def _plain(name: str) -> bool:
     return (bool(name) and "/" not in name and "\\" not in name
             and not name.startswith("."))
 
 
+def _safe(name: str) -> bool:
+    """只认 MATERIAL_DIR 下一层的普通文件名、或 lib/ 加 LIBRARY_DIR 下一层的
+    普通文件名，拼不出目录外的路径。"""
+    if name.startswith(LIB_PREFIX):
+        return _plain(name[len(LIB_PREFIX):])
+    return _plain(name)
+
+
+def path_of(name: str):
+    """存盘名对应的磁盘路径。"""
+    if name.startswith(LIB_PREFIX):
+        return config.LIBRARY_DIR / name[len(LIB_PREFIX):]
+    return config.MATERIAL_DIR / name
+
+
 def _write_atomic(name: str, data: bytes) -> None:
     """先写临时文件再改名：写到一半断电，不会留下名字对、内容残缺的文件。"""
-    config.MATERIAL_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = config.MATERIAL_DIR / f".tmp-{uuid4().hex}"
+    dest = path_of(name)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.parent / f".tmp-{uuid4().hex}"
     try:
         with open(tmp, "wb") as f:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, config.MATERIAL_DIR / name)
+        os.replace(tmp, dest)
     finally:
         tmp.unlink(missing_ok=True)
 
 
 def _store_locked(db: OrmSession, data: bytes, name: str) -> str:
-    path = config.MATERIAL_DIR / name
+    path = path_of(name)
     # 大小对不上说明文件坏了（比如被截断），用这次的内容覆盖：名字就是内容的
     # 指纹，写回去的一定是对的内容
     if not path.is_file() or path.stat().st_size != len(data):
@@ -99,16 +121,18 @@ def _store_locked(db: OrmSession, data: bytes, name: str) -> str:
     return name
 
 
-def store(db: OrmSession, data: bytes, ext: str) -> str:
-    """存一份上传的内容，返回 stored_name。调用方在同一个事务里写 Attachment。"""
-    name = digest_name(data, ext)
+def store(db: OrmSession, data: bytes, ext: str, *, library: bool = False) -> str:
+    """存一份上传的内容，返回 stored_name。调用方在同一个事务里写 Attachment。
+    library=True 存进资料库的目录。"""
+    name = digest_name(data, ext, library=library)
     file_lock(db, name)
     return _store_locked(db, data, name)
 
 
-def store_many(db: OrmSession, items: list[tuple[bytes, str]]) -> list[str]:
+def store_many(db: OrmSession, items: list[tuple[bytes, str]], *,
+               library: bool = False) -> list[str]:
     """一次存几份：先按文件名排好序再拿锁，两个请求各传同样几份时不会互相等成死锁。"""
-    names = [digest_name(d, e) for d, e in items]
+    names = [digest_name(d, e, library=library) for d, e in items]
     for name in sorted(set(names)):
         file_lock(db, name)
     return [_store_locked(db, d, n) for (d, _e), n in zip(items, names)]
@@ -123,7 +147,7 @@ def share(db: OrmSession, name: str) -> bool:
     if not _safe(name):
         return False
     file_lock(db, name)
-    path = config.MATERIAL_DIR / name
+    path = path_of(name)
     if not path.is_file():
         return False
     db.execute(_IN_USE, {"n": name, "s": path.stat().st_size, "t": _now()})
@@ -147,6 +171,19 @@ def drop_attachments(db: OrmSession, rows) -> int:
     return n
 
 
+def thumb_path(name: str):
+    """资料库图片的缩略图放在哪（不备份，见 config.LIBRARY_THUMB_DIR）。"""
+    base = name[len(LIB_PREFIX):] if name.startswith(LIB_PREFIX) else name
+    return config.LIBRARY_THUMB_DIR / (base.rsplit(".", 1)[0] + ".jpg")
+
+
+def drop_thumb(name: str) -> None:
+    try:
+        thumb_path(name).unlink(missing_ok=True)
+    except OSError:
+        logger.warning("删缩略图 %s 失败", name)
+
+
 def ref_count(db: OrmSession, name: str) -> int:
     return db.execute(text("SELECT count(*) FROM attachments WHERE stored_name = :n"),
                       {"n": name}).scalar_one()
@@ -161,7 +198,7 @@ def _mark_unused(names) -> None:
         try:
             file_lock(s, name)
             if ref_count(s, name) == 0:
-                path = config.MATERIAL_DIR / name
+                path = path_of(name)
                 if path.is_file():
                     s.execute(_UNUSED, {"n": name, "s": path.stat().st_size,
                                         "t": _now()})
@@ -197,10 +234,11 @@ def sweep(db: OrmSession) -> int:
                                "WHERE name = :n"), {"n": name})
             else:
                 if _safe(name):
-                    path = config.MATERIAL_DIR / name
+                    path = path_of(name)
                     if path.is_file():
                         path.unlink()
                         removed += 1
+                    drop_thumb(name)
                 s.execute(text("DELETE FROM stored_files WHERE name = :n "
                                "AND orphaned_at <= :c"), {"n": name, "c": cutoff})
             s.commit()

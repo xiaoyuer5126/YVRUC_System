@@ -26,7 +26,7 @@ from ..account_merge import resolve_student_id
 from .. import enroll_logic as logic
 from .. import watch
 from .. import (assign, config, copying, downloads, editing, filestore,
-                hours as hours_flow, rules, scoring, uploads)
+                hours as hours_flow, library, rules, scoring, uploads)
 from ..stage import (ensure_hours_editable, ensure_not_finished, prereg_open,
                      structure_open)
 from ..audit import diff_changes, log as audit_log
@@ -41,11 +41,11 @@ from ..perm import (activity_manager_ids, add_manager,
                      ensure_activity_manager, is_activity_manager,
                      managed_activity_ids, remove_manager)
 from ..integrations import msgcenter
-from .materials import drop_orphan_materials
 from ..models import (MANAGER_ROLES,
                       Activity, ActivityManager, ActivitySubscription,
                       Application,
                       ApprovalEvent, Attachment, AttireRecord, AttireTask,
+                      LibraryFolder,
                       AuditLog, CheckinRecord, CheckinTask, Department,
                       Enrollment, FormQuestion, HoursSegment, Notification,
                       Position, Shift, ShiftConflict,
@@ -746,7 +746,7 @@ def finish_editing(activity_id: str, bg: BackgroundTasks,
     act.editing_since = None
     act.editing_by = None
     act.editing_snapshot = None
-    drop_orphan_materials(db, act.id)
+    library.prune_posts(db, act.id)
 
     rows = (db.query(AuditLog)
             .filter(AuditLog.activity_id == act.id,
@@ -1364,10 +1364,10 @@ def delete_activity(activity_id: str, db: OrmSession = Depends(db_session),
     label = act.title
     for model in (ActivityManager, ActivitySubscription, ApprovalEvent,
                   AttireRecord, AttireTask, CheckinTask, Enrollment,
-                  FormQuestion, ShiftConflict, VbConfirm):
+                  FormQuestion, LibraryFolder, ShiftConflict, VbConfirm):
         (db.query(model).filter(model.activity_id == activity_id)
          .delete(synchronize_session=False))
-    # 挂在活动上的文件记录（学习材料、立项书、通知附件）没有外键拦着，不清就
+    # 挂在活动上的文件记录（活动资料、立项书、通知附件）没有外键拦着，不清就
     # 一直占着文件；记录删掉，文件交给保留期（见 filestore）
     filestore.drop_attachments(
         db, db.query(Attachment).filter(Attachment.activity_id == activity_id).all())
@@ -1923,7 +1923,7 @@ def delete_shift(shift_id: str, force: int = 0, bg: BackgroundTasks = None,
     n_active, affected = _drop_shift(db, act, g, force)
     ensure_reg_end_fits_shifts(db, act, last_before)
     if act.editing_since is None:
-        drop_orphan_materials(db, act.id)
+        library.prune_posts(db, act.id)
     audit_log(db, actor=user, action="delete", target_type="group",
               target_id=shift_id, target_label=label, activity_id=act.id,
               summary=f"删除{word}「{name}」" +
@@ -2158,8 +2158,8 @@ def create_position(shift_id: str, body: PositionBody,
     if source is not None and source.shift.activity_id != g.activity_id:
         raise HTTPException(400, "只能复制本活动的岗位")
     s = _build_position(db, g, body)
-    copied = (copying.copy_attachments(db, "position", source.id, s.id,
-                                       act.id, user) if source else 0)
+    copied = (library.share_posts(db, act.id, source.id, s.id)
+              if source else 0)
     if source is not None:
         _inherit_trainings(act, source, s)
     audit_log(db, actor=user, action="create", target_type="position",
@@ -2785,7 +2785,7 @@ def delete_position(position_id: str,
     label = f"{act.title}·{g.name}·{s.name}"
     db.delete(s)
     if act.editing_since is None:
-        drop_orphan_materials(db, act.id)
+        library.prune_posts(db, act.id)
     audit_log(db, actor=user, action="delete", target_type="position",
               target_id=s.id, target_label=label, activity_id=act.id,
               summary=f"删除岗位「{s.name}」",
@@ -3065,7 +3065,7 @@ def delete_post(position_id: str, force: int = 0,
     n_active, affected = _drop_shift(db, act, g, force)
     ensure_reg_end_fits_shifts(db, act, last_before)
     if act.editing_since is None:
-        drop_orphan_materials(db, act.id)
+        library.prune_posts(db, act.id)
     audit_log(db, actor=user, action="delete", target_type="position",
               target_id=position_id, target_label=label, activity_id=act.id,
               summary=f"删除岗位「{name}」" +
@@ -3099,9 +3099,7 @@ def copy_post(position_id: str, body: CopyPostBody,
                else [{"start_time": p.start_time, "end_time": p.end_time}
                      for p in g.sorted_periods()])
     name = body.name.strip() or s.name
-    n_materials = (db.query(Attachment)
-                   .filter(Attachment.owner_type == "position",
-                           Attachment.owner_id == s.id).count())
+    n_materials = library.position_material_count(db, s.id, act.id)
     new_g = _new_post_shift(db, act, name=name, note=g.note,
                             lock_hours=g.lock_hours, hours_mode=g.hours_mode,
                             flexible_time=g.flexible_time, periods=periods)

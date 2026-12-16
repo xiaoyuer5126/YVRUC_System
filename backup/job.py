@@ -13,6 +13,12 @@
     manifest.json        时间、种类、各文件大小
 先写进 .tmp- 开头的文件夹，全部成功才改名，所以没改名的都是半截，下次启动时清掉。
 
+活动资料库的卷（yvruc_library，挂在 /data/library）不进每份备份：志愿者传的照片多、
+体积大，每天整份打包、按日周月留几十份，磁盘很快吃不消。它只在 /backups/library-latest
+里留**最近一份**：每次备份时把卷里新增的文件拷过去，卷里已经没有的从这里删掉。
+文件名是内容指纹，内容一样名字就一样，所以每次只拷新传的那些。恢复时用的也是这一份
+（不管恢复哪一天的备份），在那之后删掉的资料找不回来。
+
 导出数据库后用 pg_restore --list 读一遍目录，读不出就算这次备份失败。
 
 只用标准库：镜像是 postgres 官方镜像加一个 python3，pg_dump 版本与数据库对齐
@@ -39,6 +45,8 @@ DATA_ROOT = Path(os.environ.get("YVRUC_BACKUP_DATA_ROOT", "/data"))
 # 上传件那一个叫 files：代码里的目录名（config.MATERIAL_DIR）、卷名（yvruc_files）、
 # 备份包里的文件名（files.tar.gz）处处一致
 VOLUMES = ("files", "oplog")
+# 只同步最近一份的卷（见模块说明）：卷名 → /backups 下的文件夹名
+MIRRORS = {"library": "library-latest"}
 
 KEEP_DAILY = 7
 KEEP_WEEKLY = 4
@@ -168,6 +176,38 @@ def archive_volume(src: Path, dest: Path) -> None:
             tar.add(child, arcname=child.name)
 
 
+def _mirror_entries(path: Path) -> dict[str, Path]:
+    """要同步的文件：卷里第一层的普通文件。点开头的（缩略图目录、写到一半的
+    临时文件）不同步，缩略图随时能重新生成。"""
+    if not path.is_dir():
+        return {}
+    return {p.name: p for p in path.iterdir()
+            if p.is_file() and not p.name.startswith(".")}
+
+
+def sync_mirror(src: Path, dest: Path) -> tuple[int, int, int]:
+    """让 dest 和 src 里的文件一模一样：新增的、大小对不上的拷过去，src 里没有的删掉。
+    返回 (拷了几个, 删了几个, dest 里一共多少字节)。"""
+    dest.mkdir(parents=True, exist_ok=True)
+    have = _mirror_entries(dest)
+    want = _mirror_entries(src)
+    copied = removed = 0
+    for name, path in want.items():
+        old = have.get(name)
+        if old is not None and old.stat().st_size == path.stat().st_size:
+            continue
+        tmp = dest / f".tmp-{name}"
+        shutil.copy2(path, tmp)
+        tmp.replace(dest / name)
+        copied += 1
+    for name, path in have.items():
+        if name not in want:
+            path.unlink()
+            removed += 1
+    total = sum(p.stat().st_size for p in _mirror_entries(dest).values())
+    return copied, removed, total
+
+
 def give_to_owner(path: Path, root: Path) -> None:
     """备份交给备份文件夹的属主。
 
@@ -208,8 +248,16 @@ def make_backup(kind: str, root: Path = BACKUP_ROOT, now: datetime | None = None
                 raise RuntimeError(f"文件卷 {vol} 没挂进来（应在 {src}）")
             archive_volume(src, tmp / f"{vol}.tar.gz")
             files[f"{vol}.tar.gz"] = (tmp / f"{vol}.tar.gz").stat().st_size
+        mirrors = {}
+        for vol, folder in MIRRORS.items():
+            src = DATA_ROOT / vol
+            if not src.is_dir():
+                raise RuntimeError(f"文件卷 {vol} 没挂进来（应在 {src}）")
+            copied, removed, total = sync_mirror(src, root / folder)
+            give_to_owner(root / folder, root)
+            mirrors[folder] = {"copied": copied, "removed": removed, "bytes": total}
         manifest = {"name": name, "kind": kind, "created_at": now.isoformat(timespec="seconds"),
-                    "database": with_db, "files": files}
+                    "database": with_db, "files": files, "mirrors": mirrors}
         (tmp / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
         give_to_owner(tmp, root)
         tmp.rename(final)
@@ -217,8 +265,12 @@ def make_backup(kind: str, root: Path = BACKUP_ROOT, now: datetime | None = None
         shutil.rmtree(tmp, ignore_errors=True)
         raise
     total = sum(files.values())
+    synced = "，".join(f"{f} 新拷 {m['copied']} 个、删 {m['removed']} 个"
+                      f"（共 {m['bytes'] / 1024 / 1024:.1f} MB）"
+                      for f, m in mirrors.items())
     log(f"备份完成 {name}：{'含数据库，' if with_db else '不含数据库，'}"
-        f"共 {total / 1024 / 1024:.1f} MB，用时 {time.monotonic() - started:.0f} 秒")
+        f"共 {total / 1024 / 1024:.1f} MB，用时 {time.monotonic() - started:.0f} 秒"
+        + (f"；{synced}" if synced else ""))
     for gone in prune(root):
         log(f"按保留策略删掉 {gone}")
     return final
@@ -277,6 +329,16 @@ def restore(name: str, only: str | None, root: Path = BACKUP_ROOT) -> None:
                 raise SystemExit(f"文件卷 {vol} 没挂进来（应在 {dest}）")
             restore_volume(archive, dest)
             log(f"文件卷 {vol} 已恢复")
+        for vol, folder in MIRRORS.items():
+            mirror = root / folder
+            dest = DATA_ROOT / vol
+            if not mirror.is_dir():
+                log(f"没有 {folder}，{vol} 跳过")
+                continue
+            if not dest.is_dir():
+                raise SystemExit(f"文件卷 {vol} 没挂进来（应在 {dest}）")
+            sync_mirror(mirror, dest)
+            log(f"文件卷 {vol} 已恢复成最近一次同步的样子（{folder}）")
 
 
 # ---------- 入口 ----------

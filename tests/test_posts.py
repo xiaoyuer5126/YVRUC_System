@@ -12,7 +12,8 @@ import pytest
 
 from backend.models import (AFFECTED_FIELD, Attachment, AuditLog, Enrollment,
                             Position, Shift, ShiftPeriod, now, uid)
-from conftest import editing, login, mk_post, student_row, upload_qr
+from conftest import (add_position_material, editing, login, mk_post, student_row,
+                      upload_qr)
 
 
 def _periods(*spans) -> list[dict]:
@@ -152,9 +153,7 @@ def test_复制岗位到另一个时段(client, admin, db, draft):
                 position_requirement="能久站", needs_leader=True,
                 leader_task="带队进场、清点人数")
     pid, gid = r.json()["id"], r.json()["shift_id"]
-    db.add(Attachment(id=uid("att"), owner_type="position", owner_id=pid,
-                      activity_id=draft, kind="link", title="培训材料",
-                      url="https://v.ruc.edu.cn/x"))
+    mat = add_position_material(db, draft, [pid]).id
     db.commit()
 
     r = client.post(f"/api/staff/posts/{pid}/copy", headers=admin,
@@ -170,9 +169,8 @@ def test_复制岗位到另一个时段(client, admin, db, draft):
         [((now() + timedelta(days=10)).day, 14)]
     assert (new_s.quota, new_s.group_name, new_s.position_requirement,
             new_s.needs_leader) == (4, "引导组", "能久站", True)
-    assert db.query(Attachment).filter(
-        Attachment.owner_type == "position",
-        Attachment.owner_id == new_pid).count() == 1
+    # 原岗位的学习材料，新岗位也看得到
+    assert db.get(Attachment, mat).visible_posts == [pid, new_pid]
     # 同组两个岗位时段不同：保存照常，只回一句提醒
     assert "时间不完全相同" in r.json()["warning"], r.json()["warning"]
     # 复制不带报名

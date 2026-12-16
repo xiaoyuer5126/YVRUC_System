@@ -159,6 +159,9 @@ services:
       # 「材料 / 二维码」分两个目录两个卷。名字处处统一叫 files：代码里的目录名、
       # 卷名、备份包名一致，出问题时对得上号。
       - yvruc_files:/app/data/files
+      # 活动资料库新传的文件单独一个卷（见 config.LIBRARY_DIR）：志愿者传的照片多，
+      # 备份时只同步最近一份，不跟着 files 每天整份打包（见 backup/job.py）
+      - yvruc_library:/app/data/library
       # 天地图瓦片的磁盘缓存：重建容器不丢，免得重新花每天 10000 次的额度
       - yvruc_tiles:/app/data/tiles
       # 操作日志（JSON Lines 文件，见 backend/oplog.py）：和数据库、上传件分开放
@@ -250,6 +253,8 @@ services:
       # 备份包里的文件名就是这个（见 backup/job.py 的 VOLUMES）
       - yvruc_files:/data/files
       - yvruc_oplog:/data/oplog
+      # 资料库卷只同步最近一份到 /backups/library-latest，恢复时也从那儿拷回来
+      - yvruc_library:/data/library
     restart: unless-stopped
 
   # 一次性任务：跑回归测试（用独立的 yvruc_test 库，不碰演示数据）
@@ -320,6 +325,7 @@ networks:
 volumes:
   yvruc_pgdata:
   yvruc_files:
+  yvruc_library:
   yvruc_tiles:
   yvruc_oplog:
   yvruc_sourcemaps:

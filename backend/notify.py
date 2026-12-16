@@ -172,11 +172,14 @@ def _row_lines(db: OrmSession, act: Activity, row: AuditLog,
         return out
 
     if row.target_type == "material":
-        # 学习材料只挂在岗位上；只有新传的留痕对志愿者可见，删掉的不发
+        # 岗位学习材料上传的老留痕（材料现在在活动资料库里，新传的由上传时
+        # 勾选通知，不再走这里）：告诉还能看到它的岗位上的人
         att = db.get(Attachment, row.target_id)
-        if att is not None:
-            add(_enrolled(db, Enrollment.position_id, att.owner_id) | affected,
-                row.summary)
+        if att is not None and att.visibility == "posts":
+            people = set()
+            for pid in att.visible_posts or []:
+                people |= _enrolled(db, Enrollment.position_id, pid)
+            add(people | affected, row.summary)
         return out
 
     if row.target_type == "group":

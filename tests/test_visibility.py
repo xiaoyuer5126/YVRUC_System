@@ -20,11 +20,9 @@ def test_未报名看不到培训内容与组长(client, admin, db, enrolled_act
     r = client.post(f"/api/staff/enrollments/{enr.id}/leader", headers=admin,
                     json={"is_leader": True})
     assert r.status_code == 200, r.text
-    r = client.post("/api/staff/materials", headers=admin,
-                    data={"owner_type": "position", "owner_id": pos.id,
-                          "title": "培训手册"},
-                    files={"file": ("t.pdf", io.BytesIO(b"x"), "application/pdf")})
-    assert r.status_code == 200, r.text
+    from conftest import add_position_material
+    add_position_material(db, act.id, [pos.id], title="培训手册")
+    db.commit()
 
     # 对照：报了名的人看得到组长和材料
     me = login(client, enrolled_user.student_id)

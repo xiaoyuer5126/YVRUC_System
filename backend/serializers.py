@@ -9,11 +9,11 @@ import math
 from collections import defaultdict
 from datetime import datetime
 
-from sqlalchemy import case, func, or_
+from sqlalchemy import case, or_
 from sqlalchemy.orm import Session as OrmSession
 from sqlalchemy.orm.attributes import set_committed_value
 
-from . import pubcache, rules
+from . import library, pubcache, rules
 from .enroll_logic import (Occupancy, active_rows, reusable_answers, applies_to_shift, conflicts_among,
                            conflict_pairs, partners_of, shift_labels,
                            dedupe_conflicts,
@@ -528,28 +528,6 @@ def _position_public(p: Position, g: Shift, siblings: list[Position],
     }
 
 
-def attachments_by_owner(db: OrmSession, owner_type: str,
-                         owner_ids: list[str]) -> dict[str, list[dict]]:
-    """一批 owner 的材料，一次查完：{owner_id: [材料…]}。
-
-    活动详情页要列十几个岗位的材料，各自去查的话就是十几条 SQL，而结果
-    往往还是空的。
-    """
-    ids = list(dict.fromkeys(owner_ids))
-    out: dict[str, list[dict]] = {i: [] for i in ids}
-    if not ids:
-        return out
-    rows = (db.query(Attachment)
-            .filter(Attachment.owner_type == owner_type,
-                    Attachment.owner_id.in_(ids))
-            .order_by(Attachment.created_at).all())
-    for a in rows:
-        out.setdefault(a.owner_id, []).append({
-            "id": a.id, "kind": a.kind, "title": a.title, "size": a.size,
-            "url": (a.url if a.kind == "link" else f"/api/materials/{a.id}")})
-    return out
-
-
 def answer_attachments(db: OrmSession, activity_id: str) -> dict[str, Attachment]:
     """这个活动里志愿者在报名问卷上传的全部文件，{附件 id: 附件}。
 
@@ -563,14 +541,11 @@ def answer_attachments(db: OrmSession, activity_id: str) -> dict[str, Attachment
                     Attachment.owner_type == "application").all()}
 
 
-def _material_counts(db: OrmSession, position_ids: list[str]) -> dict[str, int]:
-    """各岗位有几份材料，一条分组查询（公共部分只要数量，不要列表）。"""
-    if not position_ids:
-        return {}
-    return dict(db.query(Attachment.owner_id, func.count(Attachment.id))
-                .filter(Attachment.owner_type == "position",
-                        Attachment.owner_id.in_(position_ids))
-                .group_by(Attachment.owner_id).all())
+def _material_counts(db: OrmSession, activity_id: str,
+                     position_ids: list[str]) -> dict[str, int]:
+    """各岗位有几份学习材料（公共部分只要数量，不要列表），一条 SQL。"""
+    found = library.position_materials(db, activity_id, position_ids)
+    return {pid: len(items) for pid, items in found.items() if items}
 
 
 def _attached_public(s: Shift, occ: Occupancy) -> dict:
@@ -702,7 +677,7 @@ def _detail_public(db: OrmSession, act: Activity) -> dict:
     # 各自去 count 的话光这一页就是几十条 SQL
     occ = Occupancy(db, act.id)
     n_materials = _material_counts(
-        db, [p.id for g in act.shifts for p in g.positions])
+        db, act.id, [p.id for g in act.shifts for p in g.positions])
     # 岗位组跨场次（口径同 enroll_logic.group_positions）：本活动全部服务场次的
     # 真实岗位排成一份，各岗位在这里面找同组的
     group_pool = [p for g in sorted(act.main_shifts(), key=lambda x: x.sort)
@@ -802,7 +777,7 @@ def _for_viewer(db: OrmSession, act: Activity, out: dict, user,
         if manager:
             qrs = dict(db.query(Position.id, Position.group_qr)
                        .filter(Position.id.in_(visible_pids)).all())
-        atts = attachments_by_owner(db, "position", visible_pids)
+        atts = library.position_materials(db, act.id, visible_pids)
         leaders = _leaders(db, act.id)
 
     # 组名 → 组里各岗位的 id。组跨场次（口径同 enroll_logic.group_positions），
