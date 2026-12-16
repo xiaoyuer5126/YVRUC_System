@@ -79,7 +79,7 @@ test('管理者看得到谁请了培训假、为什么，签到面板岗位列�
   await expect(opts.nth(1)).toContainText('东门引导')
   await page.keyboard.press('Escape')
 
-  const list = page.locator('.el-card').filter({ has: page.getByPlaceholder('输入学号单个操作') })
+  const list = page.locator('.el-card').filter({ has: page.getByPlaceholder('输入姓名、学号或手机号') })
   const row = list.locator('.el-table__body tr').filter({ hasText: stu.name })
   await expect(row).toContainText('东门引导')
   await expect(row).toContainText('已请假')

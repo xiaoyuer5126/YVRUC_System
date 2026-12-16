@@ -14,10 +14,12 @@ test('到场名单可筛选，补签输入姓名弹出候选', async ({ asUser }
   const errors = []
   page.on('pageerror', e => errors.push(e.message))
   await page.goto(`/manage/${actId}?tab=checkin`)
-  const search = page.getByPlaceholder('查找姓名、学号、手机号')
+  // 到场名单那张卡片：页面上面还有一张签到码的表，不能混进来
+  const list = page.locator('.el-card').filter({ has: page.getByPlaceholder('输入姓名、学号或手机号') })
+  const search = list.getByPlaceholder('查找姓名、学号、手机号')
   await expect(search).toBeVisible()
   // 名单第一行的姓名：演示数据里第一个岗位（东门引导）有人报名
-  const nameCell = page.locator('.el-table__body tr:visible td:nth-child(4) .cell')
+  const nameCell = list.locator('.el-table__body tr:visible td:nth-child(4) .cell')
   await expect(nameCell.first()).toBeVisible()
   const name = (await nameCell.first().innerText()).replace('组长', '').trim()
   expect(name, '到场名单为空').toBeTruthy()
@@ -25,17 +27,17 @@ test('到场名单可筛选，补签输入姓名弹出候选', async ({ asUser }
   await search.fill(name)
   await expect(nameCell.filter({ hasText: name }).first()).toBeVisible()
   await search.fill('查无此人xyz')
-  await expect(page.getByText('没有符合条件的人')).toBeVisible()
+  await expect(list.getByText('没有符合条件的人')).toBeVisible()
   await search.fill('')
 
   // 状态筛选：选「已请假」后名单里只剩已请假的人（演示数据里可能一个都没有）
-  await page.locator('.el-select').filter({ hasText: '全部状态' }).click()
+  await list.locator('.el-select').filter({ hasText: '全部状态' }).click()
   await page.locator('.el-select-dropdown__item:visible').filter({ hasText: '已请假' }).click()
-  const left = page.locator('.el-table__body tr:visible')
+  const left = list.locator('.el-table__body tr:visible')
   for (const t of await left.allInnerTexts()) expect(t).toContain('已请假')
 
   // 补签：输入姓名弹出候选，候选里有学号和岗位；选中后输入框里是「姓名（学号）」
-  const pick = page.getByPlaceholder('输入姓名、学号或手机号')
+  const pick = list.getByPlaceholder('输入姓名、学号或手机号')
   await pick.fill(name)
   const item = page.locator('.manual-pick li:visible').filter({ hasText: name }).first()
   await expect(item).toBeVisible()
