@@ -57,7 +57,8 @@ def run_once(db: OrmSession) -> dict[str, int]:
                       ("unsent_notify_files", purge_unsent_notify_files),
                       ("stored_files", purge_unused_files),
                       ("oplogs", purge_oplogs),
-                      ("error_alerts", alert_frequent_errors)):
+                      ("error_alerts", alert_frequent_errors),
+                      ("storage", check_storage)):
         try:
             result[name] = job(db)
         except Exception:  # noqa: BLE001
@@ -1392,3 +1393,10 @@ def alert_frequent_errors(db: OrmSession) -> int:
     from . import monitoring
 
     return monitoring.alert_frequent(db)
+
+
+def check_storage(db: OrmSession) -> int:
+    """磁盘不足、每日备份失败或没按时进行时通知管理员（见 storage.check），各自每天一次。"""
+    from . import storage
+
+    return storage.check(db)

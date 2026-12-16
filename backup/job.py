@@ -21,6 +21,11 @@
 
 导出数据库后用 pg_restore --list 读一遍目录，读不出就算这次备份失败。
 
+每次备份结束（成功或失败）、启动时，往 STATUS_DIR 写一份 status.json：现有每份备份
+的名字、时间、大小、含不含数据库，最近一次每日备份的结果，资料库那一份同步的时间与大小，
+备份所在磁盘的容量。后端挂同一个卷只读这份文件，在平台设置「存储与备份」里显示，
+备份失败时通知管理员；后端看不到备份目录本身。
+
 只用标准库：镜像是 postgres 官方镜像加一个 python3，pg_dump 版本与数据库对齐
 （pg_dump 比数据库旧时自己会拒绝导出，报 server version mismatch，见 Dockerfile）。
 """
@@ -40,6 +45,8 @@ from datetime import date, datetime, time as dtime, timedelta
 from pathlib import Path
 
 BACKUP_ROOT = Path(os.environ.get("YVRUC_BACKUP_ROOT", "/backups"))
+STATUS_DIR = Path(os.environ.get("YVRUC_BACKUP_STATUS_DIR", "/status"))
+STATUS_FILE = "status.json"
 DATA_ROOT = Path(os.environ.get("YVRUC_BACKUP_DATA_ROOT", "/data"))
 # 要备的文件卷，名字就是在容器里挂的目录名（见 docker-compose.yml 的 backup 服务）。
 # 上传件那一个叫 files：代码里的目录名（config.MATERIAL_DIR）、卷名（yvruc_files）、
@@ -276,6 +283,64 @@ def make_backup(kind: str, root: Path = BACKUP_ROOT, now: datetime | None = None
     return final
 
 
+# ---------- 状态（给后端读） ----------
+
+def _dir_bytes(path: Path) -> int:
+    return sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
+
+
+def read_status(status_dir: Path = STATUS_DIR) -> dict:
+    try:
+        return json.loads((status_dir / STATUS_FILE).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def write_status(root: Path = BACKUP_ROOT, status_dir: Path = STATUS_DIR,
+                 daily: dict | None = None, now: datetime | None = None) -> None:
+    """重写 status.json。daily 是这一次每日备份的结果，不给就沿用上一份记下的。
+
+    写状态失败不能连累备份本身：只记一行日志。
+    """
+    try:
+        status_dir.mkdir(parents=True, exist_ok=True)
+        old = read_status(status_dir)
+        backups = []
+        for name, _t, kind in list_backups(root):
+            try:
+                manifest = json.loads((root / name / "manifest.json").read_text())
+            except (OSError, ValueError):
+                continue
+            backups.append({"name": name, "kind": kind,
+                            "created_at": manifest.get("created_at"),
+                            "database": bool(manifest.get("database")),
+                            "bytes": _dir_bytes(root / name)})
+        mirrors = {}
+        for folder in MIRRORS.values():
+            path = root / folder
+            if path.is_dir():
+                mirrors[folder] = {
+                    "bytes": _dir_bytes(path),
+                    "synced_at": datetime.fromtimestamp(path.stat().st_mtime)
+                    .isoformat(timespec="seconds")}
+        disk = shutil.disk_usage(root) if root.is_dir() else None
+        status = {
+            "updated_at": (now or datetime.now()).isoformat(timespec="seconds"),
+            "schedule": os.environ.get("YVRUC_BACKUP_AT", "03:00"),
+            "backups": backups[::-1],
+            "mirrors": mirrors,
+            "disk": {"total": disk.total, "free": disk.free} if disk else None,
+            "last_daily": daily if daily is not None else old.get("last_daily"),
+        }
+        tmp = status_dir / f".{STATUS_FILE}.tmp"
+        tmp.write_text(json.dumps(status, ensure_ascii=False, indent=2))
+        # 后端用另一个用户读：这份文件里只有备份的名字和大小，给所有人读
+        tmp.chmod(0o644)
+        tmp.replace(status_dir / STATUS_FILE)
+    except Exception as exc:  # noqa: BLE001
+        log(f"写备份状态失败：{exc}")
+
+
 # ---------- 恢复 ----------
 
 def _other_connections(url: str) -> int:
@@ -349,18 +414,24 @@ def run_forever() -> None:
         f"保留 {KEEP_DAILY} 天 / {KEEP_WEEKLY} 周 / {KEEP_MONTHLY} 月，手动备份留最近 {KEEP_MANUAL} 份")
     BACKUP_ROOT.mkdir(parents=True, exist_ok=True)
     clean_partial()
+    write_status()
     time.sleep(STARTUP_DELAY)
     last_fail: datetime | None = None
     while True:
         now = datetime.now()
         done = {t.date() for _, t, kind in list_backups() if kind == "daily"}
         if is_due(now, done, at) and (last_fail is None or now - last_fail >= RETRY_AFTER):
+            started = time.monotonic()
             try:
                 make_backup("daily", now=now)
                 last_fail = None
+                write_status(daily={"at": now.isoformat(timespec="seconds"), "ok": True,
+                                    "seconds": round(time.monotonic() - started)})
             except Exception as exc:  # 常驻进程不能因为一次失败退出
                 last_fail = now
                 log(f"备份失败，{int(RETRY_AFTER.total_seconds() // 60)} 分钟后重试：{exc}")
+                write_status(daily={"at": now.isoformat(timespec="seconds"), "ok": False,
+                                    "error": str(exc)[:500]})
         time.sleep(30)
 
 
@@ -387,6 +458,8 @@ def main(argv: list[str] | None = None) -> None:
             make_backup("manual")
         except RuntimeError as exc:
             raise SystemExit(f"备份失败：{exc}")
+        finally:
+            write_status()
     elif args.cmd == "list":
         for name, _, _ in list_backups():
             files = json.loads((BACKUP_ROOT / name / "manifest.json").read_text())["files"]

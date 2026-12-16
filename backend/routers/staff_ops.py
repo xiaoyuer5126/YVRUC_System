@@ -919,6 +919,17 @@ def _live_task(db: OrmSession, g: Shift, period) -> CheckinTask | None:
             .order_by(CheckinTask.created_at.desc()).first())
 
 
+# 到场名单的状态和排列顺序：现场点名先看还没来的，再看在岗的，签退的和请了假的放后面。
+# 请了假但又来签到的人按签到状态算
+BOARD_STATUS_ORDER = ("absent", "in", "out", "excused")
+
+
+def _board_status(enr: Enrollment, rec: CheckinRecord | None) -> str:
+    if rec:
+        return "out" if rec.checkout_at else "in"
+    return "excused" if enr.excused else "absent"
+
+
 @router.get("/shifts/{shift_id}/board")
 def shift_board(shift_id: str, period_id: str = "",
                 db: OrmSession = Depends(db_session),
@@ -950,9 +961,11 @@ def shift_board(shift_id: str, period_id: str = "",
     show_period = period or active_period(g, now())
     task = (_live_task(db, g, show_period) if g.flexible_time else None)
     rec_by_user, rounds = _board_records(g, recs, task)
-    # 请了假又没签到的排到最后：现场点名先看该来的人，不让他们夹在中间
+    # 先按状态排（顺序见 BOARD_STATUS_ORDER），同一状态里按签到时间先后；
+    # 没签到的没有时间，保持学院、姓名的顺序（sorted 是稳定排序）
     rows = sorted(((enr, u, rec_by_user.get(u.id)) for enr, u in roster),
-                  key=lambda x: bool(x[0].excused and not x[2]))
+                  key=lambda x: (BOARD_STATUS_ORDER.index(_board_status(x[0], x[2])),
+                                 x[2].checkin_at if x[2] else datetime.min))
     # 培训/彩排的报名不挂岗位：岗位一格写本人报的服务岗位
     posts = (service_posts(db, act.id, [u.id for _, u in roster])
              if g.is_attached() else {})
@@ -987,6 +1000,7 @@ def shift_board(shift_id: str, period_id: str = "",
                          else st.name if st else "待分配"),
             "is_leader": enr.is_leader,
             "checked_in": bool(rec),
+            "status": _board_status(enr, rec),
             "method": rec.method if rec else "",
             "time": (rec.checkin_at.strftime("%H:%M:%S") if rec else ""),
             "checkout_at": (rec.checkout_at.strftime("%H:%M:%S")

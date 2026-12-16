@@ -79,7 +79,7 @@ test('管理者看得到谁请了培训假、为什么，签到面板岗位列�
   await expect(opts.nth(1)).toContainText('东门引导')
   await page.keyboard.press('Escape')
 
-  const list = page.locator('.el-card').filter({ has: page.getByPlaceholder('输入学号单个操作') })
+  const list = page.locator('.el-card').filter({ has: page.getByPlaceholder('输入姓名、学号或手机号') })
   const row = list.locator('.el-table__body tr').filter({ hasText: stu.name })
   await expect(row).toContainText('东门引导')
   await expect(row).toContainText('已请假')
@@ -87,7 +87,9 @@ test('管理者看得到谁请了培训假、为什么，签到面板岗位列�
   const rows = list.locator('.el-table__body tr')
   await expect(rows).toHaveCount(2)
   await expect(rows.last()).toContainText(stu.name)
-  await page.getByText('只看已请假', { exact: true }).click()
+  // 状态筛选选「已请假」：只剩他一个
+  await list.locator('.el-select').filter({ hasText: '全部状态' }).click()
+  await page.locator('.el-select-dropdown__item:visible').filter({ hasText: '已请假' }).click()
   await expect(list.locator('.el-table__body tr')).toHaveCount(1)
   await expect(row).toBeVisible()
 })

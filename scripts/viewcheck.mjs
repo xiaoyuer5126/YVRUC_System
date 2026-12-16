@@ -104,6 +104,7 @@ const PAGES = [
   ['admin', '/roles', '角色管理', 200],
   ['admin', '/settings', '平台设置', 50],
   ['admin', '/settings?tab=announcement', '平台公告', 50],
+  ['admin', '/settings?tab=storage', '服务器磁盘', 50],
   ['admin', '/oplogs', '操作日志', 100],
   ['admin', '/notifications-log', '通知记录', 100],
   ['admin', '/feedback', '意见反馈', 20],

@@ -166,6 +166,9 @@ services:
       - yvruc_tiles:/app/data/tiles
       # 操作日志（JSON Lines 文件，见 backend/oplog.py）：和数据库、上传件分开放
       - yvruc_oplog:/app/data/oplog
+      # 备份程序写的状态记录（见 backup/job.py 的 write_status），后端只读，
+      # 显示在平台设置「存储与备份」里。备份目录本身不挂进后端
+      - yvruc_backup_status:/app/data/backup-status:ro
       # 前端的 sourcemap，web 容器启动时写进来，后端只读（还原前端报错的堆栈）
       - yvruc_sourcemaps:/app/data/sourcemaps:ro
     depends_on:
@@ -255,6 +258,8 @@ services:
       - yvruc_oplog:/data/oplog
       # 资料库卷只同步最近一份到 /backups/library-latest，恢复时也从那儿拷回来
       - yvruc_library:/data/library
+      # 每次备完写一份状态记录给后端读（见 backup/job.py 的 write_status）
+      - yvruc_backup_status:/status
     restart: unless-stopped
 
   # 一次性任务：跑回归测试（用独立的 yvruc_test 库，不碰演示数据）
@@ -328,4 +333,5 @@ volumes:
   yvruc_library:
   yvruc_tiles:
   yvruc_oplog:
+  yvruc_backup_status:
   yvruc_sourcemaps:

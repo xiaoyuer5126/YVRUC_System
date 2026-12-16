@@ -487,6 +487,14 @@ LIBRARY_VOL_FILE_BYTES = 10 * 1024 * 1024
 LIBRARY_VOL_MAX_FILES = 10
 LIBRARY_MIN_FREE_BYTES = 1024 * 1024 * 1024
 
+# 平台设置「存储与备份」（2026-12-16 马霄宇定，门槛固定 1GB、不进平台设置）：
+# 磁盘剩余低于它时页面标红、每天通知管理员一次。
+DISK_MIN_FREE_BYTES = 1024 * 1024 * 1024
+# 备份程序写的状态记录（见 backup/job.py 的 write_status），和备份容器共用一个卷，后端只读
+BACKUP_STATUS_FILE = DATA_DIR / "backup-status" / "status.json"
+# 最近一份每日备份早于这么多小时，算备份没有按时进行：每天一份，留两小时余量
+BACKUP_STALE_HOURS = 26
+
 # 意见反馈：正文字数、每条截图张数与单张大小、每人每小时条数。
 # 截图比答疑群二维码（2MB）大：手机原图截屏动辄两三兆，卡在 2MB 大半传不上
 FEEDBACK_MAX_CHARS = 2000

@@ -474,6 +474,13 @@ def get_settings(db: OrmSession = Depends(db_session),
     return _settings_out(db)
 
 
+@router.get("/api/staff/storage")
+def get_storage(user: User = Depends(require_admin)):
+    """平台设置「存储与备份」：磁盘、各卷占用、备份记录（见 backend/storage.py）。"""
+    from .. import storage
+    return storage.overview()
+
+
 @router.put("/api/staff/settings")
 def put_settings(body: SettingsBody, request: Request,
                  db: OrmSession = Depends(db_session),

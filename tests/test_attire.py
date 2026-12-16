@@ -632,3 +632,12 @@ def test_没参加活动的同学也能代登(client, db, proxy_activity, take_s
     # 他自己扫码领取仍然不行：他不在服装名单里
     r = client.post(f"/api/attire/scan/{tokens['take']}", headers=h)
     assert r.status_code == 403
+
+
+def test_服装名单给手机号(client, admin, db, attire_activity):
+    """服装名单显示手机号：现场发衣服时找人要打电话。没填的给空串，页面写「—」。"""
+    act, a, _b = attire_activity
+    a.phone = "13811112222"
+    db.commit()
+    row = _ledger_row(client, admin, act, a.student_id)
+    assert row["phone"] == "13811112222"

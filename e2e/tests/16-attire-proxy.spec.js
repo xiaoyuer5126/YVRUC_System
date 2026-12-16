@@ -44,8 +44,8 @@ test('志愿者：扫领取码后替同学登记领取', async ({ asUser }) => {
 test('管理者：台账按姓名和状态筛出代登的人，显示「由某某代登」', async ({ asUser }) => {
   const page = await asUser(ADMIN_ID, 'admin')
   await page.goto(`/manage/${actId}?tab=attire`)
-  await page.getByPlaceholder('搜索姓名或学号').fill(target.user.name)
-  const row = page.locator('.el-table__body tr:visible').filter({ hasText: target.user.student_id }).first()
+  await page.getByPlaceholder('搜索姓名、学号或手机号').fill(target.user.name)
+  const row = page.locator('.el-table__body tr:visible').filter({ hasText: target.user.name }).first()
   await expect(row).toContainText(`由${proxy.user.name}代登`)
   await expect(row).toContainText('未归还')
 
@@ -54,14 +54,14 @@ test('管理者：台账按姓名和状态筛出代登的人，显示「由某�
   await page.locator('.el-select-dropdown:visible .el-select-dropdown__item')
     .filter({ hasText: /^未归还$/ }).click()
   await expect(page.locator('.el-table__body tr:visible')
-    .filter({ hasText: target.user.student_id })).toHaveCount(1)
+    .filter({ hasText: target.user.name })).toHaveCount(1)
 
   // 状态选「已归还」：他还没还，筛不出来
   await page.locator('.el-select').filter({ hasText: '未归还' }).click()
   await page.locator('.el-select-dropdown:visible .el-select-dropdown__item')
     .filter({ hasText: /^已归还$/ }).click()
   await expect(page.locator('.el-table__body tr:visible')
-    .filter({ hasText: target.user.student_id })).toHaveCount(0)
+    .filter({ hasText: target.user.name })).toHaveCount(0)
 })
 
 test('没参加活动的同学扫领取码：不显示本人领取，直接替同学登记', async ({ asUser }) => {

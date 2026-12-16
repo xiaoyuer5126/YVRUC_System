@@ -1647,3 +1647,42 @@ def test_旧的整场统一码照常列出和扫码(client, admin, db, mixed_tar
     h, _u = people["waiting"]
     assert client.post(f"/api/checkin/task/{d['token']}",
                        headers=h).json()["action"] == "checkin"
+
+
+def test_到场名单按状态再按签到时间排(client, admin, db, live_group, take_student):
+    """未签到 → 已到岗 → 已签退 → 已请假；同一状态里先签到的在前。
+    请了假又来签到的人按签到状态算。"""
+    act, g, _h, _token = live_group
+    pos = db.query(Position).filter(Position.shift_id == g.id).one()
+    task = db.query(CheckinTask).filter(CheckinTask.shift_id == g.id).first()
+    t0 = now() - timedelta(minutes=20)
+    people = {}
+    # 名字 → (请假, 签到时间相对 t0 的分钟数, 已签退)
+    plan = {"未到": (False, None, False), "早到": (False, 0, False),
+            "晚到": (False, 5, False), "早退甲": (False, 1, True),
+            "早退乙": (False, -3, True), "请假": (True, None, False),
+            "请假又来": (True, 2, False)}
+    for name, (excused, minute, out) in plan.items():
+        u = student_row(db, take_student())
+        people[name] = u.student_id
+        db.add(Enrollment(id=uid("enr"), activity_id=act.id, shift_id=g.id,
+                          user_id=u.id, position_id=pos.id, status="enrolled",
+                          excused=excused, joined_at=now() - timedelta(days=1)))
+        if minute is not None:
+            at = t0 + timedelta(minutes=minute)
+            db.add(CheckinRecord(id=uid("rec"), task_id=task.id, activity_id=act.id,
+                                 shift_id=g.id, user_id=u.id, period_id=task.period_id,
+                                 position_id=pos.id, method="manual", checkin_at=at,
+                                 checkout_at=at + timedelta(minutes=10) if out else None))
+    db.commit()
+
+    recs = client.get(f"/api/staff/shifts/{g.id}/board", headers=admin).json()["records"]
+    order = [r["student_id"] for r in recs]
+    status = {r["student_id"]: r["status"] for r in recs}
+    ranks = ["absent", "in", "out", "excused"]
+    assert [ranks.index(status[s]) for s in order] == sorted(ranks.index(status[s]) for s in order)
+    assert status[people["请假又来"]] == "in"
+    assert status[people["请假"]] == "excused" and order[-1] == people["请假"]
+    pos_of = order.index
+    assert pos_of(people["早到"]) < pos_of(people["请假又来"]) < pos_of(people["晚到"])
+    assert pos_of(people["早退乙"]) < pos_of(people["早退甲"])

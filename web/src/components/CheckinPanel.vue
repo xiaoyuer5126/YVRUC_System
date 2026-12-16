@@ -177,8 +177,18 @@
       <div class="section-title">到场名单（含未签到者，勾选后可批量操作）</div>
       <el-card shadow="never">
         <div class="manual-bar">
-          <el-input v-model="manualSid" placeholder="输入学号单个操作" style="width:180px"
-                    :disabled="!batchTaskId || hoursFrozen" />
+          <!-- 输姓名、学号或手机号都行，下拉里挑名单上的人；重名的靠学号分开 -->
+          <el-autocomplete v-model="manualSid" :fetch-suggestions="suggestPeople"
+                           placeholder="输入姓名、学号或手机号" style="width:220px"
+                           :disabled="hoursFrozen" clearable
+                           value-key="label" :trigger-on-focus="false"
+                           popper-class="manual-pick" @select="onPickPerson"
+                           @input="manualPick = ''" @clear="manualPick = ''">
+            <template #default="{ item }">
+              <span>{{ item.name }}</span>
+              <span class="dim pick-meta">{{ item.student_id }} · {{ item.position }}</span>
+            </template>
+          </el-autocomplete>
           <el-button :disabled="!batchTaskId || hoursFrozen" @click="quick('checkin')">签到</el-button>
           <el-button :disabled="!batchTaskId || hoursFrozen" @click="quick('checkout')">签退</el-button>
           <el-divider direction="vertical" />
@@ -201,10 +211,23 @@
           <template v-else>
             <el-tag v-if="!batchTaskId" size="small" type="warning" effect="plain">请先生成并开启签到码</el-tag>
           </template>
-          <!-- 请了假又没签到的人排在名单最后；勾上只看他们 -->
-          <el-checkbox v-if="board.excused" v-model="onlyExcused">
-            只看已请假
-          </el-checkbox>
+        </div>
+        <!-- 名单按状态排（未签到 → 已到岗 → 已签退 → 已请假），同一状态按签到先后 -->
+        <div class="manual-bar">
+          <el-select v-model="filterStatus" placeholder="全部状态" clearable
+                     style="width:130px">
+            <el-option v-for="(label, key) in STATUS_LABEL" :key="key" :value="key"
+                       :label="`${label}（${statusCount[key] || 0}）`" />
+          </el-select>
+          <el-select v-if="positionOptions.length > 1" v-model="filterPosition"
+                     placeholder="全部岗位" clearable filterable style="width:180px">
+            <el-option v-for="p in positionOptions" :key="p" :value="p" :label="p" />
+          </el-select>
+          <el-input v-model="filterText" placeholder="查找姓名、学号、手机号" clearable
+                    style="width:200px" />
+          <span v-if="boardRows.length !== (board.records || []).length" class="dim">
+            显示 {{ boardRows.length }} / {{ (board.records || []).length }} 人
+          </span>
         </div>
         <DataCards v-if="narrow" :rows="boardRows" title-key="name"
                row-key="student_id" :selectable="!!batchTaskId && !hoursFrozen"
@@ -214,7 +237,7 @@
                          { key: 'position', label: '岗位' },
                          { key: 'time', label: '签到', hideEmpty: true },
                          { key: 'checkout_at', label: '签退', hideEmpty: true }]"
-               empty="名单为空">
+               :empty="(board.records || []).length ? '没有符合条件的人' : '名单为空'">
       <template #extra="{ row }">
         <el-tag v-if="row.is_leader" size="small" type="warning" effect="dark">组长</el-tag>
         <el-tag v-if="board.flexible_time && row.checkin_count" size="small" effect="plain">
@@ -223,12 +246,12 @@
         <el-tag size="small"
                 :type="row.checked_in ? 'success' : (row.excused ? 'info' : 'danger')"
                 :effect="row.checked_in ? 'light' : 'plain'">
-          {{ row.checked_in ? (row.checkout_at ? '已签退' : '已到岗')
-             : (row.excused ? '已请假' : '未签到') }}
+          {{ STATUS_LABEL[row.status] }}
         </el-tag>
       </template>
     </DataCards>
     <el-table v-else :data="boardRows" size="small" max-height="320"
+                  :empty-text="(board.records || []).length ? '没有符合条件的人' : '名单为空'"
                   :row-class-name="rowClass" @selection-change="onSelect">
           <el-table-column type="selection" width="40" />
           <el-table-column label="签到" width="90">
@@ -510,13 +533,53 @@ const guardReminder = useCloseGuard(() => [reminderScope.value, reminderGroup.va
 
 const shiftOptions = computed(() => props.allShifts)
 
-// 到场名单「只看已请假」：只在这一场有人请假时出现，换到没人请假的场次自动失效
-const onlyExcused = ref(false)
-const boardRows = computed(() => {
-  const rows = board.value?.records || []
-  return onlyExcused.value && board.value?.excused
-    ? rows.filter(r => r.excused && !r.checked_in) : rows
+// 到场名单的状态（后端给的 status），也是筛选的选项顺序
+const STATUS_LABEL = { absent: '未签到', in: '已到岗', out: '已签退', excused: '已请假' }
+const filterStatus = ref('')
+const filterPosition = ref('')
+const filterText = ref('')
+const statusCount = computed(() => {
+  const n = {}
+  for (const r of board.value?.records || []) n[r.status] = (n[r.status] || 0) + 1
+  return n
 })
+const positionOptions = computed(() =>
+  [...new Set((board.value?.records || []).map(r => r.position).filter(Boolean))])
+
+/** 名单上有没有这个人：姓名、学号、手机号里包含输入的字。 */
+function matches(r, text) {
+  const t = text.trim().toLowerCase()
+  if (!t) return true
+  return [r.name, r.student_id, r.phone].some(v => (v || '').toLowerCase().includes(t))
+}
+
+const boardRows = computed(() => (board.value?.records || []).filter(r =>
+  (!filterStatus.value || r.status === filterStatus.value)
+  && (!filterPosition.value || r.position === filterPosition.value)
+  && matches(r, filterText.value)))
+
+// 单个补签：manualPick 是从下拉里选中的那个人的学号，手打的字一改就作废
+const manualPick = ref('')
+function suggestPeople(text, cb) {
+  cb((board.value?.records || []).filter(r => matches(r, text)).slice(0, 20)
+    .map(r => ({ ...r, label: `${r.name}（${r.student_id}）` })))
+}
+function onPickPerson(item) { manualPick.value = item.student_id }
+
+/** 补签对哪个学号操作：下拉选中的那个；没选时输入只对上名单里一个人就用他，
+    对上好几个要从下拉里挑，一个也对不上就把输入当学号交给后端判断。 */
+function resolveManual() {
+  if (manualPick.value) return manualPick.value
+  const t = manualSid.value.trim()
+  const rows = board.value?.records || []
+  const exact = rows.filter(r => [r.name, r.student_id, r.phone].includes(t))
+  if (exact.length === 1) return exact[0].student_id
+  if (exact.length > 1) {
+    ElMessage.warning('名单里有多个人对得上，请从下拉中选择')
+    return ''
+  }
+  return t
+}
 
 /** 即选岗位的真实岗位。占位岗位「待分配」不是岗位，是「这一批还没分岗」。 */
 function realPositions(g) {
@@ -696,6 +759,8 @@ function onSwitchBoard() {
   boardAt.value = 0
   selected.value = []
   manualSid.value = ''
+  manualPick.value = ''
+  filterPosition.value = ''
   boardRefresh.value?.fire()
 }
 
@@ -745,12 +810,15 @@ async function batch(action) {
 
 async function quick(action) {
   if (!batchTaskId.value) return ElMessage.warning('请先生成并开启签到码')
-  if (!manualSid.value.trim()) return ElMessage.warning('请输入学号')
+  if (!manualSid.value.trim()) return ElMessage.warning('请输入姓名、学号或手机号')
+  const sid = resolveManual()
+  if (!sid) return
   const d = await api.post(`/api/staff/checkin-tasks/${batchTaskId.value}/batch`,
-    { action, student_ids: [manualSid.value.trim()] })
+    { action, student_ids: [sid] })
   if (d.done) {
     ElMessage.success(`${d.names.join('、')} ${action === 'checkin' ? '签到' : '签退'}成功`)
     manualSid.value = ''
+    manualPick.value = ''
   } else {
     ElMessage.warning(d.skipped.join('；'))
   }
@@ -1057,6 +1125,7 @@ function setWindowEnd(v) { form.value.range = [form.value.range[0] || '', v || '
 .ratio b { font-size:30px; color: var(--ruc-red); }
 .st-grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(150px,1fr)); gap:12px; }
 .manual-bar { display:flex; gap:8px; margin-bottom:8px; align-items:center; flex-wrap:wrap; }
+.pick-meta { margin-left:8px; font-size:12px; }
 /* 二维码下面那行「这是哪一场、哪个岗位」 */
 .qr-who { display:flex; justify-content:center; align-items:center; gap:8px;
           flex-wrap:wrap; margin:8px 0 4px; font-size:14px; }
