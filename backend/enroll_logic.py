@@ -292,6 +292,42 @@ def for_position(attached: list[Shift], position_id: str | None) -> list[Shift]:
             or position_id in s.applies_to_positions]
 
 
+def service_posts(db: OrmSession, activity_id: str, user_ids
+                  ) -> dict[str, list[tuple[str | None, str]]]:
+    """每人在这个活动里报上的服务岗位：[(岗位 id, 岗位名)]，按时段先后。
+
+    培训/彩排的报名不挂岗位，管理者在培训名单上要认出「这个人是哪个组的」，
+    看的就是这一份。统一分配里还没分岗的写「批名（待分配）」，岗位被删了
+    的写场次名。岗位 id 给名单按岗位筛选用（待分配的是占位岗位的 id）。
+    """
+    ids = set(user_ids)
+    if not ids:
+        return {}
+    rows = (db.query(Enrollment, Shift)
+            .join(Shift, Enrollment.shift_id == Shift.id)
+            .filter(Shift.activity_id == activity_id, Shift.kind == "service",
+                    Enrollment.status == "enrolled",
+                    Enrollment.user_id.in_(ids))
+            .order_by(Shift.start_time, Shift.sort).all())
+    out: dict[str, list[tuple[str | None, str]]] = defaultdict(list)
+    for enr, g in rows:
+        p = next((x for x in g.positions if x.id == enr.position_id), None)
+        if p is None:
+            label = g.name
+        elif p.is_placeholder:
+            label = f"{g.name}（待分配）"
+        else:
+            label = p.name
+        if all(name != label for _, name in out[enr.user_id]):
+            out[enr.user_id].append((enr.position_id, label))
+    return dict(out)
+
+
+def service_posts_text(posts: list[tuple[str | None, str]]) -> str:
+    """名单「岗位」一格：几个岗位用顿号连起来，一个都没有写「—」。"""
+    return "、".join(name for _, name in posts) or "—"
+
+
 def sync_attached(db: OrmSession, enr: Enrollment,
                   attached: list[Shift] | None = None) -> None:
     """主报名有变化之后，同步这个人的培训/彩排报名。

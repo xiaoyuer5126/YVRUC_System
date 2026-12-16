@@ -3706,6 +3706,42 @@ def activity_roster(activity_id: str, db: OrmSession = Depends(db_session),
     out = _roster_payload(db, act, shifts, occ)
     queued = _queued_shifts(db, [g.id for g in shifts])
     out["shifts"] = [_roster_shift(act, g, occ, queued) for g in shifts]
+    out["excused"] = _excused_rows(db, act)
+    return out
+
+
+def _excused_rows(db: OrmSession, act: Activity) -> list[dict]:
+    """此刻还请着假的培训/彩排报名：一人一场一行，按培训时间、请假时间排。
+
+    销了假的人不在这里（请假、销假的经过在人员变动里）。岗位是本人报的服务
+    岗位：名单按岗位筛时，管理者要看的是「这个组里谁不来培训」，所以每行带上
+    这些岗位的 id；日期按培训那天算。
+    """
+    trainings = {g.id: g for g in act.trainings()}
+    rows = (db.query(Enrollment, User)
+            .join(User, Enrollment.user_id == User.id)
+            .filter(Enrollment.shift_id.in_(list(trainings) or [""]),
+                    Enrollment.status == "enrolled",
+                    Enrollment.excused.is_(True))
+            .all())
+    rows.sort(key=lambda x: (trainings[x[0].shift_id].start_time or datetime.max,
+                             x[0].excused_at or datetime.max))
+    posts = logic.service_posts(db, act.id, [u.id for _, u in rows])
+    out = []
+    for e, u in rows:
+        g = trainings[e.shift_id]
+        mine = posts.get(u.id, [])
+        out.append({
+            "enrollment_id": e.id,
+            "user": {"id": u.id, "name": u.name, "student_id": u.student_id},
+            "shift_id": g.id, "shift_name": g.name,
+            "kind_label": g.kind_label(), "time_text": g.span_text(),
+            "days": _shift_days(g),
+            "position_ids": [pid for pid, _ in mine if pid],
+            "position_name": logic.service_posts_text(mine),
+            "excused_at": iso(e.excused_at),
+            "excuse_reason": e.excuse_reason,
+        })
     return out
 
 

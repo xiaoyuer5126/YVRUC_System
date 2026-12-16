@@ -624,7 +624,7 @@
         </el-table>
 
         <!-- 下面分两栏（电脑上 2:1，手机上上下堆叠）：
-             左栏分配方案 + 人员变动，右栏候补队列 + 退选记录 -->
+             左栏分配方案 + 人员变动，右栏候补队列 + 培训/彩排请假 + 退选记录 -->
         <el-row :gutter="16" style="margin-top:12px">
           <el-col :xs="24" :md="16">
             <!-- 分配方案：只有筛到「统一分配」时才谈得上排班 -->
@@ -656,7 +656,7 @@
             </template>
           </el-col>
 
-          <!-- 右栏（窄）：候补队列、退选记录，块与块之间统一 12px -->
+          <!-- 右栏（窄）：候补队列、培训/彩排请假、退选记录，块与块之间统一 12px -->
           <el-col :xs="24" :md="8" class="side-stack">
             <el-card shadow="never" class="wl-card">
               <template #header>
@@ -704,6 +704,32 @@
               </div>
               <el-empty v-if="!rosterRows('waitlist').length" :image-size="60"
                         :description="rosterEmpty('waitlist')" />
+              </div>
+            </el-card>
+            <!-- 此刻还请着假的人；销了假就不在这里，请假、销假的经过看人员变动。
+                 按岗位筛时按本人报的服务岗位筛 -->
+            <el-card v-if="act.trainings?.length" shadow="never" class="wl-card">
+              <template #header>
+                <FoldTitle v-model="rosterOpen.excused"><b>{{ rosterTitle('excused') }}</b></FoldTitle>
+              </template>
+              <div v-show="rosterShown('excused')">
+              <div v-for="x in rosterRows('excused')" :key="x.enrollment_id" class="wl-item">
+                <div class="wl-row">
+                  <el-link underline="never" @click="openArchive(x.user)">{{ x.user.name }}</el-link>
+                  <span class="dim">{{ x.user.student_id }}</span>
+                  <el-tag size="small" effect="plain">{{ x.kind_label }}</el-tag>
+                  <span>{{ x.shift_name }}</span>
+                </div>
+                <div class="wl-row wl-sub dim">
+                  <span>所在岗位：{{ x.position_name }}</span>
+                  <span v-if="x.excused_at">请假于 {{ fmtDT(x.excused_at) }}</span>
+                </div>
+                <div class="wl-row wl-sub">
+                  <span>原因：{{ x.excuse_reason || '—' }}</span>
+                </div>
+              </div>
+              <el-empty v-if="!rosterRows('excused').length" :image-size="60"
+                        :description="rosterEmpty('excused')" />
               </div>
             </el-card>
             <el-card v-if="roster.cancelled?.length" shadow="never" class="wl-card">
@@ -2428,7 +2454,7 @@ const rosterDay = ref('')
 const rosterQuery = ref('')
 // 手机上名单页几大块默认收起，点标题展开（见 FoldTitle）；电脑上始终展开
 const rosterOpen = reactive({ enrolled: false, changes: false, waitlist: false,
-                              cancelled: false, manualHours: false })
+                              excused: false, cancelled: false, manualHours: false })
 const rosterShown = k => !narrow.value || rosterOpen[k]
 const hours = ref([])
 // 要人过目的排前面：待核（未签退/自动兜底且未确认）→ 未确认 → 已确认。
@@ -2620,15 +2646,18 @@ async function loadAll() {
 
 const shifts = computed(() => act.value?.shifts || [])
 
-/** 拉平的场次清单：主场次 + 各自挂着的培训/彩排。
+/** 拉平的场次清单：主场次 + 各自挂着的培训/彩排，整体按开始时间排，
+ * 同一时间按名称排。
  *
  * 详情接口只在顶层给主场次，培训/彩排嵌在 attached 里。签到码要能给培训场次
- * 生成——hours_mode 是「按签到计」的培训，签不了到就没时长。
+ * 生成——hours_mode 是「按签到计」的培训，签不了到就没时长。签到面板的大屏
+ * 下拉、签到对象都按这个顺序列：现场找的是「下一场是哪个」，培训统一放在
+ * 最后的话，13:00 的彩排会排在 17:00 的岗位后面。
  */
 const allShifts = computed(() => [
   ...shifts.value.map(g => ({
     id: g.id, name: g.name, kind: g.kind, kind_label: g.kind_label,
-    hours_mode: g.hours_mode,
+    hours_mode: g.hours_mode, mode: g.mode,
     time_text: g.time_text, start_time: g.start_time, end_time: g.end_time,
     periods: g.periods || [],
     positions: g.positions || [] })),
@@ -2639,7 +2668,8 @@ const allShifts = computed(() => [
     periods: a.periods || [],
     // 培训/彩排自己不设岗位（用 applies_to_positions 圈人），只能统一签到
     positions: [] })),
-])
+].sort((a, b) => String(a.start_time || '').localeCompare(String(b.start_time || ''))
+  || a.name.localeCompare(b.name, 'zh-CN')))
 
 // —— 岗位清单 ——
 /** 普通岗位：各自带一个场次（一岗一场），平铺成一条条岗位。
@@ -3930,12 +3960,14 @@ const positionGroups = computed(() => {
 const rosterDays = computed(() => [...new Set(
   (roster.value.positions || []).flatMap(p => p.days || []))].sort())
 const rosterGroupName = { enrolled: '已报名名单', waitlist: '候补与待确认',
-                          cancelled: '退选记录（近 20 条）' }
+                          excused: '培训/彩排请假', cancelled: '退选记录（近 20 条）' }
 function rosterRows(st) {
   const pick = new Set(rosterPositions.value)
   const q = rosterQuery.value.trim().toLowerCase()
   return (roster.value[st] || []).filter(
-    r => (!pick.size || pick.has(r.position_id))
+    // 培训/彩排请假那一组没有自己的岗位，按本人报的服务岗位（position_ids）筛
+    r => (!pick.size || pick.has(r.position_id)
+          || (r.position_ids || []).some(id => pick.has(id)))
       && (!rosterDay.value || (r.days || []).includes(rosterDay.value))
       && (!q || (r.user?.name || '').toLowerCase().includes(q)
           || (r.user?.student_id || '').includes(q)))
@@ -3943,7 +3975,7 @@ function rosterRows(st) {
 const rosterTitle = st => `${rosterGroupName[st]}（${rosterRows(st).length} 人）`
 const rosterEmpty = st => (rosterPositions.value.length || rosterDay.value
   || rosterQuery.value.trim() ? '该筛选条件下暂无人员' : { enrolled: '暂无志愿者报名', waitlist: '暂无候补',
-                              cancelled: '暂无退选' }[st])
+                              excused: '暂无请假', cancelled: '暂无退选' }[st])
 /** 筛到的那一批统一分配：要求选中的岗位全都属于同一批统一分配——
  *  混着普通岗位时「排哪一场」没有答案。 */
 const filterShift = computed(() => {  // vuecheck: script-only
