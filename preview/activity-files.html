@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>活动资料库 · 页面预览</title>
+<style>
+:root{
+  --p:#ae0b2a;--p3:#c6546a;--p5:#d78595;--p7:#e7b6bf;--p8:#efced4;--p9:#f7e7ea;--pd:#8b0922;
+  --text:#303133;--text2:#606266;--text3:#909399;--border:#dcdfe6;--border2:#e4e7ed;--bg:#f5f7fa;
+  --ok:#67c23a;--warn:#e6a23c;--info:#909399;--blue:#409eff;
+}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--text);background:#eceef2}
+button{font:inherit;cursor:pointer}
+/* 预览外框 */
+.pv-top{position:sticky;top:0;z-index:50;background:#fff;border-bottom:1px solid var(--border2);padding:10px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.pv-top h1{font-size:15px;margin:0 8px 0 0}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.seg button{border:0;background:#fff;padding:5px 14px;color:var(--text2);border-right:1px solid var(--border)}
+.seg button:last-child{border-right:0}
+.seg button.on{background:var(--p);color:#fff}
+.pv-hint{color:var(--text3);font-size:12px}
+.pv-wrap{display:flex;gap:16px;padding:16px;align-items:flex-start}
+.pv-stage{flex:1;min-width:0}
+.pv-side{width:400px;flex:none;background:#fff;border:1px solid var(--border2);border-radius:6px;padding:14px;position:sticky;top:64px;max-height:calc(100vh - 80px);overflow:auto}
+@media (max-width:1100px){.pv-wrap{flex-direction:column}.pv-side{width:100%;position:static;max-height:none}}
+@media (max-width:500px){.pv-wrap{padding:6px}.phone{border-width:4px;border-radius:16px}}
+.pv-side h2{font-size:15px;margin:0 0 6px}
+.pv-side h3{font-size:13px;margin:14px 0 6px;color:var(--text2)}
+.pv-side .tx{border-bottom:1px dashed var(--border2);padding:5px 0;font-size:13px}
+.pv-side .tx .where{color:var(--text3);font-size:12px}
+.pv-side .tx.hl{background:#fff8e6}
+.pending{display:inline-block;font-size:11px;background:#fdf6ec;color:#b88230;border:1px solid #f5dab1;border-radius:3px;padding:0 4px;margin-left:4px;vertical-align:1px}
+.pv-side .q{background:#fdf6ec;border:1px solid #f5dab1;border-radius:4px;padding:8px 10px;margin:6px 0;font-size:13px}
+/* 平台外壳 */
+.shell .content{overflow-x:auto}
+.shell{background:var(--bg);border:1px solid var(--border2);border-radius:6px;overflow:hidden}
+.navbar{height:48px;background:var(--p);color:#fff;display:flex;align-items:center;padding:0 16px;gap:10px;font-weight:600}
+.navbar .sub{font-weight:400;opacity:.85;font-size:13px}
+.phone{width:390px;max-width:100%;margin:0 auto;border:10px solid #222;border-radius:32px;overflow:hidden;background:var(--bg);height:780px;display:flex;flex-direction:column;position:relative}
+.phone .navbar{height:44px;flex:none}
+.phone .content{flex:1;overflow:auto;position:relative}
+.content{padding:16px}
+.phone .content{padding:10px}
+/* element 风格控件 */
+.btn{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);background:#fff;color:var(--text2);border-radius:4px;padding:0 11px;height:24px;font-size:12px;white-space:nowrap}
+.btn.def{height:32px;padding:0 15px;font-size:14px}
+.btn:hover{color:var(--p);border-color:var(--p7);background:var(--p9)}
+.btn.pri{background:var(--p);border-color:var(--p);color:#fff}
+.btn.pri:hover{background:var(--p3);border-color:var(--p3)}
+.btn.danger{color:#f56c6c;border-color:#fbc4c4;background:#fef0f0}
+.btn.text{border:0;background:none;color:var(--p);padding:0 4px}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.input,.select{height:24px;border:1px solid var(--border);border-radius:4px;padding:0 8px;font-size:12px;background:#fff;color:var(--text)}
+.phone .btn{height:32px;font-size:14px;padding:0 12px}
+.phone .input,.phone .select{height:32px;font-size:14px}
+.card{background:#fff;border:1px solid var(--border2);border-radius:4px}
+.tag{display:inline-block;font-size:12px;line-height:20px;padding:0 6px;border-radius:4px;border:1px solid;white-space:nowrap}
+.tag.all{color:#529b2e;background:#f0f9eb;border-color:#e1f3d8}
+.tag.post{color:#337ecc;background:#ecf5ff;border-color:#d9ecff}
+.tag.admin{color:#73767a;background:#f4f4f5;border-color:#e9e9eb}
+.tag.mine{color:#b88230;background:#fdf6ec;border-color:#faecd8}
+.tag.sys{color:var(--p);background:var(--p9);border-color:var(--p8)}
+/* 资料库页面 */
+.lib-head{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.lib-head .title{font-size:16px;font-weight:600}
+.lib-head .act{color:var(--text3);font-size:13px}
+.lib-head .sp{flex:1}
+.quota{font-size:12px;color:var(--text2);display:flex;align-items:center;gap:6px}
+.bar{width:120px;height:6px;background:#ebeef5;border-radius:3px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--p)}
+.toolbar{display:flex;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--border2);flex-wrap:wrap}
+.toolbar .sp{flex:1}
+.crumb{padding:10px 12px 0;font-size:13px;color:var(--text3)}
+.crumb a{color:var(--text2);cursor:pointer}
+.crumb a:hover{color:var(--p)}
+.crumb b{color:var(--text);font-weight:500}
+.notice{margin:10px 12px 0;padding:8px 12px;border-radius:4px;font-size:12px;background:#f4f4f5;color:var(--text2)}
+.notice.warn{background:#fdf6ec;color:#b88230}
+.batch{display:flex;gap:8px;align-items:center;padding:8px 12px;background:var(--p9);border-bottom:1px solid var(--p8);font-size:13px}
+table.list{width:100%;border-collapse:collapse;font-size:13px}
+table.list th{text-align:left;color:var(--text3);font-weight:500;padding:8px 10px;border-bottom:1px solid var(--border2);background:#fafafa;white-space:nowrap}
+table.list td{padding:9px 10px;border-bottom:1px solid #f0f2f5;vertical-align:middle}
+table.list tr:hover td{background:#fafbfc}
+table.list tr.sel td{background:var(--p9)}
+.fname{display:flex;align-items:center;gap:8px;cursor:pointer}
+.fname:hover .nm{color:var(--p)}
+.ico{width:28px;height:28px;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#fff;flex:none}
+.ico.folder{background:#f5c04a}
+.ico.img{background:#3aa676}.ico.pdf{background:#d9534f}.ico.doc{background:#3f7fd8}.ico.ppt{background:#e2773e}.ico.xls{background:#2f9b5d}.ico.vid{background:#7b5cd6}.ico.zip{background:#8a8f99}.ico.other{background:#a0a6b0}
+.muted{color:var(--text3);font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;padding:12px}
+.gi{border:1px solid var(--border2);border-radius:6px;padding:10px;position:relative;cursor:pointer;background:#fff}
+.gi:hover{border-color:var(--p7)}
+.gi.sel{border-color:var(--p);background:var(--p9)}
+.gi .thumb{height:92px;border-radius:4px;display:flex;align-items:center;justify-content:center;margin-bottom:8px;font-weight:700;color:#fff;font-size:18px}
+.gi .cb{position:absolute;top:6px;left:6px}
+.gi .nm{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.empty{text-align:center;padding:48px 12px;color:var(--text3)}
+.empty .big{font-size:40px;opacity:.4}
+/* 手机列表 */
+.mrow{display:flex;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid #f0f2f5;background:#fff}
+.mrow.sel{background:var(--p9)}
+.mrow .info{flex:1;min-width:0}
+.mrow .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mrow .more{border:0;background:none;font-size:18px;color:var(--text3);padding:0 4px}
+.mbatch{position:absolute;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--border2);display:flex;justify-content:space-around;padding:8px 0;z-index:5}
+.mbatch button{border:0;background:none;color:var(--text2);font-size:12px;display:flex;flex-direction:column;align-items:center}
+.mbatch button b{font-size:18px;font-weight:400}
+.mbatch button.dg{color:#f56c6c}
+.fab{position:absolute;right:16px;bottom:20px;width:52px;height:52px;border-radius:50%;background:var(--p);color:#fff;border:0;font-size:26px;box-shadow:0 4px 12px rgba(174,11,42,.35);z-index:4}
+/* 弹窗 */
+.mask{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100;display:flex;align-items:center;justify-content:center}
+.dlg{background:#fff;border-radius:6px;width:480px;max-width:calc(100vw - 32px);max-height:calc(100vh - 40px);overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.2)}
+.dlg.sheet{align-self:flex-end;width:390px;border-radius:12px 12px 0 0;margin-bottom:0}
+.dlg header{padding:16px 20px 8px;font-size:16px;font-weight:600;display:flex;justify-content:space-between}
+.dlg header .x{border:0;background:none;font-size:18px;color:var(--text3)}
+.dlg .bd{padding:8px 20px 12px;font-size:14px;color:var(--text2)}
+.dlg footer{padding:10px 20px 16px;display:flex;justify-content:flex-end;gap:10px}
+.field{margin:10px 0}
+.field>label{display:block;color:var(--text);margin-bottom:6px;font-size:13px}
+.radio{display:flex;align-items:center;gap:6px;margin:6px 0;cursor:pointer}
+.chks{display:flex;flex-wrap:wrap;gap:6px 14px;margin:4px 0 0 22px}
+.tip{font-size:12px;color:var(--text3);margin-top:4px}
+.drop{border:1px dashed var(--border);border-radius:6px;padding:26px;text-align:center;color:var(--text3);background:#fafafa}
+.drop b{color:var(--p);font-weight:500}
+.switch{width:40px;height:20px;border-radius:10px;background:#dcdfe6;position:relative;border:0;vertical-align:middle}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.2s}
+.switch.on{background:var(--p)}
+.switch.on::after{left:22px}
+.pvbox{height:280px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:28px;font-weight:700}
+.toast{position:fixed;top:70px;left:50%;transform:translateX(-50%);background:#f0f9eb;border:1px solid #e1f3d8;color:#529b2e;padding:9px 16px;border-radius:4px;z-index:200;font-size:13px;box-shadow:0 2px 12px rgba(0,0,0,.1);max-width:90vw}
+.toast.warn{background:#fdf6ec;border-color:#faecd8;color:#b88230}
+.sheetmenu button{display:block;width:100%;border:0;background:#fff;padding:14px;font-size:15px;border-bottom:1px solid #f0f2f5}
+.sheetmenu button.dg{color:#f56c6c}
+/* 入口小样 */
+.entry-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:900px){.entry-grid{grid-template-columns:1fr}}
+.mock-label{font-size:13px;color:var(--text3);margin:0 0 6px}
+.detail-mock{display:flex;gap:12px}
+.detail-mock .l{flex:17;background:#fff;border:1px solid var(--border2);border-radius:4px;padding:14px;height:330px}
+.detail-mock .r{flex:7;display:flex;flex-direction:column;gap:10px}
+.sk{height:10px;background:#eef0f3;border-radius:3px;margin:8px 0}
+.lib-entry{background:#fff;border:1px solid var(--border2);border-radius:4px;padding:12px 14px;cursor:pointer}
+.lib-entry:hover{border-color:var(--p7)}
+.lib-entry .h{display:flex;justify-content:space-between;align-items:center}
+.lib-entry .d{font-size:12px;color:var(--text3);margin-top:6px}
+.lib-entry.locked{cursor:default;background:#fafafa}
+.logs-mock{background:#fff;border:1px solid var(--border2);border-radius:4px;padding:12px 16px;display:flex;justify-content:space-between}
+.conflict-mock{background:#fef0f0;border:1px solid #fde2e2;color:#f56c6c;border-radius:4px;padding:10px 12px;font-size:12px}
+.tabs-mock{display:flex;gap:0;border-bottom:2px solid var(--border2);background:#fff;padding:0 12px;font-size:13px;overflow:auto}
+.tabs-mock span{padding:10px 12px;white-space:nowrap;color:var(--text2)}
+.tabs-mock span.on{color:var(--p);border-bottom:2px solid var(--p);margin-bottom:-2px}
+.tabs-mock span.new{color:var(--p);font-weight:600}
+.vmask{position:absolute;inset:0;background:rgba(0,0,0,.45);display:flex;justify-content:center;align-items:flex-start;padding:40px 16px}
+.vdlg{background:#fff;border-radius:6px;width:900px;max-width:100%;box-shadow:0 8px 30px rgba(0,0,0,.25)}
+.vdlg header{padding:14px 20px;font-size:16px;font-weight:600;display:flex;justify-content:space-between;border-bottom:1px solid var(--border2)}
+.vdlg header .x{border:0;background:none;font-size:18px;color:var(--text3)}
+.vdlg .vbd{padding:12px 20px 20px;max-height:560px;overflow:auto}
+.note-box{font-size:12px;color:var(--text2);background:#fff;border:1px solid var(--border2);border-radius:4px;padding:10px 12px;margin-top:10px}
+</style>
+</head>
+<body>
+<div class="pv-top">
+  <h1>活动资料库 · 页面预览</h1>
+  <div class="seg" id="segRole"><button data-v="admin">管理者视角</button><button data-v="vol">志愿者视角</button><button data-v="entry">入口小样</button></div>
+  <div class="seg" id="segDev"><button data-v="pc">电脑</button><button data-v="m">手机</button></div>
+  <span class="pv-hint">假数据，按钮都能点；改动只在这个页面里，刷新还原。右边列出所有新文字（已按文案清单第 8 版定稿）。</span>
+</div>
+<div class="pv-wrap">
+  <div class="pv-stage" id="stage"></div>
+  <aside class="pv-side" id="side"></aside>
+</div>
+<div id="layer"></div>
+
+<script>
+/* ========== 页面上所有新文字：界面直接从这里取，右栏也从这里列 ========== */
+const T = {
+  // 入口
+  entryTitle:   ['活动资料', '志愿者活动详情页右栏入口卡片标题；也是管理端页签名'],
+  entryDesc:    ['培训材料、活动照片等', '入口卡片说明（已报名）'],
+  entryOpen:    ['打开', '入口卡片右侧按钮'],
+  entryLocked:  ['报名成功后可查看', '入口卡片说明（未报名、候补中），卡片置灰不能点'],
+  // 页面头
+  pageTitle:    ['活动资料', '管理端页签内的标题；志愿者端是弹窗标题'],
+  dlgClose:     ['关闭', '志愿者手机端全屏弹窗右上角'],
+  myCount:      ['我上传的 {n}/10', '志愿者视角，页面头部'],
+  quota:        ['已用 {used} / 1GB', '管理者视角，页面头部容量条；满 1GB 后不能再传'],
+  // 工具栏
+  upload:       ['上传', '工具栏主按钮'],
+  newFolder:    ['新建文件夹', '管理者工具栏'],
+  volSetting:   ['志愿者上传设置', '管理者工具栏'],
+  filterAll:    ['全部上传人', '管理者工具栏，上传人筛选的默认项'],
+  filterAdmin:  ['管理者上传的', '上传人筛选里的一项'],
+  search:       ['搜索文件名', '搜索框占位'],
+  viewList:     ['列表', '视图切换'],
+  viewGrid:     ['宫格', '视图切换'],
+  root:         ['全部文件', '面包屑第一级'],
+  // 列表
+  colName:['名称','列表表头'], colVis:['可见范围','列表表头'], colUp:['上传人','列表表头'], colSize:['大小','列表表头'], colTime:['上传时间','列表表头'], colOp:['操作','列表表头'],
+  download:     ['下载', '行内操作、批量操作'],
+  zip:          ['打包下载', '管理者批量操作（选了 2 个以上）'],
+  setVis:       ['修改可见范围', '管理者行内操作、批量操作'],
+  rename:       ['重命名', '管理者行内操作'],
+  del:          ['删除', '行内操作、批量操作'],
+  selected:     ['已选 {n} 项', '批量操作条'],
+  cancelSel:    ['取消选择', '批量操作条'],
+  selectMode:   ['多选', '手机端右上角，进入多选'],
+  // 可见范围标签
+  visAll:       ['全体正式志愿者', '可见范围标签 / 选项'],
+  visPost:      ['{posts}', '可见范围标签：直接写岗位名，超过 2 个写「赛道引导等 3 个岗位」'],
+  visPostOpt:   ['指定岗位', '可见范围选项'],
+  visAdmin:     ['仅管理者', '可见范围标签 / 选项（管理者自己传的）'],
+  visMine:      ['仅管理者和我', '志愿者看自己传、还没公开的文件'],
+  visUpOnly:    ['仅管理者和上传人', '管理者看志愿者传、还没公开的文件'],
+  // 系统文件夹
+  fVol:         ['志愿者上传', '默认文件夹：志愿者传的文件都进这里，不能删、不能改名'],
+  fPost:        ['岗位学习材料', '默认文件夹：现有挂在岗位上的学习材料迁移进来'],
+  sysTip:       ['默认文件夹，不可删除或重命名', '鼠标停在系统文件夹标签上'],
+  // 提示条
+  volOff:       ['本活动暂未开放志愿者上传。', '志愿者视角，管理者没开上传时'],
+  volOn:        ['您可以上传活动照片等文件，每份不得超过 10MB，最多 10 份。上传的文件默认仅管理者和您可见。', '志愿者视角，开了上传时'],
+  volNotPost:   ['本活动仅对部分岗位开放上传，您所在的岗位暂不能上传。', '志愿者视角，开了上传但不含他的岗位'],
+  adminVolOn:   ['志愿者上传已开启：{range}。', '管理者视角提示条'],
+  adminVolOff:  ['志愿者上传未开启，仅管理者可上传文件。', '管理者视角提示条'],
+  diskLow:      ['服务器存储空间不足，已暂停上传，请联系管理员。', '服务器剩余空间低于 1GB 时，上传按钮置灰并显示'],
+  // 空状态
+  emptyFolder:  ['该文件夹暂无文件', '空文件夹'],
+  emptyVol:     ['管理者暂未上传活动资料', '志愿者视角，什么都看不到时'],
+  emptyFilter:  ['暂无符合条件的文件', '筛选/搜索无结果'],
+  // 上传弹窗
+  upTitle:      ['上传文件', '上传弹窗标题'],
+  upDrop:       ['将文件拖至此处，或<b>点击选择</b>', '上传区域（电脑）'],
+  upPick:       ['选择文件', '上传区域（手机）'],
+  upTo:         ['上传至', '管理者上传弹窗：目标文件夹'],
+  upVisLabel:   ['可见范围', '管理者上传弹窗：可见范围'],
+  upVolTip:     ['单个文件不得超过 10MB，您还可上传 {n} 份。照片将去除拍摄位置等信息。', '志愿者上传弹窗说明'],
+  upVolPriv:    ['上传的文件默认仅管理者和您可见，管理者可按需将其公开给其他正式志愿者。', '志愿者上传弹窗说明'],
+  upNotify:     ['通知能看到的人', '管理者上传弹窗勾选项（新传资料时发站内通知）'],
+  upOk:         ['开始上传', '上传弹窗确定按钮'],
+  upTooBig:     ['「{name}」超过 10MB，未上传', '志愿者上传超限'],
+  upOver:       ['您还可上传 {n} 份，另外 {m} 份未上传', '志愿者一次多选的份数超过剩余额度'],
+  upMulti:      ['可一次选择多个文件', '上传区域下方小字'],
+  upFull:       ['您在本活动已上传 10 份，请删除部分文件后重新上传', '志愿者上传到上限'],
+  upDone:       ['已上传 {n} 个文件', '上传成功'],
+  // 可见范围弹窗
+  visTitle:     ['修改可见范围', '弹窗标题'],
+  visCount:     ['将修改 {n} 个文件的可见范围', '批量时弹窗里的说明'],
+  visPostEmpty: ['请至少选择一个岗位', '选了指定岗位但没勾'],
+  visDone:      ['已修改可见范围', '保存成功'],
+  // 志愿者上传设置
+  vsTitle:      ['志愿者上传设置', '弹窗标题'],
+  vsSwitch:     ['允许志愿者上传', '开关'],
+  vsRangeAll:   ['全体正式志愿者', '谁能传：选项'],
+  vsRangePost:  ['指定岗位的正式志愿者', '谁能传：选项'],
+  vsTip:        ['候补中的志愿者不能上传。每人最多 10 份，每份不得超过 10MB。', '设置弹窗说明'],
+  vsCloseTip:   ['关闭后志愿者将无法上传，已上传的文件不受影响。', '设置弹窗说明（开着时）'],
+  vsDone:       ['已保存', '保存成功'],
+  // 新建文件夹
+  nfTitle:      ['新建文件夹', '弹窗标题'],
+  nfPh:         ['文件夹名称', '输入框占位'],
+  nfDup:        ['已有同名文件夹', '重名校验'],
+  // 删除确认
+  delTitle:     ['删除文件', '确认框标题'],
+  delOne:       ['确定删除「{name}」？删除后无法恢复。', '删除单个'],
+  delMany:      ['确定删除选中的 {n} 个文件？删除后无法恢复。', '批量删除'],
+  delFolder:    ['确定删除文件夹「{name}」？其中的 {n} 个文件将一并删除，无法恢复。', '删除文件夹'],
+  delDone:      ['已删除', '删除成功'],
+  delNoPerm:    ['所选文件中含他人上传的文件，您仅可删除自己上传的文件', '志愿者批量删除含别人的文件'],
+  // 下载
+  dlStart:      ['开始下载：{name}', '下载提示，显示的就是下载后的文件名'],
+  dlZipName:    ['{act}-活动资料-{date}.zip', '打包下载的文件名'],
+  dlRename:     ['{姓名}-{学号}-{原文件名}', '管理者下载志愿者上传的文件时的文件名；管理者自己传的不加前缀'],
+  // 预览
+  pvNo:         ['此类型文件不支持在线预览，请下载后查看', '预览弹窗：不支持的类型'],
+  pvPrev:       ['上一个', '预览弹窗'],
+  pvNext:       ['下一个', '预览弹窗'],
+  // 通知
+  ntNew:        ['「{act}」新增活动资料：{name}', '管理者上传并勾选通知时，发给能看到的人'],
+};
+const PENDING = {
+};
+function t(k, vars){ let s = T[k][0]; if (vars) for (const [a,b] of Object.entries(vars)) s = s.replaceAll('{'+a+'}', b); return s; }
+
+/* ========== 假数据 ========== */
+const ACT = '2026 人大秋季马拉松志愿服务';
+const POSTS = ['赛道引导','物资发放','摄影宣传','医疗协助','组长'];
+const ME = {name:'李思远', sid:'2023201234', post:'摄影宣传'};
+let uid = 100;
+const S = {
+  role:'admin', dev:'pc', view:'list', path:[], sel:new Set(), uploader:'', q:'',
+  volUpload:{on:true, range:'post', posts:['摄影宣传','组长']},
+  used: 0.62,
+  folders:[
+    {id:'f1', name:'培训资料', parent:null},
+    {id:'f2', name:'现场图', parent:null},
+    {id:'fv', name:T.fVol[0], parent:null, sys:true},
+    {id:'fp', name:T.fPost[0], parent:null, sys:true},
+    {id:'f3', name:'第二次培训', parent:'f1'},
+  ],
+  files:[
+    {id:1, name:'志愿者总操作手册.pdf', folder:null, vis:'all', by:null, size:2.4, time:'12-10 14:20'},
+    {id:2, name:'马拉松志愿者通讯录（内部）.xlsx', folder:null, vis:'admin', by:null, size:0.06, time:'12-11 09:02'},
+    {id:3, name:'第一次培训.pptx', folder:'f1', vis:'all', by:null, size:8.7, time:'12-08 19:30'},
+    {id:4, name:'赛道引导口令卡.docx', folder:'f1', vis:'post', posts:['赛道引导','组长'], by:null, size:0.3, time:'12-09 10:11'},
+    {id:5, name:'急救流程与AED位置.pdf', folder:'f3', vis:'post', posts:['医疗协助'], by:null, size:1.1, time:'12-12 16:45'},
+    {id:6, name:'起终点平面图.jpg', folder:'f2', vis:'all', by:null, size:3.2, time:'12-12 11:00'},
+    {id:7, name:'物资点分布图.png', folder:'f2', vis:'post', posts:['物资发放','组长','赛道引导'], by:null, size:1.8, time:'12-12 11:02'},
+    {id:8, name:'摄影岗拍摄要求.docx', folder:'fp', vis:'post', posts:['摄影宣传'], by:null, size:0.2, time:'11-30 20:15'},
+    {id:9, name:'物资清点表模板.xlsx', folder:'fp', vis:'post', posts:['物资发放'], by:null, size:0.05, time:'11-30 20:16'},
+    {id:10, name:'IMG_2031.jpg', folder:'fv', vis:'self', by:{name:'李思远',sid:'2023201234'}, size:6.8, time:'12-14 08:31'},
+    {id:11, name:'IMG_2035.jpg', folder:'fv', vis:'all', by:{name:'李思远',sid:'2023201234'}, size:7.1, time:'12-14 08:40'},
+    {id:12, name:'起点合影.jpg', folder:'fv', vis:'all', by:{name:'王雨桐',sid:'2022200981'}, size:5.4, time:'12-14 07:58'},
+    {id:13, name:'终点冲线.heic', folder:'fv', vis:'self', by:{name:'王雨桐',sid:'2022200981'}, size:3.9, time:'12-14 10:05'},
+    {id:14, name:'补给站花絮.mp4', folder:'fv', vis:'self', by:{name:'陈博',sid:'2024203310'}, size:9.6, time:'12-14 11:20'},
+    {id:15, name:'组长现场记录.docx', folder:'fv', vis:'admin_post', vis2:'post', posts:['组长'], by:{name:'陈博',sid:'2024203310'}, size:0.4, time:'12-14 12:00'},
+  ],
+};
+S.files[14].vis='post'; delete S.files[14].vis2;
+const isAdmin = () => S.role==='admin';
+
+/* ========== 工具 ========== */
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ext = n => (n.split('.').pop()||'').toLowerCase();
+function kind(n){ const e=ext(n);
+  if(['jpg','jpeg','png','gif','heic','webp'].includes(e))return'img';
+  if(e==='pdf')return'pdf'; if(['doc','docx'].includes(e))return'doc'; if(['ppt','pptx'].includes(e))return'ppt';
+  if(['xls','xlsx','csv'].includes(e))return'xls'; if(['mp4','mov'].includes(e))return'vid'; if(['zip','rar'].includes(e))return'zip'; return'other'; }
+const KLABEL={img:'IMG',pdf:'PDF',doc:'DOC',ppt:'PPT',xls:'XLS',vid:'VID',zip:'ZIP',other:'FILE'};
+const KCOLOR={img:'#3aa676',pdf:'#d9534f',doc:'#3f7fd8',ppt:'#e2773e',xls:'#2f9b5d',vid:'#7b5cd6',zip:'#8a8f99',other:'#a0a6b0'};
+const fsize = m => m<1 ? Math.round(m*1024)+' KB' : m.toFixed(1)+' MB';
+function visTag(f){
+  if(f.vis==='all') return `<span class="tag all">${t('visAll')}</span>`;
+  if(f.vis==='post'){ const p=f.posts; const txt = p.length<=2 ? p.join('、') : `${p[0]}等 ${p.length} 个岗位`; return `<span class="tag post" title="${esc(p.join('、'))}">${esc(txt)}</span>`; }
+  if(f.vis==='admin') return `<span class="tag admin">${t('visAdmin')}</span>`;
+  if(f.vis==='self') return isAdmin()? `<span class="tag mine">${t('visUpOnly')}</span>` : `<span class="tag mine">${t('visMine')}</span>`;
+}
+function canSee(f){
+  if(isAdmin()) return true;
+  if(f.by && f.by.sid===ME.sid) return true;
+  if(f.vis==='all') return true;
+  if(f.vis==='post') return f.posts.includes(ME.post);
+  return false;
+}
+const mine = f => f.by && f.by.sid===ME.sid;
+const myCount = () => S.files.filter(mine).length;
+const volCanUpload = () => S.volUpload.on && (S.volUpload.range==='all' || S.volUpload.posts.includes(ME.post));
+const cur = () => S.path.length ? S.path[S.path.length-1] : null;
+function folderFileCount(fid){ let n=S.files.filter(f=>f.folder===fid&&canSee(f)).length; S.folders.filter(x=>x.parent===fid).forEach(x=>n+=folderFileCount(x.id)); return n; }
+function folderVisible(fid){ // 志愿者：文件夹里有他能看的才显示
+  if(isAdmin()) return true;
+  return S.files.some(f=>f.folder===fid&&canSee(f)) || S.folders.some(x=>x.parent===fid&&folderVisible(x.id));
+}
+function items(){
+  const filtering = S.uploader || S.q;
+  let fs = S.files.filter(canSee);
+  if(filtering){
+    if(S.uploader==='__admin') fs=fs.filter(f=>!f.by); else if(S.uploader) fs=fs.filter(f=>f.by&&f.by.sid===S.uploader);
+    if(S.q) fs=fs.filter(f=>f.name.toLowerCase().includes(S.q.toLowerCase()));
+    return {folders:[], files:fs, filtering:true};
+  }
+  return {folders:S.folders.filter(x=>x.parent===cur() && folderVisible(x.id)), files:fs.filter(f=>f.folder===cur()), filtering:false};
+}
+function dlName(f){ return (isAdmin() && f.by) ? `${f.by.name}-${f.by.sid}-${f.name}` : f.name; }
+function toast(msg, warn){ const d=document.createElement('div'); d.className='toast'+(warn?' warn':''); d.textContent=msg; document.body.appendChild(d); setTimeout(()=>d.remove(),2600); }
+function today(){ return '20261216'; }
+
+/* ========== 渲染 ========== */
+function render(){
+  document.querySelectorAll('#segRole button').forEach(b=>b.classList.toggle('on', b.dataset.v===(S.entry?'entry':S.role)));
+  document.querySelectorAll('#segDev button').forEach(b=>b.classList.toggle('on', b.dataset.v===S.dev));
+  document.getElementById('segDev').style.visibility = S.entry?'hidden':'visible';
+  const st=document.getElementById('stage');
+  if(S.entry){ st.innerHTML = renderEntry(); renderSide(); return; }
+  const inner = renderLib();
+  const nav = `<div class="navbar">${S.dev==='m'?'‹ ':''}${S.dev==='m'?t('pageTitle'):'中国人民大学志愿服务管理平台'}${S.dev==='m'?'':`<span class="sub">／ ${isAdmin()?'活动管理':'志愿广场'} ／ ${t('pageTitle')}</span>`}</div>`;
+  if(!isAdmin()){
+    const mnav = `<div class="navbar" style="justify-content:space-between"><span>${t('pageTitle')}</span><span style="font-weight:400;font-size:14px;cursor:pointer" onclick="toast('关掉弹窗，回到活动详情页')">${t('dlgClose')}</span></div>`;
+    st.innerHTML = S.dev==='m'
+      ? `<div class="phone">${mnav}<div class="content" id="mc">${inner}</div>${mBottom()}</div><p class="muted" style="text-align:center">手机上弹窗铺满全屏，点「关闭」回到活动详情页</p>`
+      : `<div class="shell" style="position:relative;min-height:720px"><div class="navbar">中国人民大学志愿服务管理平台<span class="sub">／ 志愿广场 ／ 活动详情</span></div><div class="content">${detailBg()}</div>
+         <div class="vmask"><div class="vdlg"><header><span>${t('pageTitle')}<span class="muted" style="font-weight:400;margin-left:10px">${ACT}</span></span><button class="x" onclick="toast('关掉弹窗，回到活动详情页')">✕</button></header><div class="vbd">${inner}</div></div></div></div>`;
+    renderSide(); return;
+  }
+  st.innerHTML = S.dev==='m'
+    ? `<div class="phone">${nav}<div class="content" id="mc">${inner}</div>${mBottom()}</div>`
+    : `<div class="shell">${nav}<div class="content">${inner}</div></div>`;
+  renderSide();
+}
+function detailBg(){
+  const sk = w=>`<div class="sk" style="width:${w}%"></div>`;
+  return `<div class="detail-mock"><div class="l" style="height:600px"><b>${ACT}</b>${[60,90,80,85,40,70,90,55,80,65,90,50].map(sk).join('')}</div><div class="r"><div class="lib-entry"><div class="h"><b>${t('entryTitle')}</b><span class="btn text">${t('entryOpen')} ›</span></div><div class="d">${t('entryDesc')}</div></div><div class="logs-mock"><b style="font-size:14px">变更记录</b><span style="color:var(--p);font-size:13px">查看全部</span></div></div></div>`;
+}
+function renderLib(){
+  const m = S.dev==='m', a=isAdmin();
+  const it = items();
+  let h='';
+  // 头部
+  h += `<div class="lib-head">`;
+  if(!m && a) h += `<span class="title">${t('pageTitle')}</span><span class="act">${ACT}</span>`;
+  else if(!m) h += `<span class="act">${t('entryDesc')}</span>`;
+  else h += `<span class="act" style="font-size:13px">${ACT}</span>`;
+  h += `<span class="sp"></span>`;
+  if(a) h += `<span class="quota">${t('quota',{used:S.used.toFixed(2)+'GB'})}<span class="bar"><i style="width:${S.used/1*100}%"></i></span></span>`;
+  else h += `<span class="quota">${t('myCount',{n:myCount()})}</span>`;
+  h += `</div>`;
+  h += `<div class="card">`;
+  // 工具栏
+  if(!m){
+    h += `<div class="toolbar">`;
+    const upDis = !a && (!volCanUpload() || myCount()>=10);
+    h += `<button class="btn pri" ${upDis?'disabled':''} onclick="openUpload()">${t('upload')}</button>`;
+    if(a) h += `<button class="btn" onclick="openNewFolder()">${t('newFolder')}</button><button class="btn" onclick="openVolSetting()">${t('volSetting')}</button>`;
+    h += `<span class="sp"></span>`;
+    if(a) h += `<select class="select" onchange="S.uploader=this.value;S.sel.clear();render()">${uploaderOpts()}</select>`;
+    h += `<input class="input" style="width:150px" placeholder="${t('search')}" value="${esc(S.q)}" onchange="S.q=this.value;S.sel.clear();render()">`;
+    h += `<span class="seg"><button class="${S.view==='list'?'on':''}" style="padding:0 10px;height:22px;font-size:12px" onclick="S.view='list';render()">${t('viewList')}</button><button class="${S.view==='grid'?'on':''}" style="padding:0 10px;height:22px;font-size:12px" onclick="S.view='grid';render()">${t('viewGrid')}</button></span>`;
+    h += `</div>`;
+  } else {
+    h += `<div class="toolbar" style="padding:8px">`;
+    h += `<input class="input" style="flex:1;min-width:0" placeholder="${t('search')}" value="${esc(S.q)}" onchange="S.q=this.value;S.sel.clear();render()">`;
+    if(a) h += `<select class="select" style="width:110px" onchange="S.uploader=this.value;S.sel.clear();render()">${uploaderOpts()}</select>`;
+    h += `<button class="btn" onclick="S.selMode=!S.selMode;S.sel.clear();render()">${S.selMode?t('cancelSel'):t('selectMode')}</button>`;
+    h += `</div>`;
+    if(a) h += `<div style="padding:0 8px 8px;display:flex;gap:8px"><button class="btn" onclick="openNewFolder()">${t('newFolder')}</button><button class="btn" onclick="openVolSetting()">${t('volSetting')}</button></div>`;
+  }
+  // 提示条
+  if(a){
+    const r = S.volUpload.range==='all'? t('vsRangeAll') : S.volUpload.posts.join('、');
+    h += `<div class="notice">${S.volUpload.on? t('adminVolOn',{range:r}) : t('adminVolOff')} <a style="color:var(--p);cursor:pointer" onclick="openVolSetting()">${m?'':'设置'}</a></div>`;
+  } else {
+    h += `<div class="notice ${volCanUpload()?'':'warn'}">${!S.volUpload.on? t('volOff') : volCanUpload()? t('volOn') : t('volNotPost')}</div>`;
+  }
+  // 面包屑
+  h += `<div class="crumb">`;
+  if(it.filtering) h += `<b>${S.q?`“${esc(S.q)}”`:''}${S.uploader?(S.uploader==='__admin'?t('filterAdmin'):uploaderName(S.uploader)):''}</b>`;
+  else { h += S.path.length?`<a onclick="go(-1)">${t('root')}</a>`:`<b>${t('root')}</b>`;
+    S.path.forEach((id,i)=>{ const f=S.folders.find(x=>x.id===id); h+=' ／ '+(i===S.path.length-1?`<b>${esc(f.name)}</b>`:`<a onclick="go(${i})">${esc(f.name)}</a>`); }); }
+  h += `</div>`;
+  // 批量条（电脑）
+  if(!m && S.sel.size) h += batchBar();
+  if(!m && !S.sel.size) h += `<div style="height:8px"></div>`;
+  // 主体
+  if(!it.folders.length && !it.files.length){
+    const msg = it.filtering? t('emptyFilter') : (!a && !S.path.length)? t('emptyVol') : t('emptyFolder');
+    h += `<div class="empty"><div class="big">🗂</div>${msg}</div>`;
+  } else if(m) h += mList(it);
+  else if(S.view==='list') h += table(it);
+  else h += grid(it);
+  h += `</div>`;
+  if(m) h += `<div style="height:70px"></div>`;
+  return h;
+}
+function uploaderOpts(){
+  const ups=[...new Map(S.files.filter(f=>f.by).map(f=>[f.by.sid,f.by])).values()];
+  let o=`<option value="">${t('filterAll')}</option><option value="__admin" ${S.uploader==='__admin'?'selected':''}>${t('filterAdmin')}</option>`;
+  ups.forEach(u=>{ const n=S.files.filter(f=>f.by&&f.by.sid===u.sid).length; o+=`<option value="${u.sid}" ${S.uploader===u.sid?'selected':''}>${u.name}（${n}）</option>`;});
+  return o;
+}
+function uploaderName(sid){ const f=S.files.find(f=>f.by&&f.by.sid===sid); return f?f.by.name:''; }
+function batchBar(){
+  const a=isAdmin(); const n=S.sel.size;
+  return `<div class="batch">${t('selected',{n})}
+    <button class="btn" onclick="doDownload()">${a&&n>1?t('zip'):t('download')}</button>
+    ${a?`<button class="btn" onclick="openVis()">${t('setVis')}</button>`:''}
+    <button class="btn danger" onclick="askDelete()">${t('del')}</button>
+    <span style="flex:1"></span><button class="btn text" onclick="S.sel.clear();render()">${t('cancelSel')}</button></div>`;
+}
+function upCell(f){ return f.by? `${esc(f.by.name)}<div class="muted">${f.by.sid}</div>` : `<span class="muted">管理者</span>`; }
+function allChecked(it){ return it.files.length && it.files.every(f=>S.sel.has(f.id)); }
+function table(it){
+  const a=isAdmin();
+  let h=`<table class="list"><tr><th style="width:34px"><input type="checkbox" ${allChecked(it)?'checked':''} onclick="toggleAll(this.checked)"></th><th>${t('colName')}</th><th>${t('colVis')}</th><th>${t('colUp')}</th><th>${t('colSize')}</th><th>${t('colTime')}</th><th>${t('colOp')}</th></tr>`;
+  it.folders.forEach(f=>{ const n=folderFileCount(f.id);
+    h+=`<tr><td></td><td><div class="fname" onclick="enter('${f.id}')"><span class="ico folder">▤</span><span class="nm">${esc(f.name)}</span>${f.sys?` <span class="tag sys" title="${t('sysTip')}">默认</span>`:''}</div></td><td></td><td></td><td class="muted">${n} 个文件</td><td></td>
+      <td>${a&&!f.sys?`<button class="btn text" onclick="renameFolder('${f.id}')">${t('rename')}</button><button class="btn text" style="color:#f56c6c" onclick="askDeleteFolder('${f.id}')">${t('del')}</button>`:''}</td></tr>`; });
+  it.files.forEach(f=>{ const k=kind(f.name);
+    h+=`<tr class="${S.sel.has(f.id)?'sel':''}"><td><input type="checkbox" ${S.sel.has(f.id)?'checked':''} onclick="tog(${f.id})"></td>
+      <td><div class="fname" onclick="preview(${f.id})"><span class="ico ${k}">${KLABEL[k]}</span><span class="nm">${esc(f.name)}</span></div></td>
+      <td>${visTag(f)}</td><td>${upCell(f)}</td><td class="muted">${fsize(f.size)}</td><td class="muted">${f.time}</td>
+      <td style="white-space:nowrap"><button class="btn text" onclick="doDownload(${f.id})">${t('download')}</button>${a?`<button class="btn text" onclick="openVis(${f.id})">${t('setVis')}</button>`:''}${(a||mine(f))?`<button class="btn text" style="color:#f56c6c" onclick="askDelete(${f.id})">${t('del')}</button>`:''}</td></tr>`; });
+  return h+`</table>`;
+}
+function grid(it){
+  let h=`<div class="grid">`;
+  it.folders.forEach(f=>{ h+=`<div class="gi" onclick="enter('${f.id}')"><div class="thumb" style="background:#f8d97a;color:#8a6a10">▤</div><div class="nm">${esc(f.name)}</div><div class="muted">${folderFileCount(f.id)} 个文件</div></div>`; });
+  it.files.forEach(f=>{ const k=kind(f.name);
+    h+=`<div class="gi ${S.sel.has(f.id)?'sel':''}" onclick="preview(${f.id})"><input class="cb" type="checkbox" ${S.sel.has(f.id)?'checked':''} onclick="event.stopPropagation();tog(${f.id})">
+      ${k==='img'?`<div class="thumb" style="background:linear-gradient(135deg,hsl(${f.id*47%360},45%,62%),hsl(${(f.id*47+60)%360},50%,40%));font-size:12px;font-weight:400">缩略图</div>`:`<div class="thumb" style="background:${KCOLOR[k]}">${KLABEL[k]}</div>`}<div class="nm" title="${esc(f.name)}">${esc(f.name)}</div>
+      <div style="margin:4px 0">${visTag(f)}</div><div class="muted">${f.by?esc(f.by.name):'管理者'} · ${fsize(f.size)}</div><div class="muted">${f.time}</div></div>`; });
+  return h+`</div>`;
+}
+function mList(it){
+  let h='';
+  it.folders.forEach(f=>{ h+=`<div class="mrow" onclick="enter('${f.id}')"><span class="ico folder">▤</span><div class="info"><div class="nm">${esc(f.name)} ${f.sys?`<span class="tag sys">默认</span>`:''}</div><div class="muted">${folderFileCount(f.id)} 个文件</div></div><span class="muted">›</span></div>`; });
+  it.files.forEach(f=>{ const k=kind(f.name);
+    h+=`<div class="mrow ${S.sel.has(f.id)?'sel':''}" onclick="${S.selMode?`tog(${f.id})`:`preview(${f.id})`}">${S.selMode?`<input type="checkbox" ${S.sel.has(f.id)?'checked':''}>`:''}<span class="ico ${k}">${KLABEL[k]}</span>
+      <div class="info"><div class="nm">${esc(f.name)}</div><div style="margin:2px 0">${visTag(f)}</div><div class="muted">${f.by?esc(f.by.name):'管理者'} · ${fsize(f.size)} · ${f.time}</div></div>
+      ${S.selMode?'':`<button class="more" onclick="event.stopPropagation();sheet(${f.id})">⋯</button>`}</div>`; });
+  return h;
+}
+function mBottom(){
+  const a=isAdmin();
+  if(S.selMode && S.sel.size){ const n=S.sel.size;
+    return `<div class="mbatch"><button onclick="doDownload()"><b>↓</b>${a&&n>1?t('zip'):t('download')}</button>${a?`<button onclick="openVis()"><b>◐</b>${t('setVis')}</button>`:''}<button class="dg" onclick="askDelete()"><b>✕</b>${t('del')}（${n}）</button></div>`; }
+  const dis = !a && (!volCanUpload() || myCount()>=10);
+  return dis? '' : `<button class="fab" title="${t('upload')}" onclick="openUpload()">＋</button>`;
+}
+
+/* ========== 入口小样 ========== */
+function renderEntry(){
+  const sk = w=>`<div class="sk" style="width:${w}%"></div>`;
+  const entry = (locked)=>`<div class="lib-entry ${locked?'locked':''}" ${locked?'':`onclick="S.entry=false;S.role='vol';render()"`}><div class="h"><b>${t('entryTitle')}</b>${locked?'<span class="muted">🔒</span>':`<span class="btn text">${t('entryOpen')} ›</span>`}</div><div class="d">${locked?t('entryLocked'):t('entryDesc')}</div></div>`;
+  const right = locked=>`<div class="r">${entry(locked)}<div class="logs-mock"><b style="font-size:14px">变更记录</b><span style="color:var(--p);font-size:13px">查看全部</span></div><div class="conflict-mock">与你已报名的「秋季长跑引导」时间冲突 …</div></div>`;
+  return `<div class="shell"><div class="navbar">志愿者端 · 活动详情页右栏</div><div class="content">
+    <div class="entry-grid">
+      <div><p class="mock-label">已正式报名：入口可点，点了弹出资料库（点这张卡试试）</p><div class="detail-mock"><div class="l"><b>${ACT}</b>${sk(60)}${sk(90)}${sk(80)}${sk(85)}${sk(40)}${sk(70)}${sk(90)}${sk(55)}</div>${right(false)}</div></div>
+      <div><p class="mock-label">没报名或候补中：卡片照常显示，置灰不能点</p><div class="detail-mock"><div class="l"><b>${ACT}</b>${sk(60)}${sk(90)}${sk(80)}${sk(85)}${sk(40)}${sk(70)}${sk(90)}${sk(55)}</div>${right(true)}</div></div>
+    </div>
+    <div class="note-box">右栏从上往下：活动资料 → 变更记录 → 时间冲突。点入口弹出资料库：电脑上是大弹窗，手机上铺满全屏。手机上详情页是单栏，这张卡放在活动信息下面、我的岗位卡片上面。</div>
+  </div></div>
+  <div class="shell" style="margin-top:16px"><div class="navbar">管理端 · 活动管理页（建议入口）</div><div class="content" style="padding:0">
+    <div class="tabs-mock"><span>概览</span><span>岗位设置</span><span>志愿者管理</span><span class="on new" onclick="S.entry=false;S.role='admin';render()" style="cursor:pointer">活动资料</span><span>签到管理</span><span>时长管理</span><span>签收情况</span><span>审核</span><span>管理者</span><span>变更记录</span></div>
+    <div style="padding:14px 16px" class="muted">在「志愿者管理」后面加一个「活动资料」页签，内容就是左边管理者视角那个页面（点页签试试）。<br>
+    理由：管理者发培训材料、收照片都是在排人之后、签到之前，放这里顺手；它和名单一样是每个活动都用得上的东西，不放进「岗位设置」，免得和岗位绑死。<br>
+    岗位设置里每个岗位原来的「学习材料」按钮保留，点了跳到资料库的「岗位学习材料」文件夹，并按这个岗位筛好。补记录活动没有这个页签。</div>
+  </div></div>`;
+}
+
+/* ========== 右栏 ========== */
+function renderSide(){
+  const groups = [
+    ['入口', ['entryTitle','entryDesc','entryOpen','entryLocked']],
+    ['页面头部和工具栏', ['pageTitle','dlgClose','myCount','quota','upload','newFolder','volSetting','filterAll','filterAdmin','search','viewList','viewGrid','root','selectMode']],
+    ['列表和批量操作', ['colName','colVis','colUp','colSize','colTime','colOp','download','zip','setVis','rename','del','selected','cancelSel']],
+    ['可见范围标签', ['visAll','visPost','visPostOpt','visAdmin','visMine','visUpOnly']],
+    ['默认文件夹', ['fVol','fPost','sysTip']],
+    ['提示条', ['volOff','volOn','volNotPost','adminVolOn','adminVolOff','diskLow']],
+    ['空状态', ['emptyFolder','emptyVol','emptyFilter']],
+    ['上传', ['upTitle','upDrop','upPick','upMulti','upTo','upVisLabel','upVolTip','upVolPriv','upNotify','upOk','upTooBig','upOver','upFull','upDone']],
+    ['修改可见范围', ['visTitle','visCount','visPostEmpty','visDone']],
+    ['志愿者上传设置', ['vsTitle','vsSwitch','vsRangeAll','vsRangePost','vsTip','vsCloseTip','vsDone']],
+    ['新建文件夹', ['nfTitle','nfPh','nfDup']],
+    ['删除确认', ['delTitle','delOne','delMany','delFolder','delDone','delNoPerm']],
+    ['下载和预览', ['dlStart','dlZipName','dlRename','pvNo','pvPrev','pvNext']],
+    ['通知', ['ntNew']],
+  ];
+  let n=0, h=`<h2>页面上的新文字（共 ${Object.keys(T).length} 条）</h2><div class="muted">「{…}」是会替换成实际内容的地方。要改哪条，说编号和新写法就行。</div>`;
+  if(Object.keys(PENDING).length) h += `<h3>要你定的</h3>`;
+  Object.entries(PENDING).forEach(([k,v])=>{ h+=`<div class="q">${v}</div>`; });
+  groups.forEach(([g,keys])=>{ h+=`<h3>${g}</h3>`; keys.forEach(k=>{ n++; const [txt,where,p]=T[k];
+    h+=`<div class="tx ${p?'hl':''}"><b>${n}.</b> ${txt.includes('<b>')?txt.replace(/<\/?b>/g,''):esc(txt)}${p?'<span class="pending">待定</span>':''}<div class="where">${esc(where)}</div></div>`; }); });
+  document.getElementById('side').innerHTML = h;
+}
+
+/* ========== 交互 ========== */
+function enter(id){ S.path.push(id); S.sel.clear(); S.q=''; S.uploader=''; render(); }
+function go(i){ S.path = i<0?[]:S.path.slice(0,i+1); S.sel.clear(); render(); }
+function tog(id){ S.sel.has(id)?S.sel.delete(id):S.sel.add(id); render(); }
+function toggleAll(on){ items().files.forEach(f=> on?S.sel.add(f.id):S.sel.delete(f.id)); render(); }
+function dlg(title, body, ok, okText, opt={}){
+  const sheet = S.dev==='m';
+  document.getElementById('layer').innerHTML = `<div class="mask" onclick="if(event.target===this)closeDlg()"><div class="dlg ${sheet?'sheet':''}" style="${opt.w?'width:'+opt.w+'px':''}"><header>${title}<button class="x" onclick="closeDlg()">✕</button></header><div class="bd">${body}</div>${ok?`<footer><button class="btn def" onclick="closeDlg()">取消</button><button class="btn def ${opt.danger?'danger':'pri'}" onclick="${ok}">${okText||'确定'}</button></footer>`:''}</div></div>`;
+}
+function closeDlg(){ document.getElementById('layer').innerHTML=''; }
+function sheet(id){
+  const f=S.files.find(x=>x.id===id), a=isAdmin();
+  document.getElementById('layer').innerHTML = `<div class="mask" onclick="closeDlg()"><div class="dlg sheet sheetmenu"><div style="padding:12px;text-align:center" class="muted">${esc(f.name)}</div>
+    <button onclick="closeDlg();preview(${id})">预览</button><button onclick="closeDlg();doDownload(${id})">${t('download')}</button>
+    ${a?`<button onclick="closeDlg();openVis(${id})">${t('setVis')}</button>`:''}${(a||mine(f))?`<button class="dg" onclick="closeDlg();askDelete(${id})">${t('del')}</button>`:''}<button onclick="closeDlg()" style="margin-top:6px">取消</button></div></div>`;
+}
+function preview(id){
+  const list=items().files; let i=list.findIndex(f=>f.id===id); const f=list[i]; const k=kind(f.name);
+  const can = ['img','pdf','vid'].includes(k);
+  const box = can? `<div class="pvbox" style="background:${KCOLOR[k]}">${k==='img'?'🖼 图片预览':k==='pdf'?'PDF 在线预览':'▶ 视频播放'}</div>` : `<div class="pvbox" style="background:#f4f4f5;color:var(--text3);font-size:14px;font-weight:400">${t('pvNo')}</div>`;
+  const prev=list[i-1], next=list[i+1];
+  dlg(esc(f.name), `${box}<div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap">${visTag(f)}<span class="muted">${f.by?esc(f.by.name)+' '+f.by.sid:'管理者'} · ${fsize(f.size)} · ${f.time}</span></div>
+    <div style="display:flex;gap:8px;margin-top:14px"><button class="btn def" ${prev?`onclick="preview(${prev.id})"`:'disabled'}>${t('pvPrev')}</button><button class="btn def" ${next?`onclick="preview(${next.id})"`:'disabled'}>${t('pvNext')}</button><span style="flex:1"></span><button class="btn def pri" onclick="doDownload(${f.id})">${t('download')}</button></div>`, null, null, {w:620});
+}
+function doDownload(id){
+  const ids = id? [id] : [...S.sel];
+  const fs = ids.map(x=>S.files.find(f=>f.id===x));
+  if(isAdmin() && fs.length>1){ toast(t('dlStart',{name:t('dlZipName',{act:ACT,date:today()})})+`（共 ${fs.length} 个文件，里面的志愿者文件命名为 ${dlName(fs.find(f=>f.by)||fs[0])} 这样）`); }
+  else fs.forEach(f=>toast(t('dlStart',{name:dlName(f)})));
+}
+function askDelete(id){
+  const ids = id? [id] : [...S.sel];
+  if(!isAdmin() && ids.some(x=>!mine(S.files.find(f=>f.id===x)))){ toast(t('delNoPerm'),true); return; }
+  const body = ids.length===1? t('delOne',{name:esc(S.files.find(f=>f.id===ids[0]).name)}) : t('delMany',{n:ids.length});
+  window._del = ids;
+  dlg(t('delTitle'), body, 'doDelete()', t('del'), {danger:true});
+}
+function doDelete(){ S.files=S.files.filter(f=>!_del.includes(f.id)); _del.forEach(x=>S.sel.delete(x)); closeDlg(); toast(t('delDone')); render(); }
+function askDeleteFolder(fid){ const f=S.folders.find(x=>x.id===fid); window._delf=fid; dlg(t('delTitle'), t('delFolder',{name:esc(f.name),n:folderFileCount(fid)}), 'doDeleteFolder()', t('del'), {danger:true}); }
+function doDeleteFolder(){ const rm=id=>{ S.files=S.files.filter(f=>f.folder!==id); S.folders.filter(x=>x.parent===id).forEach(x=>rm(x.id)); S.folders=S.folders.filter(x=>x.id!==id); }; rm(_delf); closeDlg(); toast(t('delDone')); render(); }
+function renameFolder(fid){ const f=S.folders.find(x=>x.id===fid); dlg(t('rename'), `<input class="input" id="rn" style="width:100%;height:32px;font-size:14px" value="${esc(f.name)}">`, `doRename('${fid}')`); }
+function doRename(fid){ const v=document.getElementById('rn').value.trim(); if(!v)return; S.folders.find(x=>x.id===fid).name=v; closeDlg(); render(); }
+function postChecks(sel){ return `<div class="chks">${POSTS.map(p=>`<label><input type="checkbox" class="pc" value="${p}" ${sel.includes(p)?'checked':''}> ${p}</label>`).join('')}</div>`; }
+function visRadios(cur, posts){
+  return `<label class="radio"><input type="radio" name="vr" value="all" ${cur==='all'?'checked':''}> ${t('visAll')}</label>
+    <label class="radio"><input type="radio" name="vr" value="post" ${cur==='post'?'checked':''}> ${t('visPostOpt')}</label>${postChecks(posts||[])}
+    <label class="radio"><input type="radio" name="vr" value="${cur==='self'?'self':'admin'}" ${(cur==='admin'||cur==='self')?'checked':''}> ${cur==='self'?t('visUpOnly'):t('visAdmin')}</label>`;
+}
+function readVis(){ const v=document.querySelector('input[name=vr]:checked').value; const posts=[...document.querySelectorAll('.pc:checked')].map(x=>x.value); if(v==='post'&&!posts.length){ toast(t('visPostEmpty'),true); return null;} return {v,posts}; }
+function openVis(id){
+  const ids = id? [id] : [...S.sel]; window._vis=ids;
+  const f=S.files.find(x=>x.id===ids[0]); const anyVol = ids.some(x=>S.files.find(f=>f.id===x).by);
+  const cur = ids.length===1? f.vis : (anyVol?'self':'admin');
+  dlg(t('visTitle'), `${ids.length>1?`<div class="tip" style="margin-bottom:6px">${t('visCount',{n:ids.length})}</div>`:''}${visRadios(cur, f.posts)}`, 'doVis()');
+}
+function doVis(){ const r=readVis(); if(!r)return; _vis.forEach(x=>{ const f=S.files.find(f=>f.id===x); let v=r.v; if(v==='admin'&&f.by)v='self'; if(v==='self'&&!f.by)v='admin'; f.vis=v; f.posts=r.posts; }); closeDlg(); toast(t('visDone')); render(); }
+function openVolSetting(){
+  const v=S.volUpload;
+  dlg(t('vsTitle'), `<div class="field" style="display:flex;justify-content:space-between;align-items:center"><span style="color:var(--text)">${t('vsSwitch')}</span><button class="switch ${v.on?'on':''}" id="vsw" onclick="this.classList.toggle('on')"></button></div>
+    <div class="field"><label>谁能传</label>
+    <label class="radio"><input type="radio" name="vsr" value="all" ${v.range==='all'?'checked':''}> ${t('vsRangeAll')}</label>
+    <label class="radio"><input type="radio" name="vsr" value="post" ${v.range==='post'?'checked':''}> ${t('vsRangePost')}</label>${postChecks(v.posts)}</div>
+    <div class="tip">${t('vsTip')}</div>${v.on?`<div class="tip">${t('vsCloseTip')}</div>`:''}`, 'doVolSetting()', '保存');
+}
+function doVolSetting(){ const r=document.querySelector('input[name=vsr]:checked').value; const posts=[...document.querySelectorAll('.pc:checked')].map(x=>x.value); if(r==='post'&&!posts.length){toast(t('visPostEmpty'),true);return;} S.volUpload={on:document.getElementById('vsw').classList.contains('on'),range:r,posts}; closeDlg(); toast(t('vsDone')); render(); }
+function openNewFolder(){ dlg(t('nfTitle'), `<input class="input" id="nf" style="width:100%;height:32px;font-size:14px" placeholder="${t('nfPh')}">`, 'doNewFolder()'); }
+function doNewFolder(){ const v=document.getElementById('nf').value.trim(); if(!v)return; if(S.folders.some(x=>x.parent===cur()&&x.name===v)){toast(t('nfDup'),true);return;} S.folders.push({id:'f'+(++uid),name:v,parent:cur()}); closeDlg(); render(); }
+function openUpload(){
+  const a=isAdmin(), m=S.dev==='m';
+  if(!a && myCount()>=10){ toast(t('upFull'),true); return; }
+  const drop = m? `<button class="btn def" style="width:100%;justify-content:center" onclick="fakePick()">${t('upPick')}</button>` : `<div class="drop" onclick="fakePick()" style="cursor:pointer">${t('upDrop')}</div>`;
+  let body = drop + `<div class="tip">${t('upMulti')}</div><div id="picked" class="tip" style="margin-top:8px"></div>`;
+  if(a){
+    const opts = [`<option value="">${t('root')}</option>`].concat(S.folders.map(f=>`<option value="${f.id}" ${f.id===cur()?'selected':''}>${esc(f.name)}</option>`)).join('');
+    body += `<div class="field"><label>${t('upTo')}</label><select class="select" id="upf" style="height:32px;font-size:14px;width:100%">${opts}</select></div>
+      <div class="field"><label>${t('upVisLabel')}</label>${visRadios('all',[])}</div>
+      <label class="radio"><input type="checkbox" id="upn" checked> ${t('upNotify')}</label>`;
+  } else {
+    body += `<div class="tip">${t('upVolTip',{n:10-myCount()})}</div><div class="tip">${t('upVolPriv')}</div>`;
+  }
+  window._picked=[];
+  dlg(t('upTitle'), body, 'doUpload()', t('upOk'));
+}
+function fakePick(){
+  const a=isAdmin();
+  window._picked = a? [{name:'第三次培训签到表.xlsx',size:0.1},{name:'服装领取流程.pdf',size:1.3}] : [{name:'IMG_2101.jpg',size:6.2},{name:'IMG_2102.jpg',size:5.8},{name:'IMG_2103.jpg',size:4.9},{name:'IMG_2104.jpg',size:5.1},{name:'冲线慢动作.mov',size:48.5}];
+  document.getElementById('picked').innerHTML = _picked.map(p=>`${esc(p.name)} · ${fsize(p.size)}${!a&&p.size>10?` <span style="color:#f56c6c">${t('upTooBig',{name:esc(p.name)})}</span>`:''}`).join('<br>');
+}
+function doUpload(){
+  const a=isAdmin(); if(!_picked.length){ fakePick(); return; }
+  const fit = _picked.filter(p=>p.size<=10); let ok = a? _picked : fit.slice(0,10-myCount());
+  if(!a && fit.length>ok.length) setTimeout(()=>toast(t('upOver',{n:10-myCount()+ok.length,m:fit.length-ok.length}),true),300);
+  if(a){ const r=readVis(); if(!r)return; const fol=document.getElementById('upf').value||null;
+    ok.forEach(p=>S.files.push({id:++uid,name:p.name,folder:fol,vis:r.v,posts:r.posts,by:null,size:p.size,time:'12-16 18:50'})); }
+  else ok.forEach(p=>S.files.push({id:++uid,name:p.name,folder:'fv',vis:'self',by:{name:ME.name,sid:ME.sid},size:p.size,time:'12-16 18:50'}));
+  closeDlg(); toast(t('upDone',{n:ok.length})); render();
+}
+
+document.querySelectorAll('#segRole button').forEach(b=>b.onclick=()=>{ if(b.dataset.v==='entry'){S.entry=true;} else {S.entry=false;S.role=b.dataset.v;} S.path=[];S.sel.clear();S.uploader='';S.q='';S.selMode=false;S.view='list'; render(); });
+document.querySelectorAll('#segDev button').forEach(b=>b.onclick=()=>{ S.dev=b.dataset.v; S.sel.clear(); S.selMode=false; render(); });
+if(window.innerWidth<700) S.dev='m';
+render();
+</script>
+</body>
+</html>
