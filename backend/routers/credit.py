@@ -15,6 +15,7 @@ from io import BytesIO
 
 from fastapi import APIRouter, Depends, HTTPException
 from openpyxl import Workbook
+from openpyxl.styles import Alignment
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session as OrmSession
@@ -447,6 +448,7 @@ def list_students(batch_id: str, q: str = "", page: int = 1,
         CreditImport.batch_id == b.id, CreditImport.user_id.in_(uids or [""]))}
     bound = {u for (u,) in db.query(BvBinding.user_id).filter(
         BvBinding.user_id.in_(uids or [""]))}
+    reasons = credit.short_reasons(db, b, [i for i in imports])
     items = []
     for sid in sids:
         u = users.get(sid)
@@ -458,6 +460,7 @@ def list_students(batch_id: str, q: str = "", page: int = 1,
             "counted": imp.counted if imp else 0,
             "hours": imp.counted_hours if imp else 0,
             "passed": imp.passed if imp else None,
+            "reason": reasons.get(u.id, "") if imp else "",
         })
     return {"total": total, "page": page, "page_size": PAGE_SIZE, "items": items}
 
@@ -719,7 +722,10 @@ def unbind(student_id: str, db: OrmSession = Depends(db_session),
 @router.get("/admin/batches/{batch_id}/export")
 def export_batch(batch_id: str, db: OrmSession = Depends(db_session),
                  user: User = Depends(require_manager_download)):
-    """导出认定结果：名单里每人一行。不含身份证号。没导入的也列出来，达标一栏写「未导入」。"""
+    """导出认定结果：第 1 行是这次的认定规则，之后名单里每人一行。不含身份证号。
+
+    没导入的也列出来，达标一栏写「未导入」；未达标的写还差什么。
+    """
     b = _batch(db, batch_id)
     sids = [s for (s,) in db.query(CreditBatchStudent.student_id)
             .filter_by(batch_id=b.id).order_by(CreditBatchStudent.student_id)]
@@ -731,19 +737,26 @@ def export_batch(batch_id: str, db: OrmSession = Depends(db_session),
     wb = Workbook()
     ws = wb.active
     ws.title = "认定结果"
-    ws.append(["学号", "姓名", "活动数", "总时长", "是否达标", "认定人", "认定时间"])
+    # 第 1 行写这次认定用的规则：表格单独转给教务时，打开就知道按什么判的
+    ws.append([credit.rules_text(b)])
+    ws.merge_cells("A1:H1")
+    ws.append(["学号", "姓名", "活动数", "总时长", "是否达标", "未达标原因", "认定人", "认定时间"])
+    reasons = credit.short_reasons(db, b, list(imports))
     for sid in sids:
         u = users.get(sid)
         imp = imports.get(u.id) if u else None
         if imp is None or (imp.imported_at is None and not imp.judged_at):
-            ws.append([sid, u.name if u else "", "", "", "未导入", "", ""])
+            ws.append([sid, u.name if u else "", "", "", "未导入", "", "", ""])
             continue
         ws.append([sid, u.name, imp.counted, imp.counted_hours,
-                   "达标" if imp.passed else "未达标", judges.get(imp.judged_by, ""),
+                   "达标" if imp.passed else "未达标", reasons.get(u.id, ""),
+                   judges.get(imp.judged_by, ""),
                    imp.judged_at.strftime("%Y-%m-%d %H:%M") if imp.judged_at else ""])
-    for col, w in zip("ABCDEFG", (14, 10, 8, 8, 10, 10, 18)):
+    for col, w in zip("ABCDEFGH", (14, 10, 8, 8, 10, 36, 10, 18)):
         ws.column_dimensions[col].width = w
-    ws.freeze_panes = "A2"
+    ws.row_dimensions[1].height = 32
+    ws["A1"].alignment = Alignment(wrap_text=True, vertical="center")
+    ws.freeze_panes = "A3"
     disarm_formulas(wb)
     buf = BytesIO()
     wb.save(buf)

@@ -118,6 +118,9 @@ def test_扫码导入_比对通过即绑定_按规则判定(client, db, bv, take
                               "short": "1 小时", "gaps": [["hours", 1, None]]}
     db.expire_all()
     assert db.get(BvBinding, u.id).bv_uid == bv.profile.uid
+    listed = client.get(f"/api/credit/admin/batches/{batch['id']}/students",
+                        headers=admin, params={"q": sid}).json()["items"]
+    assert listed[0]["reason"] == "还差 1 小时"
     # 有内地身份证的不调证明接口
     assert bv.proof_calls == 0
 
@@ -358,8 +361,10 @@ def test_导出不含身份证号(client, db, bv, take_student, admin):
     assert r.status_code == 200
     ws = load_workbook(io.BytesIO(r.content)).active
     rows = list(ws.iter_rows(values_only=True))
-    assert rows[0] == ("学号", "姓名", "活动数", "总时长", "是否达标", "认定人", "认定时间")
-    by_sid = {row[0]: row for row in rows[1:]}
+    assert rows[0][0].startswith("认定规则：活动数目不少于 1 个。认定时间范围：2023-09-01")
+    assert rows[1] == ("学号", "姓名", "活动数", "总时长", "是否达标", "未达标原因",
+                       "认定人", "认定时间")
+    by_sid = {row[0]: row for row in rows[2:]}
     assert by_sid[a][2:5] == (1, 6, "达标")
     assert by_sid[b][4] == "未导入"
     card = student_row(db, a).id_card

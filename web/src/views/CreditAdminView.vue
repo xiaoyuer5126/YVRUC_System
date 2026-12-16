@@ -84,6 +84,7 @@
             <span v-else class="dim">未导入</span>
           </template>
         </el-table-column>
+        <el-table-column label="未达标原因" prop="reason" min-width="200" />
       </el-table>
       <Pager :page="students.page" :page-size="students.page_size" :total="students.total"
              @change="loadStudents" />

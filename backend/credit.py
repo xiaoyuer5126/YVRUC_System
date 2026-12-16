@@ -274,6 +274,38 @@ def judge(batch: CreditBatch, records: list[CreditRecord]) -> Verdict:
     return v
 
 
+def short_reasons(db: OrmSession, batch: CreditBatch, user_ids) -> dict[str, str]:
+    """一批人各自还差什么（「还差 2 个活动、12 小时」），达标的不在结果里。一次查完明细。"""
+    ids = list(user_ids)
+    if not ids:
+        return {}
+    by_user: dict[str, list[CreditRecord]] = {}
+    for r in (db.query(CreditRecord)
+              .filter(CreditRecord.batch_id == batch.id, CreditRecord.user_id.in_(ids))):
+        by_user.setdefault(r.user_id, []).append(r)
+    out = {}
+    for uid_ in ids:
+        v = judge(batch, by_user.get(uid_, []))
+        if not v.passed:
+            out[uid_] = "还差 " + v.short_text()
+    return out
+
+
+def rules_text(batch: CreditBatch) -> str:
+    """这次认定用的规则，一句话：导出表第 1 行用。"""
+    parts = []
+    if batch.rule_count_on:
+        parts.append(f"活动数目不少于 {batch.rule_count} 个")
+    if batch.rule_hours_on:
+        parts.append(f"总时长不少于 {_num(batch.rule_hours)} 小时")
+    if batch.rule_single_on:
+        parts.append(f"单次不少于 {_num(batch.rule_single_hours)} 小时的活动"
+                     f"不少于 {batch.rule_single_times} 次")
+    rule = "；".join(parts) or "未启用任何规则，导入即达标"
+    return (f"认定规则：{rule}。认定时间范围：{batch.range_start.isoformat()} 至 "
+            f"{batch.range_end.isoformat()}（按服务日期）。同一活动日期连续的记录合并为一个活动。")
+
+
 def user_records(db: OrmSession, batch: CreditBatch, user_id: str) -> list[CreditRecord]:
     return (db.query(CreditRecord)
             .filter(CreditRecord.batch_id == batch.id, CreditRecord.user_id == user_id)
