@@ -76,7 +76,7 @@ h1{font-size:22px;margin:0 0 4px}
 .land .foot{font-size:13px;color:var(--ink3);margin-top:12px}
 
 /* 悬浮球 */
-.ball{position:absolute;right:0;z-index:20;display:flex;align-items:center;gap:8px;max-width:230px;
+.ball{position:absolute;right:0;z-index:20;display:flex;align-items:center;gap:8px;max-width:250px;
   padding:7px 12px 7px 7px;border-radius:26px 0 0 26px;background:var(--red);color:#fff;
   box-shadow:0 4px 14px rgba(174,11,42,.35);border:none;text-align:left;touch-action:none;user-select:none;
   transition:transform .2s, opacity .2s}
@@ -88,7 +88,9 @@ h1{font-size:22px;margin:0 0 4px}
 .ball .l1{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ball .l2{font-size:11px;opacity:.92;white-space:nowrap}
 .ball.dragging{transition:none;opacity:.9}
-.ball .fold{flex:none;width:18px;height:36px;margin-left:-4px;display:flex;align-items:center;justify-content:center;opacity:.8;font-size:16px}
+.ball .fold{flex:none;width:30px;align-self:stretch;margin:-7px 0 -7px -7px;display:flex;align-items:center;justify-content:center;font-size:20px;border-right:1px solid rgba(255,255,255,.35);border-radius:26px 0 0 26px}
+.ball .fold:active{background:rgba(0,0,0,.12)}
+.ball.iconOnly .ico{box-shadow:0 0 0 2px rgba(255,255,255,.7)}
 .tab{position:absolute;right:0;z-index:20;width:26px;height:56px;border:none;border-radius:14px 0 0 14px;background:var(--red);color:#fff;
   box-shadow:0 3px 10px rgba(174,11,42,.35);display:flex;align-items:center;justify-content:center;padding:0}
 .tab.out{background:var(--orange)}
@@ -142,7 +144,7 @@ h1{font-size:22px;margin:0 0 4px}
       <div class="ctl"><div class="lab">1. 现在能签什么</div>
         <div class="seg" id="sc"></div>
         <div class="hint" id="scHint"></div></div>
-      <div class="ctl"><div class="lab">2. 悬浮球怎么避让（选一种）</div>
+      <div class="ctl"><div class="lab">2. 收起区怎么分（比一下）</div>
         <div class="seg" id="bm"></div>
         <div class="hint" id="bmHint"></div></div>
       <div class="ctl"><div class="lab">3. 点了之后的结果</div>
@@ -178,7 +180,7 @@ h1{font-size:22px;margin:0 0 4px}
           <li class="q">扫码岗位：「扫码签到」＋岗位名，只有一行。点开直接打开平台的扫码框（就是「我的报名」里那个）。</li>
           <li class="q">签到成功后球隐藏；签到 10 分钟后能签退了，球再出现：「签退」＋岗位名，第二行「17:30 前签退 · 还剩 25 分钟」。剩一小时以上写「还剩 1 小时 20 分」。</li>
           <li class="q">同时能签几个：「签到签退 · 2 项」，第二行「点开选择」。</li>
-          <li class="q">方案 B 收起后只留一个小把手，读屏念「展开签到入口」。</li>
+          <li class="q">收起后只留一个小把手，读屏念「展开签到入口」，点它展开。</li>
         </ol>
         <h3>点开之后</h3>
         <ol start="6">
@@ -216,15 +218,14 @@ h1{font-size:22px;margin:0 0 4px}
       <div class="panel">
         <h2>还要你定</h2>
         <ol class="dec">
-          <li><b>悬浮球的避让做法。</b>A 可拖动：上下拖、左右吸边，只能停在屏幕中段。B 可收起：点球左侧的小箭头收成一个小把手，再点展开。我倾向 B，误触少，也不用教。</li>
-          <li><b>在哪些页面显示。</b>我建议手机上志愿者能进的每一页都显示，包括活动详情和消息中心；弹窗、抽屉打开时隐藏。</li>
+          <li><b>收起区怎么分。</b>左边「收起区怎么分」里两种切着比：加宽收起条（左边约 30 像素一整条算收起，点图标和文字都签）；只点图标签到（点球上其他地方都算收起）。我倾向加宽收起条，大多数人会点「签到 · 岗位名」那行字去签。</li>
         </ol>
       </div>
 
       <div class="panel">
         <h2>已定（马霄宇，12-17）</h2>
         <ol>
-          <li>悬浮球放手机页面右侧中间，电脑上不放。</li>
+          <li>悬浮球放手机页面右侧中间，可收起；手机上每一页都显示，弹窗打开时隐藏；电脑上不放。</li>
           <li>签到后球隐藏，10 分钟后能签退了再显示签退。</li>
           <li>不做提醒落地页，提醒照旧跳「我的报名」。</li>
           <li>签到提醒发送时机不改（岗位开始前 30 分钟，和签到码默认开放同时）。</li>
@@ -239,6 +240,7 @@ h1{font-size:22px;margin:0 0 4px}
           <li>放右下角：dpsk 指出会挡住表单底部的保存、确定按钮。</li>
           <li>靠底的一条通栏：dpsk 的建议，马霄宇选了悬浮球。</li>
           <li>签到后球立刻变成签退：马霄宇要先显示已签到、球隐藏。</li>
+          <li>球可拖动：马霄宇选了可收起。</li>
           <li>提醒落地页：可签的一行已排最上、球也在，只多一个倒计时，不值得多一页。</li>
           <li>扫码岗位提示用微信扫：平台自己能在页面里开摄像头扫，不用跳出去。</li>
         </ol>
@@ -262,7 +264,7 @@ const SC={
   out:{name:'可签退',clock:'17:05',hint:'13:58 已签到，17:30 前可签退。',items:()=>[mk({id:'a',pos:'安检组教二门口',action:'out',method:'geo',inAt:'13:58'})]},
   multi:{name:'几个可选',clock:'17:05',hint:'音乐会要签退，献血服务要签到。',items:()=>[mk({id:'a',pos:'安检组教二门口',action:'out',method:'geo',inAt:'13:58'}),mk({id:'c',act:ACT2,pos:'献血引导组',action:'in',method:'geo',from:'16:30',to:'18:30',time:'17:00–18:00',place:'学生活动中心'})]},
 };
-const BM={collapse:{name:'B 可收起',hint:'点球左边的小箭头收起成小把手，再点把手展开。'},drag:{name:'A 可拖动',hint:'按住上下拖、往左甩吸到左边；只能停在屏幕中段，松手吸边。'}};
+const BM={collapse:{name:'加宽收起条',hint:'球左边整条竖边都算收起（约 30 像素宽），点图标和文字都算签到。收起后点小把手展开。'},icon:{name:'只点图标签到',hint:'只有点圆形图标才签到签退，点球上其他地方都算收起。收起后点小把手展开。'}};
 const FM={ok:'成功',far:'离太远',early:'还没开',late:'已截止',perm:'没开定位权限',nofix:'取不到定位',timeout:'定位超时',acc:'误差太大'};
 const PG={home:'首页',my:'我的报名'};
 const HC={on:'显示',off:'不显示'};
@@ -341,7 +343,7 @@ function renderBall(){
   if(!ready().length||S.overlay)return;
   const scr=document.getElementById('screen'), H=scr.clientHeight;
   const info=ballInfo();
-  if(S.bm==='collapse'&&S.collapsed){
+  if(S.collapsed){
     const t=document.createElement('button');t.className='tab pulse '+info.cls;t.setAttribute('aria-label','展开签到入口');
     t.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><path d="M15 6l-6 6 6 6"/></svg>';
     t.style.top=(H*S.ballY-28)+'px';t.onclick=()=>{S.collapsed=false;renderBall()};host.appendChild(t);return;
@@ -349,6 +351,8 @@ function renderBall(){
   const b=document.createElement('button');
   b.className='ball '+info.cls+(S.ballLeft?' left':'');
   b.innerHTML=`<span class="ico">${info.ico}</span><span class="txt"><div class="l1">${info.l1}</div>${info.l2?`<div class="l2">${info.l2}</div>`:''}</span>`;
+  if(S.bm==='icon'){b.classList.add('iconOnly');host.appendChild(b);b.style.top=(H*S.ballY-b.offsetHeight/2)+'px';
+    b.addEventListener('click',e=>{if(e.target.closest('.ico'))onBall();else{S.collapsed=true;renderBall()}});return}
   if(S.bm==='collapse'){const f=document.createElement('span');f.className='fold';f.textContent='›';f.title='收起';f.setAttribute('role','button');f.setAttribute('aria-label','收起');
     b.insertBefore(f,b.firstChild);f.addEventListener('click',e=>{e.stopPropagation();S.collapsed=true;renderBall()})}
   host.appendChild(b);
