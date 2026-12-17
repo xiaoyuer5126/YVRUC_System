@@ -855,7 +855,10 @@ def _for_viewer(db: OrmSession, act: Activity, out: dict, user,
     if user is not None:
         mine_all = active_rows(db, user)
         # 本活动里和我已报的岗位撞上、报名时会被硬拦的岗位：按钮灰掉，说原因
-        reasons = my_clash_reasons(db, act, mine_all)
+        # 手动设的冲突公开部分已经带着（conflicts_with），不再查一遍
+        reasons = my_clash_reasons(act, mine_all, {
+            g["id"]: {x["shift_id"] for x in g["conflicts_with"]}
+            for g in out["shifts"]})
         for g in out["shifts"]:
             g["my_clash"] = reasons.get(g["id"], "")
         rows = [r for r in mine_all if r[2].id != act.id]

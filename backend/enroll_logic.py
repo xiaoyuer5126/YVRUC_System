@@ -238,15 +238,16 @@ def same_activity_clashes(rows, target: Shift,
             and (g.id in manual or periods_overlap(g.periods, target.periods))]
 
 
-def my_clash_reasons(db: OrmSession, act: Activity, rows) -> dict[str, str]:
+def my_clash_reasons(act: Activity, rows,
+                     partners: dict[str, set[str]]) -> dict[str, str]:
     """详情页上这个人报不了的岗位：{场次 id: 一句原因}。
 
     口径就是志愿者自己报名时的硬拦（same_activity_clashes + 手动设的冲突），
     前端据此把「选中」「候补」灰掉，悬停或点一下说原因。不另算一套：页面上
     灰着的，点了一定被拦；能点的，不会因为这一条被拦。rows 是 active_rows
-    查回来的报名。没有冲突的场次不进结果。
+    查回来的报名，partners 是本活动手动设的冲突（见 partners_of）。没有冲突的
+    场次不进结果。
     """
-    partners = partners_of(conflict_pairs(db, act.id))
     out: dict[str, str] = {}
     for g in act.shifts:
         clashes = same_activity_clashes(rows, g, partners.get(g.id, frozenset()))
