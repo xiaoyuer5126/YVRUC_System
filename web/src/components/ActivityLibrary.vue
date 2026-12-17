@@ -322,9 +322,7 @@
         <el-radio value="all">{{ t('全体正式志愿者') }}</el-radio>
         <el-radio value="posts">{{ t('指定岗位的正式志愿者') }}</el-radio>
       </el-radio-group>
-      <el-checkbox-group v-if="setting.range === 'posts'" v-model="setting.posts" class="posts">
-        <el-checkbox v-for="p in data?.posts || []" :key="p.id" :value="p.id">{{ p.name }}</el-checkbox>
-      </el-checkbox-group>
+      <PostPicker v-if="setting.range === 'posts'" v-model="setting.posts" :options="data?.posts || []" />
       <div class="tip">{{ t('候补中的志愿者不能上传。每人最多 10 份，每份不得超过 10MB。') }}</div>
       <div v-if="data?.upload.on" class="tip">{{ t('关闭后志愿者将无法上传，已上传的文件不受影响。') }}</div>
       <template #footer>
@@ -377,6 +375,7 @@ import { dialogWidth, useNarrow } from '../composables/useNarrow'
 import { t } from '../i18n'
 import LibraryThumb from './LibraryThumb.vue'
 import VisRadios from './LibraryVisRadios.vue'
+import PostPicker from './LibraryPostPicker.vue'
 
 const props = defineProps({
   activityId: { type: String, required: true },
@@ -964,7 +963,6 @@ async function doSettings() {
 .switch-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .field-label { font-size: 13px; color: var(--el-text-color-primary); margin-bottom: 4px; }
 .col { display: flex; flex-direction: column; align-items: flex-start; }
-.posts { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 4px 0 8px 24px; }
 .pv-box { min-height: 240px; display: flex; align-items: center; justify-content: center;
   background: var(--el-fill-color-lighter); border-radius: 4px; overflow: hidden; }
 .pv-box img { max-width: 100%; max-height: 60vh; }

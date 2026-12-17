@@ -17,6 +17,7 @@ Mock 模式：把消息落库（notifications 表），前端「消息中心」�
 from __future__ import annotations
 
 import logging
+import re
 
 from sqlalchemy import event, update
 from sqlalchemy.orm import Session as OrmSession
@@ -253,16 +254,23 @@ def page_for(template_key: str, data: dict | None) -> str:
     return ""
 
 
-def _link_for(template_key: str, data: dict | None, need_ack: bool) -> str:
+_URL_IN_TEXT = re.compile(r"https?://", re.I)
+
+
+def _link_for(template_key: str, data: dict | None, need_ack: bool,
+              content: str = "") -> str:
     """企业微信卡片点开的完整网址；没有合适的页、或站点根没配，返回空串。
 
     要签收的和催签收的一律落在消息中心：「我已知悉」按钮只在那儿，带去别的
     页就签不了；签完再点这条，照样去 page_for 那一页。站内不必这样——签收
     按钮就在消息卡片上。
+    带链接（data.links）或正文里有网址的也落在消息中心：卡片里的字点不了也选
+    不中，那些链接只有在站内消息卡片上才点得开、复制得了。
     站点根（config.SITE_URL）不配就不发链接：带半截路径的 im_linkUrl
     打开是白屏，不如不点。
     """
-    if need_ack or template_key == "ack_reminder":
+    if (need_ack or template_key == "ack_reminder" or (data or {}).get("links")
+            or _URL_IN_TEXT.search(content)):
         page = "/messages"
     else:
         page = page_for(template_key, data)
@@ -318,7 +326,8 @@ def real_mode() -> bool:
 
 def send_user(db: OrmSession, user: User, template_key: str,
               data: dict | None = None, *, need_ack: bool = False,
-              batch_id: str | None = None, **fields) -> None:
+              batch_id: str | None = None, push_suffix: str = "",
+              **fields) -> None:
     """向单个用户发模板消息，并把送达记录写进调用方的事务。
 
     消息与触发它的业务变更同生共死：业务回滚了，通知也不该留下。
@@ -326,10 +335,11 @@ def send_user(db: OrmSession, user: User, template_key: str,
     need_ack=True 的消息要志愿者点一次「我已知悉」才算到人，用在管理者要逐人
     看签收情况的群发上（活动管理页「签收情况」）。审批待办不要签收：办没办，
     审批页上的状态就说明了，再要一次签收只是多一条要点的待办。
+    push_suffix 只接在企业微信推送的正文后面，站内那条不带（站内另有地方显示）。
     """
     title, content = render(template_key, **fields)
     real = real_mode()
-    url = _link_for(template_key, data, need_ack)
+    url = _link_for(template_key, data, need_ack, content)
     row = Notification(id=uid("ntf"), user_id=user.id,
                        template_key=template_key, title=title,
                        content=content, data=data or {},
@@ -349,7 +359,7 @@ def send_user(db: OrmSession, user: User, template_key: str,
         # 真正的推送等**这个事务提交之后**、而且**场次锁的 with 块结束之后**再做：
         # 业务回滚了就不该发出去；锁里做外呼会占着进程名额干等（见 locks.after_unlock）
         db.info.setdefault(_OUTBOX, []).append(
-            (row.id, user.student_id, title, content, url))
+            (row.id, user.student_id, title, content + push_suffix, url))
 
 
 from concurrent.futures import Future, ThreadPoolExecutor, wait

@@ -23,7 +23,15 @@
           <b class="msg-title">{{ n.title }}</b>
           <span class="dim time">{{ fmtDT(n.created_at) }}</span>
         </div>
-        <p class="content" style="white-space:pre-wrap">{{ n.content }}</p>
+        <!-- 正文里的网址变成可点的链接；拼成片段渲染，不把正文当 HTML -->
+        <p class="content" style="white-space:pre-wrap"><template v-for="(seg, i) in splitUrls(n.content)" :key="i"><a v-if="seg.url" :href="seg.url" target="_blank" rel="noopener noreferrer" @click.stop>{{ seg.text }}</a><template v-else>{{ seg.text }}</template></template></p>
+        <!-- 管理者发通知带的链接：企业微信卡片里点不了，在这里打开或复制 -->
+        <div v-if="safeLinks(n).length" class="links" @click.stop>
+          <div v-for="(l, i) in safeLinks(n)" :key="i" class="lk">
+            <a class="open" :href="l.url" target="_blank" rel="noopener noreferrer">{{ l.name }} ↗</a>
+            <el-button size="small" @click="copyLink(l.url)">{{ t('复制链接') }}</el-button>
+          </div>
+        </div>
         <!-- 管理者发通知带的附件：推送里带不了文件，在这里下载 -->
         <div v-if="n.data?.files?.length" class="files" @click.stop>
           <el-button v-for="f in n.data.files" :key="f.id" link type="primary" size="small"
@@ -66,13 +74,54 @@ const router = useRouter()
  * 卡片的点击链接出自同一份规则，站内和企业微信里点同一条不会各去各的。
  */
 async function openMessage(n) {
+  // 正在选正文里的字（想复制）时不跳页
+  const picking = !!window.getSelection?.()?.toString()
   if (!n.read) {
     n.read = true
     unreadState.count = Math.max(0, unreadState.count - 1)
     api.post(`/api/me/notifications/${n.id}/read`, {}, { silent: true })
       .catch(() => { n.read = false })
   }
-  if (n.page) router.push(n.page)
+  if (n.page && !picking) router.push(n.page)
+}
+
+// 网址认到空白或中文标点为止，末尾的英文句读不算进去
+const URL_RE = /https?:\/\/[^\s，。；、！？）」】《》<>"']+/gi
+function splitUrls(text) {
+  const out = []
+  let last = 0
+  for (const m of (text || '').matchAll(URL_RE)) {
+    const url = m[0].replace(/[.,;:!?)]+$/, '')
+    if (m.index > last) out.push({ text: text.slice(last, m.index) })
+    out.push({ text: url, url })
+    last = m.index + url.length
+  }
+  if (last < (text || '').length) out.push({ text: text.slice(last) })
+  return out
+}
+
+// 只认 http/https：后端发的时候已经校验过，这里再挡一道
+function safeLinks(n) {
+  return (n.data?.links || []).filter(l => /^https?:\/\//i.test(l.url || ''))
+}
+
+async function copyLink(url) {
+  try {
+    await navigator.clipboard.writeText(url)
+  } catch {
+    // 企业微信内置浏览器等不给剪贴板接口的，退回到选中文本复制
+    const ta = document.createElement('textarea')
+    ta.value = url
+    ta.setAttribute('readonly', '')
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    const ok = document.execCommand('copy')
+    ta.remove()
+    if (!ok) { ElMessage.warning(t('复制失败，请长按链接复制')); return }
+  }
+  ElMessage.success(t('已复制'))
 }
 
 const items = ref([])
@@ -180,5 +229,11 @@ async function ack(n) {
 }
 .more { display: flex; justify-content: center; margin-top: 12px; }
 .files { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; }
-.content { margin: 8px 0 0; color: #606266; line-height: 1.6; font-size: 13.5px; }
+.content { margin: 8px 0 0; color: #606266; line-height: 1.6; font-size: 13.5px; word-break: break-word; }
+.content a { color: var(--el-color-primary); word-break: break-all; }
+.links { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; cursor: default; }
+.lk { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 4px;
+      background: var(--el-fill-color-light); }
+.lk .open { flex: 1; min-width: 0; color: var(--el-color-primary); text-decoration: none;
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
 </style>

@@ -2042,6 +2042,25 @@
           <el-input v-model="notifyForm.content" type="textarea" :rows="4"
                     placeholder="请输入通知正文" />
         </el-form-item>
+        <el-form-item label="链接">
+          <div style="width:100%">
+            <template v-for="(l, i) in notifyForm.links" :key="i">
+              <div class="notify-link">
+                <el-input v-model="l.name" maxlength="20" placeholder="名称（选填）" class="nl-name" />
+                <el-input v-model="l.url" placeholder="https://..." class="nl-url"
+                          :class="{ 'is-bad': badNotifyUrl(l.url) }" />
+                <el-button link type="danger" size="small"
+                           @click="notifyForm.links.splice(i, 1)">移除</el-button>
+              </div>
+              <div v-if="badNotifyUrl(l.url)" class="notify-link-err">
+                第 {{ i + 1 }} 个链接的网址需以 http:// 或 https:// 开头
+              </div>
+            </template>
+            <el-button v-if="notifyForm.links.length < NOTIFY_LINK_LIMIT" size="small"
+                       @click="notifyForm.links.push({ name: '', url: '' })">＋ 添加链接</el-button>
+            <div class="dim">最多 {{ NOTIFY_LINK_LIMIT }} 个，志愿者在平台「消息通知」里点开</div>
+          </div>
+        </el-form-item>
         <el-form-item label="附件">
           <div style="width:100%">
             <div v-for="(f, i) in notifyForm.files" :key="f.id" class="notify-file">
@@ -2236,7 +2255,7 @@ const walkinForm = ref({ sid: '', position: '', force: false, confirm: false,
 // —— 发送通知 ——
 const notifyDlg = ref({ visible: false, saving: false, uploading: false })
 const notifyForm = ref({ scope: 'all', position_ids: [], title: '', content: '',
-                         need_ack: false, files: [] })
+                         need_ack: false, files: [], links: [] })
 const ackBatches = ref([])
 // 各块数据上次拉成功的时刻，给刷新条显示（见 RefreshBar）
 const ackAt = ref(0)
@@ -3517,7 +3536,7 @@ async function askKeepOutsiders(outsiders) {
 function openNotify() {
   // 正筛着几个岗位时，发通知默认就发给他们
   notifyForm.value = { scope: 'all', position_ids: [...rosterPositions.value],
-                       title: '', content: '', need_ack: false, files: [] }
+                       title: '', content: '', need_ack: false, files: [], links: [] }
   notifyDlg.value.visible = true
 }
 
@@ -3533,12 +3552,31 @@ async function uploadNotifyFile({ file }) {
   }
 }
 
+// 通知里的链接：规则同后端（只收 http/https，没写开头的补 https://），这里先拦一道
+const NOTIFY_LINK_LIMIT = 5
+function fixNotifyUrl(u) {
+  u = (u || '').trim()
+  return u && !/^[a-z][a-z0-9+.-]*:/i.test(u) ? `https://${u}` : u
+}
+function badNotifyUrl(u) {
+  const v = fixNotifyUrl(u)
+  return !!v && (!/^https?:\/\/\S+$/i.test(v) || v.length > 500)
+}
+
 async function sendNotify() {
   const f = notifyForm.value
   if (!f.title.trim()) return ElMessage.warning('请填写通知标题')
   if (!f.content.trim()) return ElMessage.warning('请填写通知内容')
   if (f.scope !== 'all' && !f.position_ids.length) {
     return ElMessage.warning('请选择岗位')
+  }
+  // 名称网址都空的行当没加；只填了名称的要补网址
+  const links = f.links.filter(l => l.name.trim() || l.url.trim())
+  for (const [i, l] of links.entries()) {
+    if (!l.url.trim()) return ElMessage.warning(`请填写第 ${i + 1} 个链接的网址`)
+    if (badNotifyUrl(l.url)) {
+      return ElMessage.warning(`第 ${i + 1} 个链接的网址需以 http:// 或 https:// 开头`)
+    }
   }
   notifyDlg.value.saving = true
   try {
@@ -3549,6 +3587,7 @@ async function sendNotify() {
       content: f.content.trim(),
       need_ack: f.need_ack,
       file_ids: f.files.map(x => x.id),
+      links: links.map(l => ({ name: l.name.trim(), url: fixNotifyUrl(l.url) })),
     })
     ElMessage.success(`已发送给 ${d.count} 人`
       + (f.need_ack ? '，可在「签收情况」查看进度' : ''))
@@ -4293,6 +4332,15 @@ function toISO(v) {
 .material-jump { display: flex; align-items: center; gap: 8px; }
 .material-jump .muted, .muted { color: var(--el-text-color-secondary); font-size: 12px; }
 .notify-file { display: flex; align-items: center; gap: 8px; line-height: 24px; }
+.notify-link { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.notify-link .nl-name { width: 136px; flex: none; }
+.notify-link .nl-url { flex: 1; min-width: 0; }
+.notify-link .is-bad :deep(.el-input__wrapper) { box-shadow: 0 0 0 1px var(--el-color-danger) inset; }
+.notify-link-err { color: var(--el-color-danger); font-size: 12px; line-height: 1.5; margin: -4px 0 8px; }
+@media (max-width: 600px) {
+  .notify-link { flex-wrap: wrap; }
+  .notify-link .nl-name { width: 100%; }
+}
 /* 手机版时长卡片里的一行：标签 + 控件 */
 .mh-row { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 /* 培训与彩排：一场一行 */
