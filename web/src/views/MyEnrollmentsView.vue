@@ -4,7 +4,10 @@
 
     <!-- 窄屏：一条报名一张卡；表格在手机上要么横滑要么挤成一条线 -->
     <div v-if="narrow" v-loading="loading" class="mob-list">
-      <div v-for="row in rows" :key="row.id" class="mob-card">
+      <div v-for="row in sorted" :key="row.id" class="mob-card"
+           :class="{ 'row-hot': hot(row), out: isCheckout(row) }">
+        <!-- 现在就能签的那一行排在最上面，顶上写明能签什么，按钮通栏 -->
+        <div v-if="hot(row)" class="hot-label">{{ t(isCheckout(row) ? '现在可以签退' : '现在可以签到') }}</div>
         <div class="mob-head">
           <b class="title" @click="$router.push('/activity/' + row.activity.id)">
             {{ row.activity.title }}
@@ -59,11 +62,11 @@
             <CheckinStatusTag :row="row" />
           </template>
         </div>
+        <div v-if="waitText(row)" class="wait-line">{{ waitText(row) }}</div>
+        <el-button v-if="hot(row)" class="hot-btn" :loading="signNow.busy"
+                   :type="isCheckout(row) ? 'warning' : 'primary'"
+                   @click="openCheckin(row)">{{ hotButtonText(row) }}</el-button>
         <div class="mob-actions">
-          <!-- 手机上签到是这一页最主要的动作，所以排在第一个 -->
-          <el-button v-if="signAction(row)" size="small"
-                     :type="isCheckout(row) ? 'warning' : 'primary'"
-                     @click="openCheckin(row)">{{ signAction(row) }}</el-button>
           <el-button v-if="row.contact_group_qr" size="small" plain
                      @click="showQr(row)">{{ t('查看联络群') }}</el-button>
           <el-button v-if="canExcuse(row)" size="small" plain
@@ -86,7 +89,7 @@
       <el-empty v-if="!rows.length && !loading" :description="t('还没有报名记录')" />
     </div>
 
-    <el-table v-else :data="rows" style="width:100%" v-loading="loading">
+    <el-table v-else :data="sorted" style="width:100%" v-loading="loading">
       <el-table-column :label="t('活动')" min-width="260">
         <template #default="{ row }">
           <b class="title" @click="$router.push('/activity/' + row.activity.id)">
@@ -155,6 +158,7 @@
         <template #default="{ row }">
           <CheckinStatusTag v-if="row.status === 'enrolled'" :row="row" />
           <span v-else class="dim">—</span>
+          <div v-if="waitText(row)" class="dim">{{ waitText(row) }}</div>
         </template>
       </el-table-column>
       <el-table-column :label="t('操作')" width="225" fixed="right">
@@ -225,9 +229,10 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api'
+import { geoSign, hhmm, refreshSignNow, signButtonText, signNow } from '../composables/signNow'
 import { useNarrow } from '../composables/useNarrow'
 import EnrollStatusTag from '../components/EnrollStatusTag.vue'
 import CheckinStatusTag from '../components/CheckinStatusTag.vue'
@@ -235,7 +240,7 @@ import GroupQrDialog from '../components/GroupQrDialog.vue'
 import ScanCheckinDialog from '../components/ScanCheckinDialog.vue'
 import DataCards from '../components/DataCards.vue'
 import { toggleExcuse } from '../composables/excuse'
-import { t, tCheckin, tTime } from '../i18n'
+import { t, tTime } from '../i18n'
 
 const narrow = useNarrow()
 const rows = ref([])
@@ -244,100 +249,54 @@ const teamDlg = ref({ visible: false, data: null })
 const groupQr = ref(null)
 const scanVisible = ref(false)
 const scanLabel = ref('签到')   // 这轮扫的是签到还是签退，弹窗照着它说话；传中文原句，弹窗里再翻
-// 取坐标要几秒，连点两下就是两次签到请求。界面上的「正在定位…」由 geoCheckin 自己弹
-const geoBusy = ref(false)   // vuecheck: script-only
 
-/** 这一行现在能不能签 / 该显示什么按钮。
+/** 这一行现在点一下签得成什么：后端给的 checkin.action（checkin / checkout /
+ *  wait），和悬浮球是同一份判定（见后端 checkin.self_sign）。
  *
  *  码不在这里：接口只回状态（见后端 me._checkin_state），真正的凭据是现场
  *  扫出来的。所以扫码模式下按钮只负责调起扫一扫，点它本身签不了到——否则
  *  躺在床上也能点，动态码那道防线就白设了。 */
+const actionOf = row => (row.status === 'enrolled' ? row.checkin?.action : null)
+const hot = row => ['checkin', 'checkout'].includes(actionOf(row))
+
 function signAction(row) {
-  const c = row.checkin
-  if (!c?.open || row.status !== 'enrolled') return ''
-  if (!row.checked_in) return t('签到')
-  return row.checkout_at ? '' : t('签退')
+  const a = actionOf(row)
+  if (a === 'checkin') return t('签到')
+  return a === 'checkout' ? t('签退') : ''
 }
 
 // 这一下点的是签退：按钮换成警告色，弹窗标题也跟着说签退
-function isCheckout(row) {
-  const c = row.checkin
-  return Boolean(c?.open && row.checked_in && !row.checkout_at && row.status === 'enrolled')
+const isCheckout = row => actionOf(row) === 'checkout'
+
+/** 手机上通栏的那个按钮：定位签到 / 定位签退 / 扫码签到 / 扫码签退 */
+const hotButtonText = row => signButtonText({ action: actionOf(row), method: row.checkin?.method })
+
+/** 刚签到、还签不了退：「13:52 已签到，14:02 起可签退」，不放按钮。
+ *  服务端十分钟内不认签退（防手滑，见 config.CHECKOUT_MIN_GAP_MINUTES）。 */
+function waitText(row) {
+  if (actionOf(row) !== 'wait') return ''
+  return t('{0} 已签到，{1} 起可签退', [hhmm(row.checkin_at), hhmm(row.checkin?.checkout_from)])
 }
 
-/** 还要等几分钟才能签退；不在保护窗里就返回 0。
- *
- *  刚签完到又点「签退」的，多半是想确认刚才签上没有。这一下无论调摄像头还是
- *  调定位都是白费——服务端十分钟内不认签退（见 config.CHECKOUT_MIN_GAP_MINUTES），
- *  扫完只会被挡回来告诉你「刚签到」。所以先在这儿算出来，点下去就把话说清楚。 */
-function checkoutWait(row) {
-  const from = row.checkin?.checkout_from
-  if (!from || !row.checked_in || row.checkout_at) return 0
-  const left = Math.ceil(
-    (new Date(from.replace(' ', 'T')).getTime() - Date.now()) / 60000)
-  return left > 0 ? left : 0
-}
+// 能签的排最上，等着签退的其次，其余照接口给的顺序
+const rank = row => (hot(row) ? 0 : actionOf(row) === 'wait' ? 1 : 2)
+const sorted = computed(() => [...rows.value].sort((a, b) => rank(a) - rank(b)))
 
 // 扫还是定，由后端说了算（_checkin_state 的 method）：同一场次里有的岗位
 // 现场有码可扫，有的岗位（散在校门口、看台这种）就只能靠定位。
-function openCheckin(row) {
-  const wait = checkoutWait(row)
-  if (wait) return ElMessage.warning(t('刚签到不久，{0} 分钟后才能签退', [wait]))
-  if (row.checkin?.method === 'geo') return geoCheckin(row)
+async function openCheckin(row) {
+  if (row.checkin?.method === 'geo') {
+    if (await geoSign(row.id, actionOf(row))) await load()
+    return
+  }
   // 这一轮是签到还是签退：弹窗的标题和「正在…」都得跟着走
   scanLabel.value = isCheckout(row) ? '签退' : '签到'
   scanVisible.value = true
 }
 
-/** 定位签到/签退：取一次坐标交给服务端比对。
-
- *  按钮本身不带任何「我到了」的凭据——到没到由服务端拿坐标和锚点算出来，
- *  这里取的坐标只是喂给它的输入。所以手机上的定位权限、精度都还有意义，
- *  但不用指望它防住有心人（见后端 routers/checkin.py 里那段说明）。 */
-async function geoCheckin(row) {
-  if (geoBusy.value) return
-  if (!navigator.geolocation) {
-    ElMessage.error(t('当前浏览器不支持定位，请联系负责人手动补签'))
-    return
-  }
-  geoBusy.value = true
-  const tip = ElMessage({ message: t('正在定位…'), duration: 0 })
-  try {
-    const pos = await new Promise((resolve, reject) => {
-      navigator.geolocation.getCurrentPosition(resolve, reject, {
-        enableHighAccuracy: true, timeout: 15000, maximumAge: 0,
-      })
-    })
-    const d = await api.post(`/api/checkin/enrollments/${row.id}`, {
-      lat: pos.coords.latitude,
-      lng: pos.coords.longitude,
-      accuracy: pos.coords.accuracy || 0,
-    }, { skipErrorToast: true })
-    ElMessage.success(tCheckin(d.message))
-    await load()
-  } catch (e) {
-    // 取不到坐标和服务端判定不在范围内是两回事，说法不能混
-    ElMessage.error(geoFailText(e))
-  } finally {
-    tip.close()
-    geoBusy.value = false
-  }
-}
-
-/** 定位失败的原因就在 PositionError.code 里，照它说人话；
- *  其余的是服务端返回的 (api 层已经把 detail 放进 message)。 */
-function geoFailText(e) {
-  if (typeof e?.code === 'number') {
-    if (!window.isSecureContext) return t('定位只能在 https 下使用，请用平台正式网址打开')
-    if (e.code === 1) return t('您未授权定位，无法签到；请在设置中允许后重试')
-    if (e.code === 2) return t('无法获取定位，请到空旷处或窗边重试')
-    if (e.code === 3) return t('定位超时，请重试')
-  }
-  return e?.message || t('签到失败')
-}
-
 // 成功提示由扫码弹窗自己发（带服务端的原话），这里只管把状态刷成已到岗
 async function onChecked() {
+  refreshSignNow()
   await load()
 }
 
@@ -435,6 +394,12 @@ async function cancel(row) {
 .mob-actions { margin-top:12px; padding-top:10px; border-top:1px dashed #eceef1;
                display:flex; gap:8px; flex-wrap:wrap; }
 .title { color: var(--el-color-primary); cursor: pointer; }
+.mob-card.row-hot { border: 1.5px solid var(--el-color-primary); background: #fffafa; }
+.mob-card.row-hot.out { border-color: var(--el-color-warning); background: #fffcf6; }
+.hot-label { font-size: 12px; font-weight: 600; color: var(--el-color-primary); margin-bottom: 4px; }
+.row-hot.out .hot-label { color: var(--el-color-warning-dark-2); }
+.hot-btn { width: 100%; margin-top: 12px; font-weight: 600; }
+.wait-line { margin-top: 8px; font-size: 13px; color: var(--el-color-success); }
 .checkout-time {
   font-size: 11px;
   line-height: 1.4;

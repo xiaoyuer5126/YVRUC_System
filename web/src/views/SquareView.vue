@@ -11,6 +11,8 @@
       <p>{{ t('即选即得：报名即生效。报名后筛选：由负责人筛选录取') }}</p>
     </div>
 
+    <TodayShiftsCard />
+
     <div class="filters">
       <el-input v-model="f.q" :placeholder="t('搜索活动名称')" clearable
                 style="width:220px" @input="onSearch" @clear="reload" />
@@ -123,6 +125,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api, fmtDTShort } from '../api'
 import SlotPicker from '../components/SlotPicker.vue'
+import TodayShiftsCard from '../components/TodayShiftsCard.vue'
 import WatchDialog from '../components/WatchDialog.vue'
 import { auth, MODE_COLORS } from '../store'
 import { useNarrow } from '../composables/useNarrow'
