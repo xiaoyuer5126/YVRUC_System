@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>签到悬浮球预览</title>
+<style>
+:root{
+  --red:#ae0b2a;--red-d:#8b0922;--red-9:#f7e7ea;--red-8:#efced4;
+  --orange:#e6a23c;--orange-d:#c9861f;--orange-9:#fdf6ec;
+  --green:#67c23a;--ink:#303133;--ink2:#606266;--ink3:#909399;--line:#e4e7ed;--bg:#f5f6f8;
+  --font:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#eceef1;color:var(--ink);font-family:var(--font);font-size:15px;line-height:1.7}
+button{font-family:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--ink2);margin:0 0 18px;font-size:14px}
+.grid{display:grid;grid-template-columns:300px 390px 1fr;gap:20px;align-items:start}
+@media (max-width:1100px){.grid{grid-template-columns:1fr 390px}.notes{grid-column:1 / -1}}
+@media (max-width:760px){.grid{grid-template-columns:1fr}.phone-col{justify-self:center}}
+.panel{background:#fff;border-radius:8px;border:1px solid #e3e5ea;padding:14px 16px}
+.panel h2{font-size:15px;margin:0 0 8px}
+.ctl{margin-bottom:14px}
+.ctl .lab{font-size:13px;color:var(--ink2);margin-bottom:6px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{border:1px solid #c0c4cc;background:#fff;color:var(--ink);border-radius:4px;padding:4px 10px;font-size:13px;line-height:1.5}
+.seg button.on{background:var(--red);border-color:var(--red);color:#fff}
+.hint{font-size:12px;color:var(--ink3);margin-top:4px;line-height:1.6}
+.opt{display:inline-block;font-size:12px;background:var(--orange-9);color:var(--orange-d);border:1px solid #f5dab1;border-radius:3px;padding:0 5px;line-height:18px;vertical-align:1px}
+
+/* ===== 手机 ===== */
+.phone-col{position:sticky;top:12px}
+.phone{width:min(375px,calc(100vw - 32px));height:760px;border-radius:40px;background:#1d1e20;padding:12px;box-shadow:0 10px 30px rgba(0,0,0,.18)}
+.screen{position:relative;width:100%;height:100%;border-radius:30px;overflow:hidden;background:var(--bg);display:flex;flex-direction:column}
+.status{height:30px;flex:none;display:flex;justify-content:space-between;align-items:center;padding:0 22px;font-size:13px;font-weight:600;background:#fff}
+.topbar{height:48px;flex:none;display:flex;align-items:center;gap:10px;padding:0 12px;background:#fff;border-bottom:1px solid #eceef1}
+.burger{width:22px;height:14px;display:flex;flex-direction:column;justify-content:space-between}
+.burger i{display:block;height:2px;background:var(--ink2);border-radius:1px}
+.brand{font-weight:600;color:var(--red);font-size:15px}
+.content{flex:1;overflow-y:auto;padding:12px}
+.content h3{font-size:17px;margin:2px 0 10px}
+.card{background:#fff;border:1px solid #eceef1;border-radius:8px;padding:12px;margin-bottom:10px}
+.dim{color:var(--ink3);font-size:13px}
+.tag{display:inline-block;font-size:12px;line-height:20px;padding:0 6px;border-radius:3px;border:1px solid var(--line);color:var(--ink2);background:#f4f4f5;margin-right:4px}
+.tag.ok{color:#529b2e;background:#f0f9eb;border-color:#e1f3d8}
+.tag.warn{color:var(--orange-d);background:var(--orange-9);border-color:#faecd8}
+.tag.red{color:var(--red);background:var(--red-9);border-color:var(--red-8)}
+.btn{border:1px solid #c0c4cc;background:#fff;color:var(--ink);border-radius:4px;padding:5px 12px;font-size:13px}
+.btn.p{background:var(--red);border-color:var(--red);color:#fff}
+.btn.o{background:var(--orange);border-color:var(--orange);color:#fff}
+.btn.big{display:block;width:100%;padding:11px 0;font-size:16px;font-weight:600;border-radius:6px}
+.btn.huge{display:block;width:100%;padding:18px 0;font-size:20px;font-weight:600;border-radius:10px}
+.btn[disabled]{background:#f0f1f3;border-color:#e4e7ed;color:#a8abb2;cursor:not-allowed}
+.row-hot{border:1.5px solid var(--red);background:#fffafa}
+.row-hot.out{border-color:var(--orange);background:#fffcf6}
+.hot-label{font-size:12px;font-weight:600;color:var(--red);margin-bottom:4px}
+.row-hot.out .hot-label{color:var(--orange-d)}
+.mob-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+
+/* 今天要参加的（可选） */
+.today{background:#fff;border:1px solid var(--red-8);border-radius:8px;padding:12px;margin-bottom:12px}
+.today .head{display:flex;justify-content:space-between;align-items:center;font-weight:600;margin-bottom:6px}
+.today .item+.item{border-top:1px dashed #eceef1;margin-top:8px;padding-top:8px}
+.today .when{font-size:13px;color:var(--ink2)}
+
+/* 落地页 */
+.land{background:#fff;border-radius:10px;padding:20px 16px;text-align:center}
+.land .kind{font-size:13px;color:var(--ink3)}
+.land .act{font-size:18px;font-weight:600;margin:4px 0}
+.land .meta{font-size:14px;color:var(--ink2);margin-bottom:18px}
+.land .count{font-size:36px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink);margin:6px 0 2px}
+.land .done{font-size:22px;font-weight:600;color:#529b2e;margin:12px 0 4px}
+.land .foot{font-size:13px;color:var(--ink3);margin-top:12px}
+
+/* 悬浮球 */
+.ball{position:absolute;right:0;z-index:20;display:flex;align-items:center;gap:8px;max-width:230px;
+  padding:7px 12px 7px 7px;border-radius:26px 0 0 26px;background:var(--red);color:#fff;
+  box-shadow:0 4px 14px rgba(174,11,42,.35);border:none;text-align:left;touch-action:none;user-select:none;
+  transition:transform .2s, opacity .2s}
+.ball.out{background:var(--orange);box-shadow:0 4px 14px rgba(201,134,31,.4)}
+.ball.left{right:auto;left:0;border-radius:0 26px 26px 0;padding:7px 7px 7px 12px;flex-direction:row-reverse}
+.ball .ico{flex:none;width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center}
+.ball .ico svg{width:20px;height:20px}
+.ball .txt{min-width:0;line-height:1.3}
+.ball .l1{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ball .l2{font-size:11px;opacity:.92;white-space:nowrap}
+.ball.dragging{transition:none;opacity:.9}
+.ball .fold{flex:none;width:18px;height:36px;margin-left:-4px;display:flex;align-items:center;justify-content:center;opacity:.8;font-size:16px}
+.tab{position:absolute;right:0;z-index:20;width:26px;height:56px;border:none;border-radius:14px 0 0 14px;background:var(--red);color:#fff;
+  box-shadow:0 3px 10px rgba(174,11,42,.35);display:flex;align-items:center;justify-content:center;padding:0}
+.tab.out{background:var(--orange)}
+.tab svg{width:16px;height:16px}
+.pulse::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:0 0 0 0 rgba(174,11,42,.5);animation:pl 1.8s infinite}
+@keyframes pl{to{box-shadow:0 0 0 10px rgba(174,11,42,0)}}
+@media (prefers-reduced-motion:reduce){.pulse::after{animation:none}.ball{transition:none}}
+
+/* 弹层 */
+.mask{position:absolute;inset:0;background:rgba(0,0,0,.45);z-index:40;display:flex;align-items:center;justify-content:center;padding:20px}
+.mask.bottom{align-items:flex-end;padding:0}
+.dlg{background:#fff;border-radius:10px;width:100%;padding:18px 16px 14px}
+.dlg h4{margin:0 0 8px;font-size:16px}
+.dlg p{margin:0 0 6px;font-size:14px;color:var(--ink2)}
+.dlg .ft{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+.sheet{background:#fff;border-radius:14px 14px 0 0;width:100%;padding:14px 12px 18px}
+.sheet h4{margin:0 0 10px;font-size:15px;text-align:center}
+.choice{display:flex;align-items:center;gap:10px;width:100%;border:1px solid #eceef1;background:#fff;border-radius:8px;padding:10px;margin-bottom:8px;text-align:left}
+.choice .dot{flex:none;width:34px;height:34px;border-radius:50%;background:var(--red);color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600}
+.choice .dot.out{background:var(--orange)}
+.choice b{display:block;font-size:15px}
+.field{margin:8px 0}
+.field label{display:block;font-size:13px;color:var(--ink2);margin-bottom:4px}
+.field textarea{width:100%;height:70px;border:1px solid #dcdfe6;border-radius:4px;padding:6px;font-family:inherit}
+.toast{position:absolute;left:50%;top:96px;transform:translateX(-50%);z-index:60;background:#fff;border-radius:6px;padding:8px 14px;
+  box-shadow:0 4px 16px rgba(0,0,0,.15);font-size:14px;width:max-content;max-width:300px;border:1px solid #e4e7ed}
+.toast.ok{color:#529b2e;background:#f0f9eb;border-color:#e1f3d8}
+.toast.warn{color:var(--orange-d);background:var(--orange-9);border-color:#faecd8}
+
+/* 说明 */
+.notes .panel+.panel{margin-top:14px}
+.notes ol{margin:0;padding-left:22px}
+.notes li{margin-bottom:6px;font-size:14px}
+.notes h3{font-size:14px;margin:14px 0 6px;color:var(--red)}
+.notes h3:first-of-type{margin-top:4px}
+.q{color:var(--ink)}
+.old{font-size:12px;color:var(--ink3)}
+.dec li{margin-bottom:10px}
+.dec .now{display:block;font-size:13px;color:var(--ink2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>签到悬浮球预览</h1>
+  <p class="sub">手机端可点的样子，数据是假的。左边切情况，中间点手机，右边是所有新文字和要你定的事。</p>
+
+  <div class="grid">
+    <!-- 控制 -->
+    <div class="panel">
+      <h2>切换情况</h2>
+      <div class="ctl"><div class="lab">1. 现在能签什么</div>
+        <div class="seg" id="sc"></div>
+        <div class="hint" id="scHint"></div></div>
+      <div class="ctl"><div class="lab">2. 悬浮球怎么避让（选一种）</div>
+        <div class="seg" id="bm"></div>
+        <div class="hint" id="bmHint"></div></div>
+      <div class="ctl"><div class="lab">3. 点了之后的结果</div>
+        <div class="seg" id="fm"></div>
+        <div class="hint">选一种失败，再点悬浮球或签到按钮看提示。</div></div>
+      <div class="ctl"><div class="lab">4. 手机上看哪一页</div>
+        <div class="seg" id="pg"></div></div>
+      <div class="ctl" id="landCtl"><div class="lab">5. 落地页的情况</div>
+        <div class="seg" id="ld"></div>
+        <div class="hint">倒计时演示缩短成 15 秒，到点自动出按钮。</div></div>
+      <div class="ctl"><div class="lab">6. 首页「今天要参加的」<span class="opt">可选</span></div>
+        <div class="seg" id="hc"></div></div>
+      <div class="ctl"><div class="lab">7. 弹窗打开时球隐藏</div>
+        <div class="seg"><button id="openForm">打开一个表单弹窗</button></div></div>
+    </div>
+
+    <!-- 手机 -->
+    <div class="phone-col">
+      <div class="phone"><div class="screen" id="screen">
+        <div class="status"><span id="clock">13:52</span><span>●●● 5G</span></div>
+        <div class="topbar"><div class="burger"><i></i><i></i><i></i></div><span class="brand">志愿服务管理平台</span></div>
+        <div class="content" id="content"></div>
+        <div id="ballHost"></div>
+        <div id="layer"></div>
+        <div id="toastHost"></div>
+      </div></div>
+    </div>
+
+    <!-- 文字与待定 -->
+    <div class="notes">
+      <div class="panel">
+        <h2>新文字（请审）</h2>
+        <h3>悬浮球</h3>
+        <ol>
+          <li class="q">签到时：「签到」＋岗位名，第二行「点一下定位签到」。岗位名太长时省略号截断。</li>
+          <li class="q">签退时：「签退」＋岗位名，第二行「17:30 前签退 · 还剩 25 分钟」。剩一小时以上写「还剩 1 小时 20 分」。</li>
+          <li class="q">扫码岗位：「扫码签到」＋岗位名，第二行「点开看怎么签」。</li>
+          <li class="q">同时能签几个：「签到签退 · 2 项」，第二行「点开选择」。</li>
+          <li class="q">方案 B 收起后只留一个小把手，读屏念「展开签到入口」。</li>
+        </ol>
+        <h3>点开之后</h3>
+        <ol start="6">
+          <li class="q">选择面板标题：选择要签的岗位。每行写「签到 · 安检组教二门口」，下面一行活动名和时段。</li>
+          <li class="q">扫码提示，标题「扫码签到」：本岗位要扫现场的签到码。请用微信「扫一扫」扫管理者出示或张贴的签到码。按钮「知道了」。</li>
+          <li class="q">取定位时：正在定位… <span class="old">（沿用）</span></li>
+          <li class="q">成功：签到成功，张同学 已到岗。／签退成功，张同学 本次服务时长将按签到签退计算。<span class="old">（沿用）</span></li>
+          <li class="q">刚签到就点签退：刚签到不久，8 分钟后才能签退 <span class="old">（沿用）</span></li>
+        </ol>
+        <h3>签到失败（弹窗，不再一闪而过）</h3>
+        <ol start="11">
+          <li class="q">弹窗标题：签到没有成功／签退没有成功。按钮「重试」「知道了」。</li>
+          <li class="q">离太远：您距签到点约 860 米，超出签到范围（200 米）。请到岗位上再试。</li>
+          <li class="q">还没开：签到 13:30 开始，现在还不能签。请到点后再试。</li>
+          <li class="q">已截止：签到已于 17:30 截止。</li>
+          <li class="q">没开定位权限：没有拿到定位权限。请在手机设置里允许微信（或您用的浏览器）使用位置信息，再回来重试。</li>
+          <li class="q">定位失败：暂时取不到您的位置。请到空旷处或窗边再试一次。</li>
+          <li class="q">定位误差太大：手机定位误差约 350 米，比签到范围（200 米）还大，无法确认您在现场。请到空旷处或窗边再试一次。</li>
+          <li class="q">以上每条末尾加一行：仍签不上，请联系活动管理者补签。</li>
+        </ol>
+        <h3>提醒落地页</h3>
+        <ol start="19">
+          <li class="q">页头小字：签到提醒／签退提醒。下面是活动名、岗位、时段、地点。</li>
+          <li class="q">开着时：大按钮「定位签到」／「定位签退」，下方小字「需在签到点 200 米内」。</li>
+          <li class="q">没开时：「签到 13:30 开始」，下面倒计时「还有 08:32」，灰按钮「还没到签到时间」。到点自动换成大按钮。</li>
+          <li class="q">签到成功后：已签到 13:52。服务结束后回到这里签退，17:30 前可签退。链接「查看我的报名」。</li>
+          <li class="q">签退成功后：已签退 17:05。辛苦了，时长核准后会通知您。</li>
+          <li class="q">扫码岗位：本岗位要扫现场的签到码，请用微信「扫一扫」扫码签到。</li>
+        </ol>
+        <h3>我的报名</h3>
+        <ol start="25">
+          <li class="q">可签的那一行排最上，顶上小字「现在可以签到」／「现在可以签退」，按钮通栏「定位签到」「定位签退」「扫码签到」。</li>
+        </ol>
+        <h3>首页「今天要参加的」<span class="opt">可选</span></h3>
+        <ol start="26">
+          <li class="q">卡片标题：今天要参加的。</li>
+          <li class="q">没开时一行：14:00–17:00 · 安检组教二门口，下面「13:30 开始签到」。</li>
+          <li class="q">开了出大按钮，同落地页。签完显示「已签到，17:30 前签退」。</li>
+          <li class="q">今天没有班时整张卡不显示。</li>
+        </ol>
+      </div>
+
+      <div class="panel">
+        <h2>待你定</h2>
+        <ol class="dec">
+          <li><b>悬浮球的避让做法。</b>A 可拖动：上下拖、左右吸边，只能停在屏幕中段。B 可收起：点球左侧的小箭头收成一个小把手，再点展开。我倾向 B，误触少，也不用教。</li>
+          <li><b>在哪些页面显示。</b>我建议手机上志愿者能进的每一页都显示，包括活动详情和消息中心；弹窗、抽屉打开时隐藏。电脑上不显示（你已定）。</li>
+          <li><b>签到提醒什么时候发、点开去哪。</b>
+            <span class="now">现状：岗位时段开始前 30 分钟发，平台设置「签到提醒提前」可在 5～240 分钟调；签到码默认也是开始前 30 分钟开（生成时可改）。所以默认两者同时，管理者晚开码或改了可签时段才会对不上。签退提醒是结束前 15 分钟发。两种提醒点开现在都进「我的报名」。</span>
+            我的建议：点开改进落地页；发送时机保持现状，签到码比提醒晚开的，落地页显示倒计时兜住。也可以按 dpsk 的建议改成「签到码开放那一刻发」，没开码的照旧开始前 30 分钟发，但要多改一处定时任务。</li>
+          <li><b>首页「今天要参加的」卡片要不要。</b>有悬浮球后它主要管「还没开时告诉你几点来」。</li>
+          <li><b>称呼。</b>失败提示里现在写「负责人」，预览统一成「活动管理者」，和平台别处一致。可以吗？</li>
+        </ol>
+      </div>
+
+      <div class="panel">
+        <h2>讨论过、没采用的</h2>
+        <ol>
+          <li>放右下角：dpsk 指出会挡住表单底部的保存、确定按钮，你定了放右侧中间。</li>
+          <li>靠底的一条通栏：dpsk 的建议，你选了悬浮球。</li>
+          <li>电脑上也显示：你说电脑上不放。</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+const ICON_PIN='<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5" fill="#fff"/></svg>';
+const ICON_SCAN='<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"/></svg>';
+const ICON_LIST='<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1" fill="#fff"/><circle cx="4" cy="12" r="1" fill="#fff"/><circle cx="4" cy="18" r="1" fill="#fff"/></svg>';
+
+const ACT='2026 新年音乐会', ACT2='冬季献血服务';
+function mk(o){return Object.assign({act:ACT,place:'教学二楼东门',radius:200,from:'13:30',to:'17:30',time:'14:00–17:00'},o)}
+const SC={
+  none:{name:'没有可签的',clock:'11:00',hint:'球不显示。首页卡片（可选）告诉你几点来。',items:()=>[]},
+  in:{name:'可签到',clock:'13:52',hint:'定位签到的岗位，签到码 13:30 已开。',items:()=>[mk({id:'a',pos:'安检组教二门口',action:'in',method:'geo'})]},
+  scan:{name:'可签到（扫码）',clock:'12:40',hint:'扫码签到的岗位，点球只提示去扫码。',items:()=>[mk({id:'b',pos:'迎宾组',action:'in',method:'scan',from:'12:30',to:'16:30',time:'13:00–16:00',place:'世纪馆北门'})]},
+  out:{name:'可签退',clock:'17:05',hint:'13:58 已签到，17:30 前可签退。',items:()=>[mk({id:'a',pos:'安检组教二门口',action:'out',method:'geo',inAt:'13:58'})]},
+  multi:{name:'几个可选',clock:'17:05',hint:'音乐会要签退，献血服务要签到。',items:()=>[mk({id:'a',pos:'安检组教二门口',action:'out',method:'geo',inAt:'13:58'}),mk({id:'c',act:ACT2,pos:'献血引导组',action:'in',method:'geo',from:'16:30',to:'18:30',time:'17:00–18:00',place:'学生活动中心'})]},
+};
+const BM={collapse:{name:'B 可收起',hint:'点球左边的小箭头收起成小把手，再点把手展开。'},drag:{name:'A 可拖动',hint:'按住上下拖、往左甩吸到左边；只能停在屏幕中段，松手吸边。'}};
+const FM={ok:'成功',far:'离太远',early:'还没开',late:'已截止',perm:'没开定位权限',nofix:'定位失败',acc:'误差太大'};
+const PG={home:'首页',my:'我的报名',land:'提醒落地页'};
+const LD={open:'签到·开着',wait:'签到·没开（倒计时）',out:'签退·开着',scan:'扫码岗位'};
+const HC={on:'显示',off:'不显示'};
+
+const S={sc:'in',bm:'collapse',fm:'ok',pg:'home',ld:'open',hc:'on',items:[],collapsed:false,ballY:0.5,ballLeft:false,overlay:null,justIn:null,landDone:null,countdown:15,clock:'13:52'};
+let cdTimer=null;
+
+function seg(id,map,key,after){
+  const el=document.getElementById(id);el.innerHTML='';
+  Object.entries(map).forEach(([k,v])=>{const b=document.createElement('button');b.textContent=typeof v==='string'?v:v.name;if(S[key]===k)b.className='on';
+    b.onclick=()=>{S[key]=k;after&&after();renderAll()};el.appendChild(b)});
+}
+function setScenario(){const s=SC[S.sc];S.items=s.items();S.clock=s.clock;S.justIn=null;S.overlay=null;S.landDone=null}
+function renderCtl(){
+  seg('sc',SC,'sc',setScenario);document.getElementById('scHint').textContent=SC[S.sc].hint;
+  seg('bm',BM,'bm',()=>{S.collapsed=false;S.ballY=.5;S.ballLeft=false});document.getElementById('bmHint').textContent=BM[S.bm].hint;
+  seg('fm',FM,'fm');seg('pg',PG,'pg',()=>{S.landDone=null;startCd()});seg('ld',LD,'ld',()=>{S.landDone=null;S.countdown=15;startCd()});seg('hc',HC,'hc');
+  document.getElementById('landCtl').style.display=S.pg==='land'?'':'none';
+}
+const minutes=t=>{const [h,m]=t.split(':').map(Number);return h*60+m};
+function left(item){const d=minutes(item.to)-minutes(S.clock);if(d<=0)return '';return d>=60?`还剩 ${Math.floor(d/60)} 小时 ${d%60} 分`:`还剩 ${d} 分钟`}
+const verb=i=>i.action==='in'?'签到':'签退';
+const btnText=i=>i.method==='scan'?'扫码签到':(i.action==='in'?'定位签到':'定位签退');
+
+/* ---------- 页面 ---------- */
+function homeCard(){
+  if(S.hc!=='on')return '';
+  let rows=[];
+  if(S.sc==='none'){rows.push(`<div class="item"><div>${ACT} · 安检组教二门口</div><div class="when">14:00–17:00 · 教学二楼东门</div><div class="when" style="color:var(--red)">13:30 开始签到</div></div>`)}
+  else S.items.forEach(i=>{
+    const sub=i.action==='out'&&i.inAt?`<div class="when">${i.inAt} 已签到，${i.to} 前签退</div>`:'';
+    rows.push(`<div class="item"><div>${i.act} · ${i.pos}</div><div class="when">${i.time} · ${i.place}</div>${sub}<button class="btn ${i.action==='out'?'o':'p'} big" style="margin-top:8px" data-sign="${i.id}">${btnText(i)}</button></div>`)});
+  if(S.sc!=='none'&&!S.items.length)rows.push(`<div class="item dim">今天的班都签完了。</div>`);
+  return `<div class="today"><div class="head"><span>今天要参加的</span><span class="opt">可选</span></div>${rows.join('')}</div>`;
+}
+function pageHome(){
+  const list=[['2027 寒假社区支教','报名中 · 余 12'],['校史馆讲解志愿者','报名中 · 余 3'],['新年音乐会场务','已报满 · 候补 4']];
+  return `<h3>你好，张同学</h3>${homeCard()}<div class="dim" style="margin:4px 0 8px">活动广场</div>`+
+    list.map(([t,s])=>`<div class="card"><b>${t}</b><div class="dim">${s}</div><div class="dim">周六 09:00–12:00 · 中关村校区</div></div>`).join('')+
+    `<div class="card"><b>图书馆整架</b><div class="dim">报名中 · 余 20</div><div class="dim">周日 14:00–16:00 · 中关村校区</div></div>`;
+}
+function pageMy(){
+  const hot=S.items.map(i=>`<div class="card row-hot ${i.action==='out'?'out':''}">
+    <div class="hot-label">现在可以${verb(i)}</div>
+    <b>${i.act}</b> <span class="tag ok">已报名</span>
+    <div class="dim">${i.pos} · ${i.time} · ${i.place}</div>
+    ${i.inAt?`<div class="dim">签到：<span class="tag warn">已到岗 ${i.inAt}</span></div>`:''}
+    <button class="btn ${i.action==='out'?'o':'p'} big" style="margin-top:8px" data-sign="${i.id}">${btnText(i)}</button>
+    <div class="mob-actions"><button class="btn">查看联络群</button><button class="btn" data-form>请假</button></div></div>`).join('');
+  const cold=[['2027 寒假社区支教','讲解组 · 01-10 09:00–12:00','未开始'],['校史馆讲解志愿者','讲解员 · 12-21 14:00–16:00','未开始'],['秋季运动会','检录组 · 11-02 08:00–12:00','已签退']]
+    .map(([t,s,st])=>`<div class="card"><b>${t}</b> <span class="tag ${st==='已签退'?'':'ok'}">${st==='已签退'?'已结束':'已报名'}</span><div class="dim">${s}</div><div class="dim">签到：<span class="tag">${st==='已签退'?'已签退':'未签到'}</span></div><div class="mob-actions"><button class="btn">查看联络群</button>${st==='未开始'?'<button class="btn" data-form>请假</button>':''}</div></div>`).join('');
+  return `<h3>我的报名</h3>${hot}${cold}`;
+}
+function pageLand(){
+  const scan=S.ld==='scan', out=S.ld==='out', wait=S.ld==='wait';
+  const kind=out?'签退提醒':'签到提醒';
+  const pos=scan?'迎宾组':'安检组教二门口', place=scan?'世纪馆北门':'教学二楼东门', time=scan?'13:00–16:00':'14:00–17:00';
+  let body;
+  if(S.landDone==='in')body=`<div class="done">已签到 ${S.clock}</div><p style="margin:0;color:var(--ink2)">服务结束后回到这里签退，17:30 前可签退。</p><p class="foot"><a href="#" style="color:var(--red)">查看我的报名</a></p>`;
+  else if(S.landDone==='out')body=`<div class="done">已签退 ${S.clock}</div><p style="margin:0;color:var(--ink2)">辛苦了，时长核准后会通知您。</p><p class="foot"><a href="#" style="color:var(--red)">查看我的报名</a></p>`;
+  else if(scan)body=`<div style="margin:10px 0 6px;font-size:16px">本岗位要扫现场的签到码，请用微信「扫一扫」扫码签到。</div>`;
+  else if(wait&&S.countdown>0){const mm=String(Math.floor(S.countdown/60)).padStart(2,'0'),ss=String(S.countdown%60).padStart(2,'0');
+    body=`<div style="font-size:15px">签到 13:30 开始</div><div class="count">还有 ${mm}:${ss}</div><button class="btn huge" disabled style="margin-top:14px">还没到签到时间</button>`}
+  else body=`<button class="btn huge ${out?'o':'p'}" data-sign="land">${out?'定位签退':'定位签到'}</button><p class="foot">需在签到点 200 米内</p>`;
+  return `<div class="land"><div class="kind">${kind}</div><div class="act">${ACT}</div><div class="meta">${pos} · ${time}<br>${place}</div>${body}</div>`;
+}
+function renderPage(){
+  const c=document.getElementById('content');
+  c.innerHTML=S.pg==='home'?pageHome():S.pg==='my'?pageMy():pageLand();
+  document.getElementById('clock').textContent=S.clock;
+}
+
+/* ---------- 悬浮球 ---------- */
+function ballInfo(){
+  const it=S.items;
+  if(it.length>1)return{cls:'',ico:ICON_LIST,l1:`签到签退 · ${it.length} 项`,l2:'点开选择'};
+  const i=it[0];
+  if(i.method==='scan')return{cls:'',ico:ICON_SCAN,l1:`扫码签到 · ${i.pos}`,l2:'点开看怎么签'};
+  if(i.action==='in')return{cls:'',ico:ICON_PIN,l1:`签到 · ${i.pos}`,l2:'点一下定位签到'};
+  return{cls:'out',ico:ICON_PIN,l1:`签退 · ${i.pos}`,l2:`${i.to} 前签退 · ${left(i)}`};
+}
+function renderBall(){
+  const host=document.getElementById('ballHost');host.innerHTML='';
+  // 落地页本身就是一个大按钮，不再叠一个球；弹层打开时隐藏
+  if(!S.items.length||S.overlay||S.pg==='land')return;
+  const scr=document.getElementById('screen'), H=scr.clientHeight;
+  const info=ballInfo();
+  if(S.bm==='collapse'&&S.collapsed){
+    const t=document.createElement('button');t.className='tab pulse '+info.cls;t.setAttribute('aria-label','展开签到入口');
+    t.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><path d="M15 6l-6 6 6 6"/></svg>';
+    t.style.top=(H*S.ballY-28)+'px';t.onclick=()=>{S.collapsed=false;renderBall()};host.appendChild(t);return;
+  }
+  const b=document.createElement('button');
+  b.className='ball '+info.cls+(S.ballLeft?' left':'');
+  b.innerHTML=`<span class="ico">${info.ico}</span><span class="txt"><div class="l1">${info.l1}</div><div class="l2">${info.l2}</div></span>`+
+    (S.bm==='collapse'?'':'');
+  if(S.bm==='collapse'){const f=document.createElement('span');f.className='fold';f.textContent='›';f.title='收起';f.setAttribute('role','button');f.setAttribute('aria-label','收起');
+    b.insertBefore(f,b.firstChild);f.addEventListener('click',e=>{e.stopPropagation();S.collapsed=true;renderBall()})}
+  host.appendChild(b);
+  b.style.top=(H*S.ballY-b.offsetHeight/2)+'px';
+  if(S.bm==='drag'){
+    let sx,sy,st,moved=false,down=false;
+    b.addEventListener('pointerdown',e=>{down=true;moved=false;sx=e.clientX;sy=e.clientY;st=b.offsetTop;b.setPointerCapture(e.pointerId)});
+    b.addEventListener('pointermove',e=>{if(!down)return;const dx=e.clientX-sx,dy=e.clientY-sy;if(!moved&&Math.hypot(dx,dy)<6)return;moved=true;b.classList.add('dragging');
+      const min=H*.25,max=H*.75-b.offsetHeight;b.style.top=Math.max(min,Math.min(max,st+dy))+'px';b.style.transform=`translateX(${S.ballLeft?Math.max(0,dx):Math.min(0,dx)}px)`});
+    b.addEventListener('pointerup',e=>{if(!down)return;down=false;b.classList.remove('dragging');
+      if(moved){const r=scr.getBoundingClientRect();S.ballLeft=e.clientX<r.left+r.width/2;S.ballY=(b.offsetTop+b.offsetHeight/2)/H;renderBall();}
+      else onBall()});
+  }else b.addEventListener('click',onBall);
+}
+function onBall(){if(S.items.length>1)openChooser();else sign(S.items[0].id)}
+
+/* ---------- 签 ---------- */
+function toast(msg,cls,ms){const h=document.getElementById('toastHost');h.innerHTML=`<div class="toast ${cls||''}">${msg}</div>`;if(ms!==0)setTimeout(()=>{if(h.firstChild&&h.firstChild.textContent===msg)h.innerHTML=''},ms||2200)}
+function failText(item){
+  const v=item.action==='in'?'签到':'签退';
+  return {far:`您距签到点约 860 米，超出签到范围（${item.radius} 米）。请到岗位上再试。`,
+    early:`${v} ${item.from} 开始，现在还不能签。请到点后再试。`,
+    late:`${v}已于 ${item.to} 截止。`,
+    perm:'没有拿到定位权限。请在手机设置里允许微信（或您用的浏览器）使用位置信息，再回来重试。',
+    nofix:'暂时取不到您的位置。请到空旷处或窗边再试一次。',
+    acc:`手机定位误差约 350 米，比签到范围（${item.radius} 米）还大，无法确认您在现场。请到空旷处或窗边再试一次。`}[S.fm];
+}
+function sign(id){
+  let item, fromLand=id==='land';
+  if(fromLand){item=mk({id:'land',pos:'安检组教二门口',action:S.ld==='out'?'out':'in',method:'geo'})}
+  else item=S.items.find(x=>x.id===id);
+  if(!item)return;
+  if(item.method==='scan'){S.overlay='scan';renderAll();return}
+  if(item.action==='out'&&S.justIn===item.id&&S.fm==='ok'){toast('刚签到不久，8 分钟后才能签退','warn');return}
+  toast('正在定位…','',0);
+  setTimeout(()=>{
+    document.getElementById('toastHost').innerHTML='';
+    if(S.fm!=='ok'){S.overlay={fail:item};renderAll();return}
+    if(item.action==='in'){
+      toast('签到成功，张同学 已到岗。','ok');
+      if(fromLand){S.landDone='in'}else{item.action='out';item.inAt=S.clock;S.justIn=item.id}
+    }else{
+      toast('签退成功，张同学 本次服务时长将按签到签退计算。','ok',2800);
+      if(fromLand){S.landDone='out'}else{S.items=S.items.filter(x=>x!==item)}
+    }
+    renderAll();
+  },1100);
+}
+function openChooser(){S.overlay='choose';renderAll()}
+function renderLayer(){
+  const L=document.getElementById('layer');L.innerHTML='';const o=S.overlay;if(!o)return;
+  let html='';
+  if(o==='choose'){
+    html=`<div class="mask bottom" data-close><div class="sheet"><h4>选择要签的岗位</h4>`+S.items.map(i=>`<button class="choice" data-pick="${i.id}"><span class="dot ${i.action==='out'?'out':''}">${i.method==='scan'?'扫':verb(i).slice(1)}</span><span><b>${verb(i)} · ${i.pos}</b><span class="dim">${i.act} · ${i.time}${i.action==='out'?` · ${i.to} 前签退`:''}</span></span></button>`).join('')+`<button class="btn big" data-close>取消</button></div></div>`;
+  }else if(o==='scan'){
+    html=`<div class="mask" data-close><div class="dlg"><h4>扫码签到</h4><p>本岗位要扫现场的签到码。请用微信「扫一扫」扫管理者出示或张贴的签到码。</p><div class="ft"><button class="btn p" data-close>知道了</button></div></div></div>`;
+  }else if(o==='form'){
+    html=`<div class="mask"><div class="dlg"><h4>请假</h4><p class="dim">演示：弹窗打开时悬浮球隐藏，关掉后回来。</p><div class="field"><label for="why">请假原因</label><textarea id="why"></textarea></div><div class="ft"><button class="btn" data-close>取消</button><button class="btn p" data-close>提交</button></div></div></div>`;
+  }else if(o.fail){
+    const v=o.fail.action==='in'?'签到':'签退';
+    html=`<div class="mask"><div class="dlg"><h4>${v}没有成功</h4><p>${failText(o.fail)}</p><p>仍签不上，请联系活动管理者补签。</p><div class="ft"><button class="btn" data-close>知道了</button><button class="btn p" data-retry>重试</button></div></div></div>`;
+  }
+  L.innerHTML=html;
+}
+function renderAll(){renderCtl();renderPage();renderLayer();renderBall()}
+
+document.getElementById('screen').addEventListener('click',e=>{
+  const t=e.target;
+  const s=t.closest('[data-sign]');if(s){sign(s.dataset.sign);return}
+  const p=t.closest('[data-pick]');if(p){S.overlay=null;renderAll();sign(p.dataset.pick);return}
+  if(t.closest('[data-form]')){S.overlay='form';renderAll();return}
+  if(t.closest('[data-retry]')){const it=S.overlay.fail;S.overlay=null;renderAll();sign(it.id==='land'?'land':it.id);return}
+  const c=t.closest('[data-close]');if(c&&(c===t||c.tagName==='BUTTON')){S.overlay=null;renderAll()}
+});
+document.getElementById('openForm').onclick=()=>{if(S.pg==='land')S.pg='my';S.overlay='form';renderAll()};
+
+function startCd(){clearInterval(cdTimer);if(S.pg!=='land'||S.ld!=='wait')return;
+  cdTimer=setInterval(()=>{if(S.countdown>0){S.countdown--;renderPage();}else clearInterval(cdTimer)},1000)}
+window.addEventListener('resize',renderBall);
+setScenario();renderAll();
+})();
+</script>
+</body>
+</html>
