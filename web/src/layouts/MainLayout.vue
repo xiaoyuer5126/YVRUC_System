@@ -119,6 +119,9 @@
     <!-- 平台公告：登录后第一次进平台时弹一次；点试运行水印也打开它 -->
     <AnnouncementDialog v-model="announcing" :title="announcement.title"
                         :body="announcement.body" :files="announcement.files" />
+    <!-- 手机上的签到悬浮球只在志愿者视角、窄屏挂；签到失败的弹窗各处共用 -->
+    <CheckinBall v-if="signing && narrow" />
+    <SignFailDialog v-if="signing" />
   </el-container>
 </template>
 
@@ -138,6 +141,9 @@ import FeedbackDialog from '../components/FeedbackDialog.vue'
 import LegalConsentDialog from '../components/LegalConsentDialog.vue'
 import LocaleSwitch from '../components/LocaleSwitch.vue'
 import ProfileDialog from '../components/ProfileDialog.vue'
+import CheckinBall from '../components/CheckinBall.vue'
+import SignFailDialog from '../components/SignFailDialog.vue'
+import { unwatchSignNow, watchSignNow } from '../composables/signNow'
 import SideMenu from '../components/SideMenu.vue'
 import TrialWatermark from '../components/TrialWatermark.vue'
 
@@ -291,6 +297,12 @@ onMounted(() => {
   afterConsent()
 })
 onUnmounted(() => clearInterval(timer))
+
+// 学生在志愿者视角下才有签到入口：悬浮球、首页「今天要参加的」都靠它
+const signing = computed(() => auth.user?.user_type === 'student' && volunteerView.value
+  && !mergedTo.value)
+watch(signing, on => (on ? watchSignNow() : unwatchSignNow()), { immediate: true })
+onUnmounted(unwatchSignNow)
 
 async function onCommand(cmd) {
   if (cmd === 'logout') {

@@ -10,7 +10,8 @@ import pytest
 from backend import config
 from backend.locks import CHECKIN_CODE_LEN
 from backend.models import (Activity, ActivityManager, CheckinRecord, CheckinTask,
-                            Enrollment, Position, Shift, User, now, uid)
+                            Enrollment, Position, Shift, User,
+                            new_checkin_token, now, uid)
 from conftest import mk_shift, upload_qr
 from conftest import ADMIN, login, student_row
 
@@ -1686,3 +1687,133 @@ def test_到场名单按状态再按签到时间排(client, admin, db, live_grou
     pos_of = order.index
     assert pos_of(people["早到"]) < pos_of(people["请假又来"]) < pos_of(people["晚到"])
     assert pos_of(people["早退乙"]) < pos_of(people["早退甲"])
+
+
+# ======================= 手机悬浮球：此刻能签什么 =======================
+#
+# 悬浮球、首页「今天要参加的」卡片、「我的报名」置顶的那一行都看
+# /api/me/checkin-now 与 checkin.action。它们说「能签」，点下去就得签得成；
+# 说「签不了」，签到接口也得挡回来。下面每条都拿真实的签到请求对一遍。
+
+def sign_now(client, h):
+    return client.get("/api/me/checkin-now", headers=h).json()
+
+
+def mine(client, h, g):
+    d = sign_now(client, h)
+    rows = [x for x in d["items"] if x["enrollment_id"] == row_of(client, h, g)["id"]]
+    return rows[0] if rows else None
+
+
+def test_悬浮球_码开着没签到就是签到(client, live_group):
+    _act, g, h, _token = live_group
+    it = mine(client, h, g)
+    assert it["action"] == "checkin" and it["method"] == "scan"
+    assert it["name"] == g.name and it["deadline"]
+    assert row_of(client, h, g)["checkin"]["action"] == "checkin"
+    # 今天有班：首页卡片里有这一行，码已经开了就不再写「几点开始签到」
+    today = [x for x in sign_now(client, h)["today"]
+             if x["enrollment_id"] == it["enrollment_id"]]
+    assert today and today[0]["action"] == "checkin" and today[0]["sign_from"] is None
+
+
+def test_悬浮球_签到后十分钟内是等待_之后才是签退(client, db, live_group):
+    """签到后球先隐藏（wait），保护窗过了才以签退出现；签退完就没了。"""
+    _act, g, h, token = live_group
+    assert client.post(f"/api/checkin/task/{token}", headers=h).json()["action"] == "checkin"
+
+    it = mine(client, h, g)
+    assert it["action"] == "wait" and it["checkout_from"]
+    assert row_of(client, h, g)["checkin"]["action"] == "wait"
+    # 和签到接口说的是同一件事：这时扫码会被挡回来
+    assert client.post(f"/api/checkin/task/{token}", headers=h).status_code == 409
+
+    _past_checkout_gap(db, g)
+    assert mine(client, h, g)["action"] == "checkout"
+    assert client.post(f"/api/checkin/task/{token}", headers=h).json()["action"] == "checkout"
+
+    assert mine(client, h, g) is None
+    assert row_of(client, h, g)["checkin"]["action"] is None
+    today = [x for x in sign_now(client, h)["today"] if x["checkout_at"]]
+    assert today, "签退之后首页卡片要写已签退"
+
+
+def test_悬浮球_过了时段或码关了就不出现(client, admin, db, live_group):
+    act, g, h, token = live_group
+    task = db.get(CheckinTask, task_id_of(client, admin, act))
+    task.valid_to = now() - timedelta(minutes=1)
+    db.commit()
+    assert mine(client, h, g) is None
+    assert client.post(f"/api/checkin/task/{token}", headers=h).status_code == 409
+
+    task.valid_to = now() + timedelta(hours=1)
+    task.valid_from = now() + timedelta(minutes=20)
+    db.commit()
+    assert mine(client, h, g) is None
+    today = [x for x in sign_now(client, h)["today"]
+             if x["enrollment_id"] == row_of(client, h, g)["id"]]
+    assert today[0]["sign_from"], "码还没开时首页卡片写几点开始签到"
+
+    task.valid_from = now() - timedelta(minutes=5)
+    task.active = False
+    db.commit()
+    assert mine(client, h, g) is None
+
+
+def test_悬浮球_封账的活动不出现(client, db, live_group):
+    act, g, h, token = live_group
+    assert mine(client, h, g) is not None
+    a = db.get(Activity, act.id)
+    a.hours_locked_at = now()
+    db.commit()
+    assert mine(client, h, g) is None
+    assert client.post(f"/api/checkin/task/{token}", headers=h).status_code == 409
+
+
+def test_悬浮球_定位岗位给定位且点了就能签(client, admin, live_group):
+    act, g, h, _token = live_group
+    mark_geo(client, admin, act)
+    it = mine(client, h, g)
+    assert it["method"] == "geo" and it["action"] == "checkin"
+    d = geo_post(client, h, it["enrollment_id"]).json()
+    assert d["action"] == "checkin"
+    assert mine(client, h, g)["action"] == "wait"
+
+
+def test_悬浮球_只看自己的报名(client, live_group, take_student):
+    _act, g, _h, _token = live_group
+    other = login(client, take_student())
+    d = sign_now(client, other)
+    assert all(x["activity_id"] != g.activity_id for x in d["items"] + d["today"])
+
+
+def test_悬浮球_别的岗位的码不算(client, admin, db, live_group):
+    """这一场只有别的岗位开了码：resolve_slot 会退到那张，但扫了只会被挡回来。"""
+    act, g, h, _token = live_group
+    for x in db.query(CheckinTask).filter(CheckinTask.shift_id == g.id):
+        x.active = False
+    other = Position(id=uid("p"), shift_id=g.id, name="别的岗位",
+                     location="集合点", quota=5, sort=1)
+    db.add(other)
+    db.flush()
+    db.add(CheckinTask(id=uid("ck"), activity_id=act.id, shift_id=g.id,
+                       period_id=g.sorted_periods()[0].id, position_id=other.id,
+                       mode="position", token=new_checkin_token(), active=True,
+                       created_by=admin_user_id(db)))
+    db.commit()
+    assert mine(client, h, g) is None
+
+
+def admin_user_id(db):
+    return db.query(User).filter(User.student_id == ADMIN).one().id
+
+
+def test_失败提示不再各自叫人找负责人(client, admin, live_group):
+    """补签那句由前端弹窗统一加在末尾，接口原话里不再重复。"""
+    act, g, h, _token = live_group
+    mark_geo(client, admin, act)
+    enr = row_of(client, h, g)["id"]
+    far = geo_post(client, h, enr, lat=LAT + 0.01).json()["detail"]
+    assert far.endswith("请到岗位上再签。") and "负责人" not in far
+    blur = geo_post(client, h, enr, accuracy=900).json()["detail"]
+    assert blur.endswith("请到空旷处或窗边重试。") and "负责人" not in blur
