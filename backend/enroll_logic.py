@@ -238,6 +238,33 @@ def same_activity_clashes(rows, target: Shift,
             and (g.id in manual or periods_overlap(g.periods, target.periods))]
 
 
+def my_clash_reasons(db: OrmSession, act: Activity, rows) -> dict[str, str]:
+    """详情页上这个人报不了的岗位：{场次 id: 一句原因}。
+
+    口径就是志愿者自己报名时的硬拦（same_activity_clashes + 手动设的冲突），
+    前端据此把「选中」「候补」灰掉，悬停或点一下说原因。不另算一套：页面上
+    灰着的，点了一定被拦；能点的，不会因为这一条被拦。rows 是 active_rows
+    查回来的报名。没有冲突的场次不进结果。
+    """
+    partners = partners_of(conflict_pairs(db, act.id))
+    out: dict[str, str] = {}
+    for g in act.shifts:
+        clashes = same_activity_clashes(rows, g, partners.get(g.id, frozenset()))
+        if clashes:
+            out[g.id] = clash_reason(dedupe_conflicts(clashes))
+    return out
+
+
+def clash_reason(clashes: list[dict]) -> str:
+    """灰按钮上的原因。手动设的冲突优先说：那几场不看时段，说「时间重叠」不对。"""
+    manual = [c for c in clashes if c.get("manual")]
+    picked = manual or clashes
+    names = "、".join(f"「{c['shift_name']}」" for c in picked[:3])
+    if manual:
+        return f"与您已报的{names}不能同时报名"
+    return f"与您已报的{names}时间重叠"
+
+
 # 冲突行末尾挂的状态：申请中、候补中、待确认转正各说各的。
 # 只有「已报名」不带尾巴——默认就是报上了，写了反而啰嗦。
 STATUS_TAIL = {"applied": "（申请中）", "waitlisted": "（候补中）",

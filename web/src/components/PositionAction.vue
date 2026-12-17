@@ -33,11 +33,20 @@
     <el-button v-else-if="s.eligible === false" size="small" disabled>{{ t('不符合条件') }}</el-button>
     <el-button v-else-if="ctx.paused.value || g.enroll_paused || s.enroll_paused"
                size="small" disabled>{{ t('报名暂停') }}</el-button>
+    <!-- 和本活动已报的岗位撞上（报名时会被拦）：文字照旧、灰着点不了。
+         电脑上悬停说原因；手机没有悬停，点一下弹出同一句。按钮本身禁用后收不到
+         点击，所以点击落在外面这层 span 上 -->
+    <el-tooltip v-else-if="ctx.openFor(g) && g.my_clash" :content="g.my_clash"
+                placement="top" :disabled="narrow">
+      <span class="pa-clash" data-test="clash" @click="narrow && ElMessage.info(g.my_clash)">
+        <el-button size="small" plain disabled>{{ enrollLabel }}</el-button>
+      </span>
+    </el-tooltip>
     <!-- 满员只能候补：橙色描边，和报上后「候补第 N 位」的标签同色，跟「选中」分得开 -->
     <el-button v-else-if="ctx.openFor(g)" size="small" plain
                :type="!s.is_placeholder && s.remaining <= 0 ? 'warning' : 'primary'"
                @click="ctx.doEnroll(g, s)">
-      {{ t(s.is_placeholder ? ctx.enrollText(g) : s.remaining > 0 ? '选中' : '候补') }}
+      {{ enrollLabel }}
     </el-button>
     <el-button v-else size="small" disabled>{{ ctx.closedText(g) }}</el-button>
   </div>
@@ -49,6 +58,8 @@
 
 <script setup>
 import { computed, inject } from 'vue'
+import { ElMessage } from 'element-plus'
+import { useNarrow } from '../composables/useNarrow'
 import { posName, t, tTags } from '../i18n'
 
 const props = defineProps({
@@ -57,6 +68,10 @@ const props = defineProps({
   showWhy: { type: Boolean, default: true },  // 桌面岗位表的「要求」列已经有提示
 })
 const ctx = inject('enrollCtx')
+const narrow = useNarrow()
+
+const enrollLabel = computed(() => t(props.s.is_placeholder ? ctx.enrollText(props.g)
+  : props.s.remaining > 0 ? '选中' : '候补'))
 
 const mine = computed(() => (props.g.my_enrollment
   && props.g.my_enrollment.position_id === props.s.id ? props.g.my_enrollment : null))
@@ -70,5 +85,7 @@ const takenText = computed(() => {
 <style scoped>
 .pa { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .pa-why { margin-top: 8px; font-size: 12px; color: #e6a23c; }
+.pa-clash { display: inline-flex; cursor: not-allowed; }
+.pa-clash .el-button { pointer-events: none; }
 .pa-queue { margin-top: 4px; font-size: 12px; color: #909399; }
 </style>

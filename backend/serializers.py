@@ -16,7 +16,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from . import library, pubcache, rules
 from .enroll_logic import (Occupancy, active_rows, reusable_answers, applies_to_shift, conflicts_among,
                            conflict_pairs, partners_of, shift_labels,
-                           dedupe_conflicts,
+                           dedupe_conflicts, my_clash_reasons,
                            enroll_deadline, group_leader_auto, group_leader_count,
                            group_leader_task, group_needs_leader, lock_at,
                            shift_counts, unmet_for_tags, waitlist_position)
@@ -247,6 +247,7 @@ def opens_in(act: Activity, t=None) -> int:
 #             manager / review_preview   路由里按人填
 #             subscribed          我订阅了报名开始提醒没有（广场卡片在路由里填）
 #   场次      my_enrollment       我的报名状态、候补名次、是否组长、确认期限
+#             my_clash            和我本活动已报的岗位冲突、报不了时的原因，没有为空
 #   培训/彩排 mine / my_enrollment_id / excused / excuse_reason
 #   岗位      eligible / ineligible_reason     按我的档案匹配条件
 #             group_qr            岗位群二维码，只给管理者
@@ -852,7 +853,12 @@ def _for_viewer(db: OrmSession, act: Activity, out: dict, user,
     # 表格里已标「已报名」，这里再列一遍只会让人以为报错了。
     # 列表里同一条报名只留一行：本活动有几个场次跟它压上，那也只是同一段报名。
     if user is not None:
-        rows = [r for r in active_rows(db, user) if r[2].id != act.id]
+        mine_all = active_rows(db, user)
+        # 本活动里和我已报的岗位撞上、报名时会被硬拦的岗位：按钮灰掉，说原因
+        reasons = my_clash_reasons(db, act, mine_all)
+        for g in out["shifts"]:
+            g["my_clash"] = reasons.get(g["id"], "")
+        rows = [r for r in mine_all if r[2].id != act.id]
         clashes: list[dict] = []
         for g in act.shifts:
             clashes += conflicts_among(rows, g)
