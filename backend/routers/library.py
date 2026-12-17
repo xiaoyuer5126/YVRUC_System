@@ -152,7 +152,7 @@ def volunteer_library(activity_id: str, db: OrmSession = Depends(db_session),
                       user: User = Depends(current_user)):
     act = _activity(db, activity_id)
     posts = _formal(db, act, user)
-    names = {o["id"]: o["name"] for o in lib.post_options(db, act.id)}
+    names = {o["id"]: o["label"] for o in lib.post_options(db, act.id)}
     rows = [a for a in lib.files_of(db, act.id) if lib.can_see(a, user.id, posts)]
     folders = lib.folders_of(db, act.id)
     by_id = {f.id: f for f in folders}
@@ -249,7 +249,7 @@ def staff_library(activity_id: str, db: OrmSession = Depends(db_session),
         lib.system_folder(db, act.id, k)
     db.commit()
     options = lib.post_options(db, act.id)
-    names = {o["id"]: o["name"] for o in options}
+    names = {o["id"]: o["label"] for o in options}
     rows = lib.files_of(db, act.id)
     users = _uploaders(db, rows)
     return {

@@ -24,6 +24,7 @@ import io
 import logging
 import re
 import shutil
+from collections import Counter
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -123,15 +124,24 @@ def audience(db: OrmSession, activity_id: str, visibility: str,
 
 def post_options(db: OrmSession, activity_id: str) -> list[dict]:
     """可见范围、上传范围里能选的岗位：服务岗位，统一分配的写「批名·岗位」。
-    「待分配」占位岗位不列：那上面的人还没有岗位，选它没有意义。"""
+    「待分配」占位岗位不列：那上面的人还没有岗位，选它没有意义。
+
+    每项带上时段 time_text；label 是卡片、提示条里怎么称呼它：岗位名在本活动里
+    有重名的，后面跟上时段，不然几个「物品组逸夫楼前」分不清是哪一班。"""
     rows = (db.query(Position, Shift)
             .join(Shift, Shift.id == Position.shift_id)
             .filter(Shift.activity_id == activity_id, Shift.kind == "service",
                     Position.is_placeholder.is_(False))
             .order_by(Shift.sort, Shift.id, Position.sort, Position.id).all())
-    return [{"id": p.id,
-             "name": f"{g.name}·{p.name}" if g.needs_assign() else p.name}
-            for p, g in rows]
+    out = [{"id": p.id,
+            "name": f"{g.name}·{p.name}" if g.needs_assign() else p.name,
+            "time_text": g.span_text()}
+           for p, g in rows]
+    count = Counter(o["name"] for o in out)
+    for o in out:
+        o["label"] = (f"{o['name']}（{o['time_text']}）" if count[o["name"]] > 1
+                      else o["name"])
+    return out
 
 
 def clean_posts(db: OrmSession, activity_id: str, posts) -> list[str]:

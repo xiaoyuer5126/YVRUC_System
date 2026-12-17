@@ -396,6 +396,34 @@ def test_上传设置只认本活动的岗位(client, admin, enrolled_activity):
     assert _staff_view(client, admin, act.id)["upload"]["on"] is False
 
 
+def test_岗位选项带时段_同名岗位的称呼带上时段(client, admin, db, enrolled_activity,
+                                    take_student):
+    """勾岗位的地方要分得清同名的几班：每个选项都带时段；卡片、提示条用的称呼
+    只有重名时才在后面跟上时段。"""
+    from backend.models import span_text
+    act, shift, a_user = enrolled_activity
+    first = shift.positions[0]
+    p1, _u1 = _second_post(db, act, take_student)
+    p2, _u2 = _second_post(db, act, take_student)
+    db.expire_all()
+    g1, g2 = db.get(Position, p1.id).shift, db.get(Position, p2.id).shift
+    assert g1.span_text() == span_text(g1.start_time, g1.end_time)
+
+    view = _staff_view(client, admin, act.id)
+    opts = {o["id"]: o for o in view["posts"]}
+    assert opts[first.id]["time_text"] == shift.span_text()
+    assert opts[first.id]["label"] == first.name
+    for p, g in ((p1, g1), (p2, g2)):
+        assert opts[p.id]["name"] == "检录"
+        assert opts[p.id]["time_text"] == g.span_text()
+        assert opts[p.id]["label"] == f"检录（{g.span_text()}）"
+        assert view["post_names"][p.id] == opts[p.id]["label"]
+    assert view["post_names"][first.id] == first.name
+
+    vol = _vol_view(client, login(client, a_user.student_id), act.id).json()
+    assert vol["post_names"][p1.id] == f"检录（{g1.span_text()}）"
+
+
 # ---------------------------------------------------------------- 通知
 
 def test_勾了通知只发给能看到的人(client, admin, db, enrolled_activity, take_student):
