@@ -1,3 +1,5 @@
+// 老浏览器补丁必须最先执行，见 polyfills.js
+import './polyfills'
 import { computed, createApp } from 'vue'
 import ElementPlus from 'element-plus'
 import 'element-plus/dist/index.css'
