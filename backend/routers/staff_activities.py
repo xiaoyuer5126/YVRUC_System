@@ -3300,6 +3300,11 @@ def remove_activity_manager(activity_id: str, user_id: str,
 
 # ======================= 志愿者通知 =======================
 
+class NotifyLink(BaseModel):
+    name: str = ""
+    url: str = ""
+
+
 class NotifyBody(BaseModel):
     # all 全部志愿者 / positions 指定岗位 / not_checked_in 指定岗位里还没到岗的
     scope: str = "all"
@@ -3308,6 +3313,37 @@ class NotifyBody(BaseModel):
     content: str
     need_ack: bool = False  # 要求志愿者点「我已知悉」
     file_ids: list[str] = Field(default_factory=list, max_length=5)  # 先经 notify-files 上传
+    links: list[NotifyLink] = Field(default_factory=list)
+
+
+NOTIFY_LINK_MAX = 5
+NOTIFY_LINK_NAME_MAX = 20
+NOTIFY_LINK_URL_MAX = 500
+_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.I)
+_HTTP_URL = re.compile(r"^https?://\S+$", re.I)
+
+
+def _notify_links(links: list[NotifyLink]) -> list[dict]:
+    """发通知带的链接：名称选填（不填叫「链接 N」），网址只收 http/https。
+
+    没写开头的补 https://：管理者常直接贴「wj.qq.com/…」。别的协议一律不收：
+    javascript: 之类在志愿者那边点开就是在他的浏览器里执行脚本。
+    """
+    if len(links) > NOTIFY_LINK_MAX:
+        raise HTTPException(400, f"链接最多 {NOTIFY_LINK_MAX} 个")
+    out = []
+    for i, link in enumerate(links, 1):
+        url, name = link.url.strip(), link.name.strip()
+        if not url:
+            raise HTTPException(400, f"请填写第 {i} 个链接的网址")
+        if not _SCHEME.match(url):
+            url = "https://" + url
+        if not _HTTP_URL.match(url) or len(url) > NOTIFY_LINK_URL_MAX:
+            raise HTTPException(400, f"第 {i} 个链接的网址需以 http:// 或 https:// 开头")
+        if len(name) > NOTIFY_LINK_NAME_MAX:
+            raise HTTPException(400, f"第 {i} 个链接的名称最多 {NOTIFY_LINK_NAME_MAX} 字")
+        out.append({"name": name or f"链接 {i}", "url": url})
+    return out
 
 
 def _notify_files(db: OrmSession, act: Activity, ids: list[str]) -> list[dict]:
@@ -3350,6 +3386,7 @@ def notify_volunteers(activity_id: str, body: NotifyBody,
         raise HTTPException(400, "请填写通知内容")
     if body.scope not in ("all", "positions", "not_checked_in"):
         raise HTTPException(400, "通知范围不合法")
+    links = _notify_links(body.links)
     rows = (db.query(Enrollment)
             .filter(Enrollment.activity_id == act.id,
                     Enrollment.status == "enrolled"))
@@ -3377,17 +3414,23 @@ def notify_volunteers(activity_id: str, body: NotifyBody,
         # 企业微信推送带不了文件，正文里说一声去平台下载
         content += (f"\n\n附件：{'、'.join(f['title'] for f in files)}"
                     "（请在平台「消息通知」里下载）")
+    # 企业微信卡片里的字点不了也选不中，推送只列链接名称，点开卡片进「消息通知」
+    # 去点（见 msgcenter._link_for）；站内消息卡片上每个链接一个按钮，不必再写一遍
+    push_suffix = (f"\n\n链接：{'、'.join(x['name'] for x in links)}"
+                   "（请点开本消息，在平台「消息通知」里打开）") if links else ""
     batch_id = uid("bat") if body.need_ack else None
     for u in users:
         msgcenter.send_user(db, u, "custom", title=title, content=content,
-                        data={"activity_id": act.id, "files": files},
-                        need_ack=body.need_ack, batch_id=batch_id)
+                        data={"activity_id": act.id, "files": files, "links": links},
+                        need_ack=body.need_ack, batch_id=batch_id,
+                        push_suffix=push_suffix)
     n = len(users)
     audit_log(db, actor=user, action="update", target_type="notify",
               target_id=act.id, target_label=act.title,
               activity_id=act.id,
               summary=f"向 {n} 位志愿者发送通知：{title}"
                       + (f"（附件 {len(files)} 个）" if files else "")
+                      + (f"（链接 {len(links)} 个）" if links else "")
                       + ("（要求签收）" if body.need_ack else ""))
     db.commit()
     return {"ok": True, "count": n, "batch_id": batch_id}
