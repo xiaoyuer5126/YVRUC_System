@@ -135,7 +135,7 @@ h1{font-size:22px;margin:0 0 4px}
 <body>
 <div class="wrap">
   <h1>签到悬浮球预览</h1>
-  <p class="sub">手机端可点的样子，数据是假的。左边切情况，中间点手机，右边是新文字、已定的和还要定的。12-17 按马霄宇的意见改过一版。</p>
+  <p class="sub">手机端可点的样子，数据是假的。左边切情况，中间点手机，右边是新文字、已定的和还要定的。12-17 按马霄宇的意见定稿。</p>
 
   <div class="grid">
     <!-- 控制 -->
@@ -144,7 +144,7 @@ h1{font-size:22px;margin:0 0 4px}
       <div class="ctl"><div class="lab">1. 现在能签什么</div>
         <div class="seg" id="sc"></div>
         <div class="hint" id="scHint"></div></div>
-      <div class="ctl"><div class="lab">2. 收起区怎么分（比一下）</div>
+      <div class="ctl"><div class="lab">2. 收起</div>
         <div class="seg" id="bm"></div>
         <div class="hint" id="bmHint"></div></div>
       <div class="ctl"><div class="lab">3. 点了之后的结果</div>
@@ -216,16 +216,9 @@ h1{font-size:22px;margin:0 0 4px}
       </div>
 
       <div class="panel">
-        <h2>还要你定</h2>
-        <ol class="dec">
-          <li><b>收起区怎么分。</b>左边「收起区怎么分」里两种切着比：加宽收起条（左边约 30 像素一整条算收起，点图标和文字都签）；只点图标签到（点球上其他地方都算收起）。我倾向加宽收起条，大多数人会点「签到 · 岗位名」那行字去签。</li>
-        </ol>
-      </div>
-
-      <div class="panel">
         <h2>已定（马霄宇，12-17）</h2>
         <ol>
-          <li>悬浮球放手机页面右侧中间，可收起；手机上每一页都显示，弹窗打开时隐藏；电脑上不放。</li>
+          <li>悬浮球放手机页面右侧中间，可收起：球左边约 30 像素一整条算收起，点图标和文字都算签；手机上每一页都显示，弹窗打开时隐藏；电脑上不放。</li>
           <li>签到后球隐藏，10 分钟后能签退了再显示签退。</li>
           <li>不做提醒落地页，提醒照旧跳「我的报名」。</li>
           <li>签到提醒发送时机不改（岗位开始前 30 分钟，和签到码默认开放同时）。</li>
@@ -241,6 +234,7 @@ h1{font-size:22px;margin:0 0 4px}
           <li>靠底的一条通栏：dpsk 的建议，马霄宇选了悬浮球。</li>
           <li>签到后球立刻变成签退：马霄宇要先显示已签到、球隐藏。</li>
           <li>球可拖动：马霄宇选了可收起。</li>
+          <li>只点图标才签、点别处都收起：多数人会点岗位名那行字去签，容易误收。马霄宇选了加宽收起条。</li>
           <li>提醒落地页：可签的一行已排最上、球也在，只多一个倒计时，不值得多一页。</li>
           <li>扫码岗位提示用微信扫：平台自己能在页面里开摄像头扫，不用跳出去。</li>
         </ol>
@@ -264,7 +258,7 @@ const SC={
   out:{name:'可签退',clock:'17:05',hint:'13:58 已签到，17:30 前可签退。',items:()=>[mk({id:'a',pos:'安检组教二门口',action:'out',method:'geo',inAt:'13:58'})]},
   multi:{name:'几个可选',clock:'17:05',hint:'音乐会要签退，献血服务要签到。',items:()=>[mk({id:'a',pos:'安检组教二门口',action:'out',method:'geo',inAt:'13:58'}),mk({id:'c',act:ACT2,pos:'献血引导组',action:'in',method:'geo',from:'16:30',to:'18:30',time:'17:00–18:00',place:'学生活动中心'})]},
 };
-const BM={collapse:{name:'加宽收起条',hint:'球左边整条竖边都算收起（约 30 像素宽），点图标和文字都算签到。收起后点小把手展开。'},icon:{name:'只点图标签到',hint:'只有点圆形图标才签到签退，点球上其他地方都算收起。收起后点小把手展开。'}};
+const BM={collapse:{name:'加宽收起条',hint:'球左边整条竖边都算收起（约 30 像素宽），点图标和文字都算签到。收起后点小把手展开。'}};
 const FM={ok:'成功',far:'离太远',early:'还没开',late:'已截止',perm:'没开定位权限',nofix:'取不到定位',timeout:'定位超时',acc:'误差太大'};
 const PG={home:'首页',my:'我的报名'};
 const HC={on:'显示',off:'不显示'};
