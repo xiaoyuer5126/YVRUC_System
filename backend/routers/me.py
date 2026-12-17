@@ -39,7 +39,8 @@ def valid_id_card(value: str) -> bool:
     return value[17] == ID_CARD_CHECK[total % 11]
 
 
-def _checkin_state(db: OrmSession, enr: Enrollment, g: Shift) -> dict:
+def _checkin_state(db: OrmSession, enr: Enrollment, g: Shift,
+                   act: Activity) -> dict:
     """这一行现在能不能签，只回状态、**不回码**。
 
     码要本人到现场扫出来——接口把码发给每个报名的人，「我的报名」里点一下
@@ -49,11 +50,12 @@ def _checkin_state(db: OrmSession, enr: Enrollment, g: Shift) -> dict:
     method：有坐标锚点就是 geo（点到场按钮、平台比距离），否则是 scan
     （调起扫一扫）。两条路都不能凭这个字段直接签成——见 routers/checkin.py。
     """
-    from .checkin import geo_anchor, resolve_task
+    from .checkin import geo_anchor, resolve_task, self_sign
 
     task = resolve_task(db, g, enr.position_id, enr.user_id)
     if task is None:
-        return {"state": "none", "method": "scan", "open": False}
+        return {"state": "none", "method": "scan", "open": False,
+                "action": None}
     method = "geo" if geo_anchor(db, task) else "scan"
     t = now()
     period = g.period_of(task.period_id)
@@ -66,7 +68,11 @@ def _checkin_state(db: OrmSession, enr: Enrollment, g: Shift) -> dict:
         state = "expired"
     else:
         state = "active"
+    # action：此刻点一下签得成什么（checkin / checkout / wait），和悬浮球同一份
+    # 判定（见 checkin.self_sign）；签不了是 None
+    sign = self_sign(db, enr, g, act, t)
     return {"state": state, "method": method, "open": state == "active",
+            "action": sign["action"] if sign else None,
             "from": iso_of(start), "to": iso_of(end),
             "period_id": period.id, "period_text": period.text()}
 
@@ -95,7 +101,7 @@ def _enrollment_row(db: OrmSession, enr: Enrollment) -> dict:
         task = None
         rec = next((r for r in period_recs
                     if period is not None and r.period_id == period.id), None)
-    ck = (_checkin_state(db, enr, g) if enr.status == "enrolled" else None)
+    ck = (_checkin_state(db, enr, g, act) if enr.status == "enrolled" else None)
     # 刚签完到的这段时间里点了「签退」也是白点：服务端十分钟内不认（防手滑，
     # 见 config.CHECKOUT_MIN_GAP_MINUTES），扫完码只会被挡回来。把「几点之后
     # 才能签退」一并给出，前端点下去就能当场说明白，不用先支使人去扫一遍。
@@ -186,6 +192,101 @@ def my_enrollments(db: OrmSession = Depends(db_session),
         if r.status != "cancelled":
             seen.add(r.shift_id)
         out.append(_enrollment_row(db, r))
+    return out
+
+
+def _sign_place(enr: Enrollment, g: Shift, act: Activity,
+                pos: Position | None) -> tuple[str, str]:
+    """（叫法, 地点）：统一分配的批次分到了岗位就写岗位名，否则写场次的叫法。"""
+    real = pos is not None and not pos.is_placeholder
+    name = pos.name if (real and g.needs_assign()) else g.volunteer_label()
+    place = pos.place() if real else (g.location or act.location or "")
+    return name, place
+
+
+@router.get("/checkin-now")
+def checkin_now(db: OrmSession = Depends(db_session),
+                user=Depends(current_user)):
+    """手机上的签到悬浮球和首页「今天要参加的」卡片：此刻能签什么、今天有哪几班。
+
+    items：此刻能签到、签退，或刚签到在等签退（action=wait）的那几行，判定与
+    签到接口共用 checkin.self_sign。today：今天有服务时段的报名，按开始时间排。
+    前端在打开页面、切回前台、以及这里给出的下一个时刻（可签退、截止、开始
+    签到）到了时才重取，不轮询。
+    """
+    from .checkin import _period_task, find_record, self_sign
+    from ..models import CheckinTask, ShiftPeriod
+
+    t = now()
+    day0 = t.replace(hour=0, minute=0, second=0, microsecond=0)
+    day1 = day0 + timedelta(days=1)
+    enrs = (db.query(Enrollment)
+            .filter(Enrollment.user_id == user.id,
+                    Enrollment.status == "enrolled").all())
+    ids = [e.shift_id for e in enrs]
+    out = {"items": [], "today": [],
+           "server_time": t.isoformat(timespec="seconds")}
+    if not ids:
+        return out
+    # 只看此刻有码开着的、今天有班的场次：报名记录攒了几年，逐条算太浪费
+    open_ids = {x for (x,) in db.query(CheckinTask.shift_id).filter(
+        CheckinTask.shift_id.in_(ids), CheckinTask.active.is_(True),
+        (CheckinTask.valid_to.is_(None)) | (CheckinTask.valid_to >= t))}
+    today_ids = {x for (x,) in db.query(ShiftPeriod.shift_id).filter(
+        ShiftPeriod.shift_id.in_(ids), ShiftPeriod.start_time < day1,
+        ShiftPeriod.end_time > day0)}
+
+    for enr in enrs:
+        if enr.shift_id not in open_ids | today_ids:
+            continue
+        g = db.get(Shift, enr.shift_id)
+        act = db.get(Activity, enr.activity_id)
+        if g is None or act is None:
+            continue
+        pos = db.get(Position, enr.position_id) if enr.position_id else None
+        name, place = _sign_place(enr, g, act, pos)
+        sign = self_sign(db, enr, g, act, t)
+        base = {"enrollment_id": enr.id, "activity_id": act.id,
+                "activity_title": act.title, "name": name, "place": place}
+        if sign is not None:
+            p = sign["period"]
+            rec = sign["record"]
+            out["items"].append({
+                **base, "action": sign["action"], "method": sign["method"],
+                "time": f"{p.start_time:%H:%M}-{p.end_time:%H:%M}",
+                "deadline": iso(sign["end"]),
+                "checkin_at": iso(rec.checkin_at) if rec else None,
+                "checkout_from": iso(sign["checkout_from"])})
+        if enr.shift_id not in today_ids or (g.is_attached() and enr.excused):
+            continue
+        todays = [p for p in g.sorted_periods()
+                  if p.start_time < day1 and p.end_time > day0]
+        if sign is not None and sign["period"] in todays:
+            period = sign["period"]
+        else:
+            period = next((p for p in todays if p.end_time > t), todays[-1])
+        task = _period_task(db, g, period, enr.position_id)
+        if task is not None and task.position_id not in (None, enr.position_id):
+            task = None
+        rec = (sign["record"] if sign is not None and sign["period"] is period
+               else find_record(db, enr.user_id, g, task) if task is not None
+               else None)
+        if rec is not None and not g.flexible_time and rec.period_id != period.id:
+            rec = None
+        start = task.window(period)[0] if task is not None else None
+        out["today"].append({
+            **base, "start_time": iso(period.start_time),
+            "time": f"{period.start_time:%H:%M}-{period.end_time:%H:%M}",
+            "action": (sign["action"] if sign is not None
+                       and sign["period"] is period else None),
+            "method": (sign["method"] if sign is not None else None),
+            # 码还没到可签时段：卡片上写「13:30 开始签到」
+            "sign_from": iso(start) if start is not None and start > t else None,
+            "checkin_at": iso(rec.checkin_at) if rec else None,
+            "checkout_at": iso(rec.checkout_at) if rec and rec.checkout_at else None,
+            "checkout_from": (iso(sign["checkout_from"]) if sign is not None
+                              and sign["period"] is period else None)})
+    out["today"].sort(key=lambda x: x["start_time"])
     return out
 
 

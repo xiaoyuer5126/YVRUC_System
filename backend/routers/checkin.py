@@ -419,6 +419,51 @@ def _apply_checkin(db: OrmSession, task: CheckinTask, act: Activity, g: Shift,
             "time": t.isoformat(timespec="minutes")}
 
 
+def self_sign(db: OrmSession, enr: Enrollment, g: Shift, act: Activity,
+              t: datetime | None = None) -> dict | None:
+    """本人此刻自己点一下能签什么：签到、签退，还是刚签到、要等一会儿才能签退。
+
+    「我的报名」里那一行亮不亮、悬浮球出不出来、首页卡片上放不放按钮，都看
+    这里；判定和 _apply_checkin 逐条对上（封账、码开没开、在不在可签时段、
+    岗位对不对、有没有记录、十分钟那道窗）。前端另算一套的话，就会出现「球
+    亮着、点了却被挡回来」。
+
+    返回 None 表示现在什么都签不了；否则 {"action": checkin / checkout / wait,
+    "method": geo / scan, "task", "period", "start", "end", "record",
+    "checkout_from"}。wait 是刚签到、还在保护窗里，checkout_from 是几点起能签退。
+    """
+    if enr.status != "enrolled":
+        return None
+    if act.hours_locked() or hours_flow.pending_lock(db, act.id) is not None:
+        return None
+    t = t or now()
+    period, task = resolve_slot(db, g, enr.position_id, enr.user_id, t)
+    if task is None or period is None or not task.active:
+        return None
+    # resolve_slot 找不到本岗位的码、也没有整场统一码时会退到别的岗位那张，
+    # 那张扫了只会被「这是别的岗位的签到码」挡回来
+    if task.position_id is not None and task.position_id != enr.position_id:
+        return None
+    start, end = task.window(period)
+    if not (start <= t <= end):
+        return None
+    rec = find_record(db, enr.user_id, g, task)
+    if rec is not None and rec.checkout_at:
+        return None
+    action, checkout_from = "checkin", None
+    if rec is not None:
+        checkout_from = rec.checkin_at + timedelta(
+            minutes=config.CHECKOUT_MIN_GAP_MINUTES)
+        action = "wait" if t < checkout_from else "checkout"
+        # 等到能签退时码已经过了截止，这一轮就签不了退了
+        if action == "wait" and checkout_from > end:
+            return None
+    return {"action": action,
+            "method": "geo" if geo_anchor(db, task) else "scan",
+            "task": task, "period": period, "start": start, "end": end,
+            "record": rec, "checkout_from": checkout_from}
+
+
 @router.get("/task/{token}")
 def task_info(token: str, db: OrmSession = Depends(db_session),
               user: User = Depends(current_user)):
@@ -543,14 +588,13 @@ def geo_checkin(enrollment_id: str, body: GeoBody,
         raise HTTPException(
             409, f"手机定位误差约 {round(body.accuracy)} 米，比签到范围"
                  f"（{geo.radius_m} 米）还大，证明不了您在现场。"
-                 f"请到空旷处或窗边重试；仍无法获取定位，请联系负责人手动补签")
+                 f"请到空旷处或窗边重试。")
 
     dist = _distance_m(body.lat, body.lng, geo.lat, geo.lng)
     if dist > geo.radius_m:
         raise HTTPException(
             409, f"您距签到点约 {round(dist)} 米，超出签到范围"
-                 f"（{geo.radius_m} 米）。请到岗位上再签，"
-                 f"或联系负责人核对")
+                 f"（{geo.radius_m} 米）。请到岗位上再签。")
 
     d = _apply_checkin(db, task, act, g, user, method="geo",
                        note=f"（距签到点约 {round(dist)} 米）")
