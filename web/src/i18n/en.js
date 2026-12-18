@@ -665,6 +665,11 @@ export default {
   '未签到': 'Not checked in',
   '已签到 {0} 次': 'Checked in {0}×',
   '签退 {0}': 'Out {0}',
+  '签到 {0}': 'In {0}',
+  '自动签退 {0}': 'Auto out {0}',
+  '按时段计时': 'Hours by schedule',
+  '共签到 {0} 次': 'Checked in {0} times',
+  '{0} 起可签退': 'Check-out from {0}',
   '已报名': 'Signed up',
 
   // —— 刷新条 ——
@@ -847,6 +852,7 @@ export default {
   '报名成功': 'Signed up',
   '进入候补': 'Waitlisted',
   '候补转正': 'Spot offered',
+  '转正成功': 'Spot confirmed',
   '录取通知': 'Selected',
   '报名结果': 'Application result',
   '岗位分配': 'Position assigned',

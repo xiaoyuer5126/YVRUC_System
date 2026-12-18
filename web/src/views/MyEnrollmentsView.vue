@@ -23,17 +23,8 @@
           </el-tag>
           {{ row.shift.display_name }} · {{ tTime(row.shift.time_text) }}
         </div>
-        <div v-if="(row.shift.periods || []).length > 1 && row.status === 'enrolled'"
-             class="dim">
-          <el-tag v-for="p in row.shift.periods" :key="p.id" size="small" effect="plain"
-                  :type="p.checked_out ? 'success' : p.checked_in ? 'warning' : 'info'"
-                  style="margin:0 4px 4px 0">
-            {{ tTime(p.text) }} · {{ t(p.checked_out ? '已签退' : p.checked_in ? '已签到' : '未签到') }}
-          </el-tag>
-        </div>
-        <div v-if="row.shift.attached" class="dim">{{ t('随岗位的报名产生') }}
-          <el-tag v-if="row.excused" size="small" type="info" effect="plain">{{ t('已请假') }}</el-tag>
-        </div>
+        <!-- 请假写在签到那一块（「已请假」） -->
+        <div v-if="row.shift.attached" class="dim">{{ t('随岗位的报名产生') }}</div>
         <div v-if="row.position" class="mob-line">
           <!-- 普通岗位的名字已经写在上面那行；统一分配才另外写分到了哪个岗位 -->
           <el-tag v-if="row.shift.needs_assign" size="small" effect="plain">{{ row.position.is_placeholder ? t('待分配') : row.position.name }}</el-tag>
@@ -57,10 +48,11 @@
                        @click="toggleReassign(row)">{{ t('修改') }}</el-button>
           </template>
           <span v-else class="dim">—</span>
-          <template v-if="row.status === 'enrolled'">
-            <span class="dim" style="margin-left:12px">{{ t('签到：') }}</span>
-            <CheckinStatusTag :row="row" />
-          </template>
+        </div>
+        <!-- 签到情况单独成块：一行签到、一行签退；多时段的逐段一行 -->
+        <div v-if="row.status === 'enrolled'" class="mob-checkin">
+          <PeriodCheckinLines v-if="multiPeriod(row)" :periods="row.shift.periods" :mode="row.shift.hours_mode" />
+          <CheckinLines v-else :row="row" />
         </div>
         <div v-if="waitText(row)" class="wait-line">{{ waitText(row) }}</div>
         <el-button v-if="hot(row)" class="hot-btn" :loading="signNow.busy"
@@ -105,18 +97,7 @@
             {{ t(row.shift.kind_label) }}
           </el-tag>
           {{ row.shift.display_name }}{{ t('（{0}）', [tTime(row.shift.time_text)]) }}
-          <div v-if="row.shift.attached" class="dim">{{ t('随岗位的报名产生') }}
-            <el-tag v-if="row.excused" size="small" type="info" effect="plain">{{ t('已请假') }}</el-tag>
-          </div>
-          <!-- 有几个时段的岗位：逐段列出签到状态，宽屏窄屏一样 -->
-          <div v-if="(row.shift.periods || []).length > 1 && row.status === 'enrolled'"
-               class="dim">
-            <el-tag v-for="p in row.shift.periods" :key="p.id" size="small" effect="plain"
-                    :type="p.checked_out ? 'success' : p.checked_in ? 'warning' : 'info'"
-                    style="margin:4px 4px 0 0">
-              {{ tTime(p.text) }} · {{ t(p.checked_out ? '已签退' : p.checked_in ? '已签到' : '未签到') }}
-            </el-tag>
-          </div>
+          <div v-if="row.shift.attached" class="dim">{{ t('随岗位的报名产生') }}</div>
           <div v-if="row.position">
             <!-- 普通岗位的名字已经写在上面那行；统一分配才另外写分到了哪个岗位 -->
           <el-tag v-if="row.shift.needs_assign" size="small" effect="plain">{{ row.position.is_placeholder ? t('待分配') : row.position.name }}</el-tag>
@@ -154,9 +135,12 @@
           <el-tag v-if="row.status === 'enrolled' && row.list_locked" size="small" type="info">{{ t('名单已确认') }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column :label="t('签到')" width="120">
+      <el-table-column :label="t('签到')" width="150">
         <template #default="{ row }">
-          <CheckinStatusTag v-if="row.status === 'enrolled'" :row="row" />
+          <template v-if="row.status === 'enrolled'">
+            <PeriodCheckinLines v-if="multiPeriod(row)" :periods="row.shift.periods" :mode="row.shift.hours_mode" />
+            <CheckinLines v-else :row="row" />
+          </template>
           <span v-else class="dim">—</span>
           <div v-if="waitText(row)" class="dim">{{ waitText(row) }}</div>
         </template>
@@ -235,7 +219,8 @@ import { api } from '../api'
 import { geoSign, hhmm, refreshSignNow, signButtonText, signNow } from '../composables/signNow'
 import { useNarrow } from '../composables/useNarrow'
 import EnrollStatusTag from '../components/EnrollStatusTag.vue'
-import CheckinStatusTag from '../components/CheckinStatusTag.vue'
+import CheckinLines from '../components/CheckinLines.vue'
+import PeriodCheckinLines from '../components/PeriodCheckinLines.vue'
 import GroupQrDialog from '../components/GroupQrDialog.vue'
 import ScanCheckinDialog from '../components/ScanCheckinDialog.vue'
 import DataCards from '../components/DataCards.vue'
@@ -271,12 +256,15 @@ const isCheckout = row => actionOf(row) === 'checkout'
 /** 手机上通栏的那个按钮：定位签到 / 定位签退 / 扫码签到 / 扫码签退 */
 const hotButtonText = row => signButtonText({ action: actionOf(row), method: row.checkin?.method })
 
-/** 刚签到、还签不了退：「13:52 已签到，14:02 起可签退」，不放按钮。
+/** 刚签到、还签不了退：「14:02 起可签退」，不放按钮。签到时间上面那行已经写了。
  *  服务端十分钟内不认签退（防手滑，见 config.CHECKOUT_MIN_GAP_MINUTES）。 */
 function waitText(row) {
   if (actionOf(row) !== 'wait') return ''
-  return t('{0} 已签到，{1} 起可签退', [hhmm(row.checkin_at), hhmm(row.checkin?.checkout_from)])
+  return t('{0} 起可签退', [hhmm(row.checkin?.checkout_from)])
 }
+
+// 有几个时段的岗位：签到情况逐段一行
+const multiPeriod = row => (row.shift.periods || []).length > 1 && !row.shift.flexible_time
 
 // 能签的排最上，等着签退的其次，其余照接口给的顺序
 const rank = row => (hot(row) ? 0 : actionOf(row) === 'wait' ? 1 : 2)
@@ -399,6 +387,7 @@ async function cancel(row) {
 .hot-label { font-size: 12px; font-weight: 600; color: var(--el-color-primary); margin-bottom: 4px; }
 .row-hot.out .hot-label { color: var(--el-color-warning-dark-2); }
 .hot-btn { width: 100%; margin-top: 12px; font-weight: 600; }
+.mob-checkin { margin-top: 6px; }
 .wait-line { margin-top: 8px; font-size: 13px; color: var(--el-color-success); }
 .checkout-time {
   font-size: 11px;

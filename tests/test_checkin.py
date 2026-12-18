@@ -934,6 +934,31 @@ def test_码过期后没签退按场次结束记并待核(client, admin, db, liv
     assert r.status_code == 400 and "待核" in r.json()["detail"]
 
 
+def test_我的报名的签退状态和算时长同一条规则(client, admin, db, live_group):
+    """「我的报名」一行签到、一行签退（2026-12-18 负责人定）：码还开着是 open
+    （未签退）；码过期签不了了是 auto，按场次结束兜底，和时长那边的
+    auto_checkout 说的是同一件事；补签退之后是 done。"""
+    act, g, h, token = live_group
+    assert row_of(client, h, g)["checkout_state"] == ""      # 还没签到
+    client.post(f"/api/checkin/task/{token}", headers=h)
+    r = row_of(client, h, g)
+    assert r["checkout_state"] == "open" and r["auto_checkout_at"] is None
+    assert r["checkin_at"]
+
+    tid = task_id_of(client, admin, act)
+    _expire(client, admin, tid)
+    vol = _vol(db, g)
+    r = row_of(client, h, g)
+    assert _hours_row(client, admin, act, vol.id)["auto_checkout"] is True
+    assert r["checkout_state"] == "auto"
+    assert r["auto_checkout_at"][11:16] == f"{g.end_time:%H:%M}"
+
+    client.post(f"/api/staff/checkin-tasks/{tid}/batch", headers=admin,
+                json={"action": "checkout", "student_ids": [vol.student_id]})
+    r = row_of(client, h, g)
+    assert r["checkout_state"] == "done" and r["checkout_at"]
+
+
 def test_码过期后不能自己签退(client, admin, db, live_group):
     act, g, h, token = live_group
     client.post(f"/api/checkin/task/{token}", headers=h)

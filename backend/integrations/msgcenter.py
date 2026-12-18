@@ -71,6 +71,12 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "候补转正待确认｜{activity}",
         "「{activity}」· {shift} 有名额释放，您已按候补顺序转正！\n"
         "请在 {deadline} 前确认；逾期未确认，名额将顺延至下一位。"),
+    # 本人点了「确认转正」：岗位在候补时就定了（一岗一场），所以不叫「分配」，
+    # 正文照报名成功写——对他来说这就是报上名了
+    "waitlist_confirmed": (
+        "候补转正成功｜{activity}",
+        "您已确认候补转正，成功报名「{activity}」· {shift}。\n时间：{time}\n{detail}"
+        "\n\n如无法参加，请尽早退选；名单确认后退出将被记录。"),
     "assignment": (
         "岗位分配通知｜{activity}",
         "您在「{activity}」· {shift} 的岗位已确定：\n"
@@ -163,6 +169,7 @@ TEMPLATE_LABELS: dict[str, str] = {
     "application_accepted": "录取通知",
     "application_rejected": "未录取",
     "waitlist_promoted": "候补转正待确认",
+    "waitlist_confirmed": "候补转正成功",
     "assignment": "岗位分配",
     "position_moved": "岗位调整",
     "position_group_qr": "岗位群",
@@ -190,6 +197,7 @@ TEMPLATE_PAGE: dict[str, str] = {
     "waitlist_queued": "/my",
     "waitlist_closed": "/my",
     "waitlist_promoted": "/my",
+    "waitlist_confirmed": "/my",
     "application_accepted": "/my",
     "application_rejected": "/my",
     "assignment": "/my",

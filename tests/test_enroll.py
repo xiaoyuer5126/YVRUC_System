@@ -11,7 +11,7 @@ from backend.main import app
 from backend.models import Enrollment, Position, Shift, now, uid
 from conftest import set_shift_time
 from conftest import mk_shift
-from conftest import POSITION_TEXT, editing, login, mk_post, student_row
+from conftest import POSITION_TEXT, editing, inbox, login, mk_post, student_row
 
 
 def enroll(client, headers, act, g, **body):
@@ -196,6 +196,28 @@ def test_normal_cancel_promotes_waitlist_head(client, db, open_group,
     assert db.get(Enrollment, wl_id).status == "pending_confirm"
     assert client.post(f"/api/activities/enrollments/{wl_id}/confirm-promotion",
                        headers=h2).status_code == 200
+
+
+def test_确认转正后发候补转正成功_不发岗位分配(client, db, open_group, take_student):
+    """确认转正发「候补转正成功」，正文像报名成功；不再发「岗位分配通知」——
+    岗位候补时就定了，那个标题让人以为是负责人排的（2026-12-18 负责人定）。"""
+    act, g = open_group(1)
+    h1 = login(client, take_student())
+    sid2 = take_student()
+    h2 = login(client, sid2)
+    enr_id = enroll(client, h1, act, g).json()["enrollment_id"]
+    wl_id = enroll(client, h2, act, g).json()["enrollment_id"]
+    client.delete(f"/api/activities/enrollments/{enr_id}", headers=h1)
+    assert client.post(f"/api/activities/enrollments/{wl_id}/confirm-promotion",
+                       headers=h2).status_code == 200
+
+    assert inbox(db, sid2, "岗位分配通知") == []
+    [note] = inbox(db, sid2, "候补转正成功")
+    assert note.template_key == "waitlist_confirmed"
+    assert note.title == f"候补转正成功｜{act.title}"
+    assert f"您已确认候补转正，成功报名「{act.title}」" in note.content
+    assert "时间：" in note.content and "名单确认后退出将被记录" in note.content
+    assert "{" not in note.content
 
 
 def test_候补也按本人勾的调剂意愿(client, db, open_group, take_student):
