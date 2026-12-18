@@ -170,6 +170,42 @@ def test_培训改参加范围_圈进来和移出去的人各收一句(client, a
                    for log in detail["change_logs"] for c in log["changes"])
 
 
+def test_同一次调整里圈进来又不用去了_不发需要参加(client, admin, db,
+                                       enrolled_activity, take_student):
+    """改范围那一刻记下的名单，到保存发布时可能已经不对：范围又改了回去、
+    人被调去了别的岗位。按调整前后比，兜一圈回到原样的什么都不说。"""
+    act, shift, u = enrolled_activity
+    pos = shift.positions[0]
+    pos2, v = _second_position(db, act, shift, take_student)
+    pos3, _w = _second_position(db, act, shift, take_student, name="安检")
+    with editing(client, admin, act.id):
+        tid = _training(client, admin, act, [pos.id])
+    _clear(db, u, v)
+
+    # 范围圈进 v 的岗位又改回去
+    with editing(client, admin, act.id):
+        for scope in ([pos.id, pos2.id], [pos.id]):
+            r = client.patch(f"/api/staff/shifts/{tid}", headers=admin,
+                             json={"applies_to_positions": scope})
+            assert r.status_code == 200, r.text
+    assert not any("培训" in n.content for n in _changed(db, v.id, act))
+    assert not any("培训" in n.content for n in _changed(db, u.id, act))
+
+    # 圈进 v 的岗位后，又把 v 调到了不用去培训的岗位
+    _clear(db, u, v)
+    enr = (db.query(Enrollment)
+           .filter(Enrollment.user_id == v.id, Enrollment.position_id == pos2.id).one())
+    with editing(client, admin, act.id):
+        r = client.patch(f"/api/staff/shifts/{tid}", headers=admin,
+                         json={"applies_to_positions": [pos.id, pos2.id]})
+        assert r.status_code == 200, r.text
+        r = client.post(f"/api/staff/enrollments/{enr.id}/move", headers=admin,
+                        json={"position_id": pos3.id, "force": True,
+                              "confirm_conflict": True})
+        assert r.status_code == 200, r.text
+    assert not any("需要参加" in n.content for n in _changed(db, v.id, act))
+
+
 def test_培训名称不发_备注照发(client, admin, db, enrolled_activity):
     act, _shift, u = enrolled_activity
     with editing(client, admin, act.id):
