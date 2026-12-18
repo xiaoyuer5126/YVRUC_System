@@ -130,24 +130,49 @@ def _enrolled(db: OrmSession, col, key, *, leaders: bool = False) -> set[str]:
     return {r[0] for r in q.all()}
 
 
-def _training_lines(act: Activity, g: Shift | None,
-                    row: AuditLog) -> dict[str, str]:
-    """培训/彩排改了参加范围：新圈进来的人和被移出的人各一句。"""
+def _was_in(rows: list[AuditLog]) -> dict[tuple[str, str], bool]:
+    """这次调整开始前，各人在不在各场培训/彩排里：{(场次, 人): 在不在}。
+
+    看他在这段留痕里第一次出现是被圈进来（原来不在）还是被移出去（原来在）。
+    """
+    out: dict[tuple[str, str], bool] = {}
+    for row in rows:
+        if row.target_type != "group":
+            continue
+        for field, was in ((JOINED_FIELD, False), (LEFT_FIELD, True)):
+            for uid_ in _ids(row, field):
+                out.setdefault((row.target_id, uid_), was)
+    return out
+
+
+def _training_lines(db: OrmSession, act: Activity, g: Shift | None,
+                    row: AuditLog,
+                    was_in: dict[tuple[str, str], bool]) -> dict[str, str]:
+    """培训/彩排改了参加范围：新圈进来的人和被移出的人各一句。
+
+    名单是改范围那一刻记下的，通知要等保存发布才发：中间他可能被调去别的岗位、
+    岗位被删、范围又改了回去。所以拿调整前（was_in，见 _was_in）和此刻比：
+    原来不在、现在在的才说「需要参加」，原来在、现在不在的才说「不用参加了」，
+    兜了一圈回到原样的什么都不说。"""
     if g is None:
         return {}
+    now_in = _enrolled(db, Enrollment.shift_id, g.id)
     out = {}
     word, name = g.kind_label(), g.name
     where = g.location or act.location
     detail = "，".join(x for x in (g.span_text(), where) if x)
-    for uid_ in _ids(row, JOINED_FIELD):
-        out[uid_] = f"需要参加{word}「{name}」" + (f"（{detail}）" if detail else "")
-    for uid_ in _ids(row, LEFT_FIELD):
-        out[uid_] = f"不用参加{word}「{name}」了"
+    for uid_ in _ids(row, JOINED_FIELD) | _ids(row, LEFT_FIELD):
+        was = was_in.get((g.id, uid_), uid_ in _ids(row, LEFT_FIELD))
+        if not was and uid_ in now_in:
+            out[uid_] = f"需要参加{word}「{name}」" + (f"（{detail}）" if detail else "")
+        elif was and uid_ not in now_in:
+            out[uid_] = f"不用参加{word}「{name}」了"
     return out
 
 
 def _row_lines(db: OrmSession, act: Activity, row: AuditLog,
-               everyone: set[str]) -> dict[str, list[str]]:
+               everyone: set[str],
+               was_in: dict[tuple[str, str], bool]) -> dict[str, list[str]]:
     """一条留痕在通知里给谁念哪几句：{user_id: [句子]}。
 
     岗位的改动告诉这个岗位的人，场次的改动告诉这一场的人，活动信息的改动
@@ -211,7 +236,7 @@ def _row_lines(db: OrmSession, act: Activity, row: AuditLog,
             out.setdefault(uid_, []).append(_where(act, row) + "："
                                             + change_text(mine))
     if kind == "training":
-        for uid_, line in _training_lines(act, g, row).items():
+        for uid_, line in _training_lines(db, act, g, row, was_in).items():
             out.setdefault(uid_, []).append(line)
     return out
 
@@ -235,8 +260,9 @@ def notify_edit_changes(db: OrmSession, act: Activity, since: datetime) -> int:
                 .filter(Enrollment.activity_id == act.id,
                         Enrollment.status.in_(ENROLLED)).distinct().all()}
     lines: dict[str, list[str]] = {}
+    was_in = _was_in(rows)
     for row in rows:
-        for uid_, said in _row_lines(db, act, row, everyone).items():
+        for uid_, said in _row_lines(db, act, row, everyone, was_in).items():
             mine = lines.setdefault(uid_, [])
             for line in said:
                 if line not in mine:

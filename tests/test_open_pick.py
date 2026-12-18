@@ -292,6 +292,18 @@ def test_圈着待分配的题换成圈这一场的岗位(client, admin, db, pub
     assert db.get(FormQuestion, other.id).applies_to_positions == ["p_elsewhere"]
 
 
+def test_单岗位批次开放选岗_圈着待分配的培训改圈这个岗位(client, admin, db, published):
+    """只有一个岗位时「待分配」退场是删 1 补 1，个数不变：培训范围照样要改写，
+    不然还圈着已删的「待分配」，谁也叫不到。"""
+    aid, g = published
+    holder_id = g.placeholder().id
+    a = _position(client, admin, aid, g, "甲", 2)
+    training = _training(client, admin, aid, [holder_id])
+    assert _open(client, admin, g).status_code == 200
+    db.expire_all()
+    assert db.get(Shift, training).applies_to_positions == [a]
+
+
 def test_同一批统一分配里岗位不能重名(client, admin, published):
     """导入排班按岗位名对应，同一批里两个同名岗位就认不出是哪一个。"""
     aid, g = published

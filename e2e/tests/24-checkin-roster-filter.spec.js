@@ -1,4 +1,4 @@
-// 签到管理的到场名单：按状态、姓名学号手机号筛选；补签输入框输名字弹出候选，选中后填上这个人。
+// 签到管理的到场名单：按状态、姓名学号手机号筛选（在后端筛）；补签输入框输名字弹出候选，选中后填上这个人。
 import { test, expect, login, ADMIN_ID, activityId } from '../lib.js'
 
 const SPORT = '校运动会开幕式志愿服务'
@@ -33,8 +33,9 @@ test('到场名单可筛选，补签输入姓名弹出候选', async ({ asUser }
   // 状态筛选：选「已请假」后名单里只剩已请假的人（演示数据里可能一个都没有）
   await list.locator('.el-select').filter({ hasText: '全部状态' }).click()
   await page.locator('.el-select-dropdown__item:visible').filter({ hasText: '已请假' }).click()
+  // 筛选在后端做，选完要等名单重拉：断言会一直重试到只剩已请假的人
   const left = list.locator('.el-table__body tr:visible')
-  for (const t of await left.allInnerTexts()) expect(t).toContain('已请假')
+  await expect(left.filter({ hasNotText: '已请假' })).toHaveCount(0)
 
   // 补签：输入姓名弹出候选，候选里有学号和岗位；选中后输入框里是「姓名（学号）」
   const pick = list.getByPlaceholder('输入姓名、学号或手机号')

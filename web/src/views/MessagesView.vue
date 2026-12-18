@@ -23,8 +23,9 @@
           <b class="msg-title">{{ n.title }}</b>
           <span class="dim time">{{ fmtDT(n.created_at) }}</span>
         </div>
-        <!-- 正文里的网址变成可点的链接；拼成片段渲染，不把正文当 HTML -->
-        <p class="content" style="white-space:pre-wrap"><template v-for="(seg, i) in splitUrls(n.content)" :key="i"><a v-if="seg.url" :href="seg.url" target="_blank" rel="noopener noreferrer" @click.stop>{{ seg.text }}</a><template v-else>{{ seg.text }}</template></template></p>
+        <!-- 管理者自己写的正文（data.linkify）里的网址变成可点的链接；别的通知正文里
+             混着志愿者写的字，网址只显示不可点。拼成片段渲染，不把正文当 HTML -->
+        <p class="content" style="white-space:pre-wrap"><template v-for="(seg, i) in bodySegments(n)" :key="i"><a v-if="seg.url" :href="seg.url" target="_blank" rel="noopener noreferrer" @click.stop>{{ seg.text }}</a><template v-else>{{ seg.text }}</template></template></p>
         <!-- 管理者发通知带的链接：企业微信卡片里点不了，在这里打开或复制 -->
         <div v-if="safeLinks(n).length" class="links" @click.stop>
           <div v-for="(l, i) in safeLinks(n)" :key="i" class="lk">
@@ -83,6 +84,12 @@ async function openMessage(n) {
       .catch(() => { n.read = false })
   }
   if (n.page && !picking) router.push(n.page)
+}
+
+// 只有管理者自己写的正文才把网址变成链接（后端发通知时打 data.linkify）：
+// 申诉理由、反馈这类拼进志愿者原话的通知，网址照原样显示，不给人点
+function bodySegments(n) {
+  return n.data?.linkify ? splitUrls(n.content) : [{ text: n.content || '' }]
 }
 
 // 网址认到空白或中文标点为止，末尾的英文句读不算进去

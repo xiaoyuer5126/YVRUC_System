@@ -280,6 +280,22 @@ def test_宫格缩略图(client, admin, enrolled_activity):
     assert client.get(f"/api/library/{ids[1]}/thumb", headers=admin).status_code == 404
 
 
+def test_像素数过大的图不生成缩略图(client, admin, enrolled_activity):
+    """PNG 能把几千万像素压成几 KB：先读宽高，超过上限就不解码，回 404 由前端显示图标。"""
+    act, _shift, _u = enrolled_activity
+    w, h = 8000, lib.THUMB_MAX_PIXELS // 8000 + 1
+    buf = io.BytesIO()
+    Image.new("1", (w, h), 0).save(buf, "PNG")       # 1 位黑白图，造起来不占内存
+    assert len(buf.getvalue()) < 1024 * 1024
+    ids = upload_library(client, admin, act.id,
+                         [("巨图.png", buf.getvalue())]).json()["ids"]
+    assert client.get(f"/api/library/{ids[0]}/thumb", headers=admin).status_code == 404
+    # 正常大小的图照样有缩略图
+    ok = upload_library(client, admin, act.id,
+                        [("普通.png", _png(size=(1200, 800)))]).json()["ids"]
+    assert client.get(f"/api/library/{ok[0]}/thumb", headers=admin).status_code == 200
+
+
 def test_只有图片PDF视频能在线打开_网页一律下载(client, admin, enrolled_activity):
     act, _shift, _u = enrolled_activity
     ids = upload_library(client, admin, act.id,
@@ -567,6 +583,22 @@ def test_部门成员能看能下载_不能写_下载照样带姓名学号(clien
     assert r.status_code == 403
     r = upload_library(client, member, act.id, [("x.pdf", _content())])
     assert r.status_code == 403 and r.json()["detail"]["code"] == "TRAINEE_READONLY"
+
+
+def test_部门成员打开资料库_不往库里建默认文件夹(client, db, enrolled_activity):
+    """部门成员只读：页签里照样列出两个默认文件夹，但库里不建。"""
+    from backend.models import ActivityManager
+    from conftest import LIAISON_CORE, LIAISON_MEMBER
+    act, _shift, _u = enrolled_activity
+    core = student_row(db, LIAISON_CORE)
+    db.add(ActivityManager(id=uid("mgr"), activity_id=act.id, user_id=core.id,
+                           added_by=core.id))
+    db.commit()
+    view = _staff_view(client, login(client, LIAISON_MEMBER), act.id)
+    assert {f["system"] for f in view["folders"]} >= {lib.VOLUNTEER, lib.POSITION}
+    db.expire_all()
+    assert db.query(LibraryFolder).filter(
+        LibraryFolder.activity_id == act.id).count() == 0
 
 
 def test_下载和预览记操作日志_缩略图不记(client, admin, enrolled_activity):

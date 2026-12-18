@@ -1817,3 +1817,39 @@ def test_失败提示不再各自叫人找负责人(client, admin, live_group):
     assert far.endswith("请到岗位上再签。") and "负责人" not in far
     blur = geo_post(client, h, enr, accuracy=900).json()["detail"]
     assert blur.endswith("请到空旷处或窗边重试。") and "负责人" not in blur
+
+
+def test_到场名单在后端筛选_超过上限的人也搜得到(client, admin, db, live_group,
+                                       take_student, monkeypatch):
+    """名单只回前几行时，排在后面的人照样能按姓名、学号、状态找到；
+    统计和各状态人数按整份名单算，不随筛选变。"""
+    from backend.routers import staff_ops
+    act, g, _h, _token = live_group
+    pos = db.query(Position).filter(Position.shift_id == g.id).one()
+    sids = []
+    for i in range(4):
+        u = student_row(db, take_student())
+        sids.append(u.student_id)
+        db.add(Enrollment(id=uid("enr"), activity_id=act.id, shift_id=g.id,
+                          user_id=u.id, position_id=pos.id, status="enrolled",
+                          excused=(i == 3), joined_at=now() - timedelta(days=1)))
+    db.commit()
+    url = f"/api/staff/shifts/{g.id}/board"
+    full = client.get(url, headers=admin).json()
+    total = full["total"]
+    assert total >= 4 and full["matched"] == total
+
+    r = client.get(url, params={"limit": 1}, headers=admin).json()
+    assert len(r["records"]) == 1 and r["matched"] == total
+    assert r["status_counts"] == full["status_counts"]
+    last = full["records"][-1]["student_id"]
+    r = client.get(url, params={"limit": 1, "q": last}, headers=admin).json()
+    assert [x["student_id"] for x in r["records"]] == [last] and r["matched"] == 1
+    r = client.get(url, params={"status": "excused"}, headers=admin).json()
+    assert sids[3] in {x["student_id"] for x in r["records"]}
+    assert all(x["status"] == "excused" for x in r["records"])
+    assert r["total"] == total and r["expected"] == full["expected"]
+    r = client.get(url, params={"position": "不存在的岗位"}, headers=admin).json()
+    assert r["records"] == [] and r["matched"] == 0
+    assert client.get(url, params={"limit": staff_ops.BOARD_ROWS_MAX + 1},
+                      headers=admin).status_code == 422

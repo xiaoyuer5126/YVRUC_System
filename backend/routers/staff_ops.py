@@ -7,7 +7,7 @@ import urllib.request
 from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_
@@ -930,8 +930,24 @@ def _board_status(enr: Enrollment, rec: CheckinRecord | None) -> str:
     return "excused" if enr.excused else "absent"
 
 
+# 到场名单一次最多回这么多行（前端 5 秒轮询一次）；更多的人用筛选、搜索去找，
+# 筛选在后端做，名单再长也找得到每一个人
+BOARD_ROWS_MAX = 500
+
+
+def _board_match(item: dict, text: str) -> bool:
+    """到场名单的搜索：姓名、学号、手机号里包含输入的字（不分大小写）。"""
+    t = text.strip().lower()
+    if not t:
+        return True
+    return any(t in (item[k] or "").lower() for k in ("name", "student_id", "phone"))
+
+
 @router.get("/shifts/{shift_id}/board")
 def shift_board(shift_id: str, period_id: str = "",
+                search: str = Query("", alias="q"),
+                status: str = "", position: str = "",
+                limit: int = Query(BOARD_ROWS_MAX, ge=1, le=BOARD_ROWS_MAX),
                 db: OrmSession = Depends(db_session),
                 user: User = Depends(require_manager)):
     """按场次聚合的签到实时大屏（不依赖激活的签到任务，
@@ -941,6 +957,11 @@ def shift_board(shift_id: str, period_id: str = "",
     每人配上这一段的签到记录：一般场次一人一段一条；时间灵活的场次一人可能
     签过好几轮，配哪一轮见 _board_records。
     给了 period_id 就只看这一段；不给时把各段合在一起看。
+
+    到场名单的筛选在这里做：q 搜姓名、学号、手机号，status 按到场状态，
+    position 按岗位一格写的名字；records 只回筛出来的前 limit 行，matched 是
+    筛出来的总人数。上面的到岗统计、各状态人数、岗位选项都按整份名单算，
+    不随筛选变。
     """
     g = db.get(Shift, shift_id)
     if g is None:
@@ -1013,6 +1034,15 @@ def shift_board(shift_id: str, period_id: str = "",
                   "checked": by_position.get(s.id, 0),
                   "expected": expected_by_position.get(s.id, 0)}
                  for s in sorted(g.positions, key=lambda x: x.sort)]
+    status_counts: dict[str, int] = {}
+    for it in items:
+        status_counts[it["status"]] = status_counts.get(it["status"], 0) + 1
+    position_names = list(dict.fromkeys(it["position"] for it in items
+                                        if it["position"]))
+    picked = [it for it in items
+              if (not status or it["status"] == status)
+              and (not position or it["position"] == position)
+              and _board_match(it, search)]
     return {
         "activity_id": act.id, "activity_title": act.title,
         "shift_id": g.id, "shift_name": g.name,
@@ -1028,7 +1058,11 @@ def shift_board(shift_id: str, period_id: str = "",
         "expected": len(rows) - excused, "checked": checked,
         "excused": excused,
         "checked_out": checked_out,
-        "positions": positions, "records": items[:500],
+        "positions": positions,
+        # 整份名单的人数、各状态人数、岗位一格的取值：筛选下拉用
+        "total": len(items), "status_counts": status_counts,
+        "position_names": position_names,
+        "matched": len(picked), "records": picked[:limit],
     }
 
 

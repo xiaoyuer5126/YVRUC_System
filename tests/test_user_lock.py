@@ -18,7 +18,8 @@ from fastapi.testclient import TestClient
 from backend import locks
 from backend.database import SessionLocal
 from backend.main import app
-from backend.models import Activity, Enrollment, Shift, User, now, uid
+from backend.models import (Activity, Enrollment, Shift, ShiftConflict, User,
+                            now, uid)
 from backend.routers import activities as activities_router
 from conftest import mk_shift
 from conftest import login
@@ -104,6 +105,31 @@ def test_同一活动两场重叠_确认也只成一个(client, db, open_group, 
     assert _codes(rs) == [200, 409], [r.text for r in rs]
     lost = next(r for r in rs if r.status_code == 409)
     assert lost.json()["detail"]["code"] == "same_activity_clash", lost.text
+    s = SessionLocal()
+    try:
+        uid_ = s.query(User.id).filter(User.student_id == sid).scalar()
+    finally:
+        s.close()
+    assert _live(uid_, [g1.id, g2.id]) == 1
+
+
+def test_手动设了不能同时报_同时点两个只成一个(client, db, open_group,
+                                      take_student, slow_in_lock):
+    """同一活动两个时段不重叠、但手动设了「不能同时报」的岗位同时点下去：
+    时段不重叠，锁里只按时段数冲突就看不见对方，两条都会落库。"""
+    act, g1 = open_group(5, day_offset=670, start_in_hours=4)
+    g2 = overlapping_shift(db, act, g1, name="次日", hours_later=48)
+    a, b = sorted((g1.id, g2.id))
+    db.add(ShiftConflict(id=uid("sc"), activity_id=act.id,
+                         shift_a_id=a, shift_b_id=b))
+    db.commit()
+    sid = take_student()
+    h = login(client, sid)
+    rs = _race([(act, g1), (act, g2)], h, confirm_conflict=True)
+    assert _codes(rs) == [200, 409], [r.text for r in rs]
+    lost = next(r for r in rs if r.status_code == 409)
+    assert lost.json()["detail"]["code"] == "same_activity_clash", lost.text
+    assert lost.json()["detail"]["conflicts"][0]["manual"] is True
     s = SessionLocal()
     try:
         uid_ = s.query(User.id).filter(User.student_id == sid).scalar()
