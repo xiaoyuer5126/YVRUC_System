@@ -945,7 +945,8 @@ def _board_match(item: dict, text: str) -> bool:
 
 @router.get("/shifts/{shift_id}/board")
 def shift_board(shift_id: str, period_id: str = "",
-                q: str = "", status: str = "", position: str = "",
+                search: str = Query("", alias="q"),
+                status: str = "", position: str = "",
                 limit: int = Query(BOARD_ROWS_MAX, ge=1, le=BOARD_ROWS_MAX),
                 db: OrmSession = Depends(db_session),
                 user: User = Depends(require_manager)):
@@ -1041,7 +1042,7 @@ def shift_board(shift_id: str, period_id: str = "",
     picked = [it for it in items
               if (not status or it["status"] == status)
               and (not position or it["position"] == position)
-              and _board_match(it, q)]
+              and _board_match(it, search)]
     return {
         "activity_id": act.id, "activity_title": act.title,
         "shift_id": g.id, "shift_name": g.name,
