@@ -859,3 +859,91 @@ def test_招募文案统一分配按整批剩余_招满整批不出现(client, a
     assert body[0] == f"◆ {g.name}志愿者　招募 1 人，岗位于报名截止后统一分配"
     _occupy(db, g, holder, take_student, "pending_confirm")
     assert _poster_body(client, admin, act) == ["各岗位均已招满"]
+
+
+# ---------- 已经结束的培训/彩排不再连带报上 ----------
+
+def _end_now(db, shift_id, *, ended: bool):
+    """把一场培训挪到此刻：ended 为真时已经结束，否则正在进行中。"""
+    s = db.get(Shift, shift_id)
+    if ended:
+        set_shift_time(db, s, start=now() - timedelta(hours=3),
+                       end=now() - timedelta(hours=1))
+    else:
+        set_shift_time(db, s, start=now() - timedelta(hours=1),
+                       end=now() + timedelta(hours=3))
+    db.commit()
+
+
+def test_报名时已结束的培训不绑_进行中的照绑(client, admin, db, act_with_positions,
+                                     take_student):
+    """绑上一场已经结束的培训，名单里只会多一个永远「未签到」的人。"""
+    act, g, east, _check = act_with_positions
+    over = _add_attached(client, admin, act, g, kind="training")
+    going = _add_attached(client, admin, act, g, days=6)
+    _end_now(db, over, ended=True)
+    _end_now(db, going, ended=False)
+    u = student_row(db, take_student())
+    _enroll(client, u.student_id, act, g, east)
+
+    assert u.student_id not in _roster(client, admin, over)
+    assert u.student_id in _roster(client, admin, going)
+    # 报名成功通知只列要去的那一场
+    from backend.models import Notification
+    db.expire_all()
+    note = (db.query(Notification).filter(Notification.user_id == u.id,
+                                          Notification.title.like("志愿活动报名成功%")).one())
+    assert "彩排：" in note.content and "培训：" not in note.content
+
+
+def test_调岗时已结束的培训不绑(client, admin, db, act_with_positions, take_student):
+    act, g, east, check = act_with_positions
+    over = _add_attached(client, admin, act, g, positions=[check.id])
+    _end_now(db, over, ended=True)
+    u = student_row(db, take_student())
+    _enroll(client, u.student_id, act, g, east)
+    enr_id = _roster(client, admin, g.id)[u.student_id]
+
+    r = client.post(f"/api/staff/shifts/{g.id}/assign/apply", headers=admin,
+                    json={"plan": [{"enrollment_id": enr_id,
+                                    "position_id": check.id}],
+                          "source": "manual"})
+    assert r.status_code == 200, r.text
+    assert u.student_id not in _roster(client, admin, over)
+
+
+def test_补招勾了已结束的培训也不报上(client, admin, db, act_with_positions,
+                               take_student):
+    act, g, east, _check = act_with_positions
+    over = _add_attached(client, admin, act, g)
+    going = _add_attached(client, admin, act, g, kind="training", days=6)
+    _end_now(db, over, ended=True)
+    sid = take_student()
+    r = _walkin(client, admin, g, sid, position_id=east.id,
+                attached_ids=[over, going])
+    assert r.status_code == 200 and r.json()["attached"] == [going], r.text
+    assert sid in _roster(client, admin, g.id)
+    assert sid not in _roster(client, admin, over)
+    assert sid in _roster(client, admin, going)
+
+
+def test_已经绑上的人培训结束后照旧在名单里(client, admin, db, act_with_positions,
+                                   take_student):
+    act, g, east, _check = act_with_positions
+    sid = _add_attached(client, admin, act, g)
+    u = student_row(db, take_student())
+    _enroll(client, u.student_id, act, g, east)
+    _end_now(db, sid, ended=True)
+    # 再报一个人，触发一次同步：老记录不动
+    _enroll(client, student_row(db, take_student()).student_id, act, g, east)
+    assert u.student_id in _roster(client, admin, sid)
+
+
+def test_管理者新加一场已结束的培训照常圈上已报名的人(client, admin, db,
+                                          act_with_positions, take_student):
+    """事后补一场培训的出勤：管理者此刻排的名单，照范围绑上。"""
+    act, g, east, _check = act_with_positions
+    u = student_row(db, take_student())
+    _enroll(client, u.student_id, act, g, east)
+    sid = _add_attached(client, admin, act, g, days=-2)
+    assert u.student_id in _roster(client, admin, sid)

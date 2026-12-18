@@ -30,7 +30,7 @@ from sqlalchemy.orm import selectinload
 from . import config, hours as hours_flow, scoring
 from .serializers import (admin_status_of, answer_attachments,
                           recruit_scope_text)
-from .models import (Activity, CheckinRecord, Department, Enrollment,
+from .models import (Activity, AttireRecord, CheckinRecord, Department, Enrollment,
                      FormQuestion, HoursClaim, HoursRecord, HoursSegment,
                      Position, Shift, User, ViolationRecord, days_text, join_names,
                      now)
@@ -212,6 +212,17 @@ def _is_unassigned(g: Shift, enr: Enrollment) -> bool:
 
 ROSTER_HEADER = ["姓名", "学号", "性别", "学院", "手机号", "微信号", "岗位", "时段",
                  "岗位组", "组长", "服务地点", "签到状态", "签退时间"]
+ATTIRE_HEADER = ["服装领取", "服装归还"]
+
+
+def _attire_cells(rec: AttireRecord | None) -> list[str]:
+    """排班表「服装领取」「服装归还」两格，口径同「志愿服装」页的台账。"""
+    if rec is None:
+        return ["未领取", "—"]
+    taken = f"已领取 {rec.taken_at:%Y-%m-%d %H:%M}"
+    if rec.returned_at is None:
+        return [taken, "未归还"]
+    return [taken, f"已归还 {rec.returned_at:%Y-%m-%d %H:%M}"]
 
 
 def build_activity_workbook(db: OrmSession, activity: Activity) -> BytesIO:
@@ -219,6 +230,9 @@ def build_activity_workbook(db: OrmSession, activity: Activity) -> BytesIO:
 
     总表一人一个岗位一行，按时段开始时间、岗位排；统一分配里还没分岗的
     岗位写「待分配」。培训/彩排也列进来（岗位写「培训：场次名」），现场要点名。
+    活动里有岗位统一发放服装（或已经有人领过）时，总表末尾多「服装领取」
+    「服装归还」两列：服装一人一份台账，岗位统一发放的行、领过服装的人的服务
+    岗位行照台账填，其余行（自备或无要求的岗位、培训/彩排）写「—」。
     这张表是拿去现场点名、报保险的。问卷答案另有「问卷结果」导出，
     时长另有「时长记录」导出，都不混在这儿。导入排班读的也是这张总表
     （见 assign.plan_from_workbook）。
@@ -292,8 +306,13 @@ def build_activity_workbook(db: OrmSession, activity: Activity) -> BytesIO:
 
     # ---------- 排班表 Sheet：一人一个岗位一行 ----------
     ws = wb.create_sheet(ROSTER_SHEET)
-    ws.append(ROSTER_HEADER)
-    _style_header(ws, len(ROSTER_HEADER))
+    attire = {r.user_id: r for r in db.query(AttireRecord)
+              .filter(AttireRecord.activity_id == activity.id).all()}
+    with_attire = bool(attire) or any(
+        p.attire == "issued" for g in shifts for p in g.positions)
+    header = ROSTER_HEADER + (ATTIRE_HEADER if with_attire else [])
+    ws.append(header)
+    _style_header(ws, len(header))
     unassigned = []
     for g, positions, rows in rosters:
         span = g.span_text()
@@ -313,11 +332,17 @@ def build_activity_workbook(db: OrmSession, activity: Activity) -> BytesIO:
                 place = st.place()
             recs = checked.get((g.id, u.id), [])
             outs = [r.checkout_at for r in recs if r.checkout_at]
-            ws.append([u.name, u.student_id, u.gender, u.college, u.phone, u.wechat,
-                       pos_name, span, group, "组长 ★" if enr.is_leader else "",
-                       place, "已到岗 ✓" if recs else "未签到",
-                       max(outs).strftime("%Y-%m-%d %H:%M") if outs else "—"])
-    for idx, w in enumerate((12, 14, 6, 16, 15, 16, 18, 30, 12, 8, 18, 10, 17),
+            row = [u.name, u.student_id, u.gender, u.college, u.phone, u.wechat,
+                   pos_name, span, group, "组长 ★" if enr.is_leader else "",
+                   place, "已到岗 ✓" if recs else "未签到",
+                   max(outs).strftime("%Y-%m-%d %H:%M") if outs else "—"]
+            if with_attire:
+                # 培训/彩排不发服装；服务岗位行看岗位是否统一发放，领过的人照实写
+                issued = (not g.is_attached()
+                          and (u.id in attire or (st is not None and st.attire == "issued")))
+                row += _attire_cells(attire.get(u.id)) if issued else ["—", "—"]
+            ws.append(row)
+    for idx, w in enumerate((12, 14, 6, 16, 15, 16, 18, 30, 12, 8, 18, 10, 17, 22, 22),
                             start=1):
         ws.column_dimensions[get_column_letter(idx)].width = w
 

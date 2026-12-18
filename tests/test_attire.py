@@ -641,3 +641,45 @@ def test_服装名单给手机号(client, admin, db, attire_activity):
     db.commit()
     row = _ledger_row(client, admin, act, a.student_id)
     assert row["phone"] == "13811112222"
+
+
+def _roster_sheet(client, admin, act) -> dict[str, list]:
+    """排班表总表：学号 → 这一行（含表头那一行，键为「学号」）。"""
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from conftest import dl_url
+
+    r = client.get(dl_url(client, admin, f"/api/staff/activities/{act.id}/export.xlsx"))
+    assert r.status_code == 200, r.text
+    ws = load_workbook(BytesIO(r.content))["排班表"]
+    return {str(row[1]): list(row) for row in ws.iter_rows(values_only=True) if row[1]}
+
+
+def test_排班表在发服装的活动里带服装领取归还两列(client, admin, db, attire_activity):
+    act, a, b = attire_activity
+    _tokens(client, admin, act)
+    rows = _roster_sheet(client, admin, act)
+    assert rows["学号"][-2:] == ["服装领取", "服装归还"]
+    assert rows[a.student_id][-2:] == ["未领取", "—"]
+    assert rows[b.student_id][-2:] == ["—", "—"]           # 自备的岗位不发服装
+
+    url = f"/api/staff/activities/{act.id}/attire/batch"
+    assert client.post(url, headers=admin, json={
+        "action": "take", "student_ids": [a.student_id]}).status_code == 200
+    taken, back = _roster_sheet(client, admin, act)[a.student_id][-2:]
+    assert taken.startswith("已领取 20") and back == "未归还"
+
+    assert client.post(url, headers=admin, json={
+        "action": "return", "student_ids": [a.student_id]}).status_code == 200
+    taken, back = _roster_sheet(client, admin, act)[a.student_id][-2:]
+    assert taken.startswith("已领取 20") and back.startswith("已归还 20")
+
+
+def test_不发服装的活动排班表没有服装两列(client, admin, db, attire_activity):
+    act, _a, _b = attire_activity
+    for p in db.query(Position).join(Shift).filter(Shift.activity_id == act.id):
+        p.attire, p.attire_note = "none", ""
+    db.commit()
+    assert "服装领取" not in _roster_sheet(client, admin, act)["学号"]

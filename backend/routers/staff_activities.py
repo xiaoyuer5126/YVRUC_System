@@ -1528,7 +1528,7 @@ def _resync_training(db: OrmSession, act: Activity, s: Shift) -> None:
                 .filter(Enrollment.activity_id == act.id,
                         Enrollment.status == "enrolled",
                         Shift.kind == "service").all()):
-        logic.sync_attached(db, enr, [s])
+        logic.sync_attached(db, enr, [s], bind_ended=True)
 
 
 def _training_people(db: OrmSession, g: Shift) -> set[str]:
@@ -4267,7 +4267,9 @@ def _walkin_target(db: OrmSession, shift_id: str, user: User, body: dict):
         db, g.id, position.id if position else None)}
     if any(aid not in allowed for aid in wanted):
         raise HTTPException(400, "所选培训/彩排不属于这个活动，或对这个岗位不生效")
-    return act, g, position, holder, [allowed[aid] for aid in wanted]
+    # 已经结束的不连带报上，口径同 sync_attached。页面上不给勾，这里兜住
+    # 打开对话框之后才结束的那一场
+    return act, g, position, holder, logic.bindable([allowed[aid] for aid in wanted])
 
 
 def _walkin_plan(db: OrmSession, g: Shift, u: User, position, holder,
