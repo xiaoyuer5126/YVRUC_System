@@ -734,6 +734,28 @@ class ProfileBody(BaseModel):
     no_mainland_id: bool = False
 
 
+@router.post("/test-notification")
+def send_test_notification(db: OrmSession = Depends(db_session),
+                           user: User = Depends(current_user)):
+    """发送测试通知：给本人发一条，当场说企业微信送到没有。
+
+    每人每 10 分钟一次，按他最近一条测试通知的时间算（多进程也一样）。
+    outcome：sent 送达 / no_account 消息中心找不到他 / failed 推送失败或超时 /
+    site_only 平台没开企业微信推送。提示的字在前端。
+    """
+    import math
+    last = (db.query(func.max(Notification.created_at))
+            .filter(Notification.user_id == user.id,
+                    Notification.template_key == "test_notify").scalar())
+    wait = timedelta(minutes=msgcenter.TEST_COOLDOWN_MINUTES)
+    if last is not None and now() - last < wait:
+        left = math.ceil((last + wait - now()).total_seconds() / 60)
+        raise HTTPException(
+            429, f"测试通知 {msgcenter.TEST_COOLDOWN_MINUTES} 分钟内只能发送一次，"
+                 f"请 {max(left, 1)} 分钟后再试。")
+    return {"outcome": msgcenter.send_test(db, user)}
+
+
 @router.put("/profile")
 def update_profile(body: ProfileBody,
                    db: OrmSession = Depends(db_session),

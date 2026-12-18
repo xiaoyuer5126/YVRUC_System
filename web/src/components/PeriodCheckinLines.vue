@@ -31,7 +31,7 @@ const ended = p => !!p.end_time && new Date(p.end_time.replace(' ', 'T')) < new 
 
 <style scoped>
 .pd-lines { font-size: 13px; line-height: 1.6; color: var(--el-text-color-secondary); }
-.pd-line { display: flex; flex-wrap: wrap; column-gap: 10px; }
+.pd-line { display: flex; flex-wrap: wrap; column-gap: 12px; }
 .when { color: var(--el-text-color-regular); }
 .warn { color: var(--el-color-warning); }
 </style>

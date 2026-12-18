@@ -247,3 +247,47 @@ def test_业务回滚了就不推(db, take_student, monkeypatch):
     db.commit()
     msgcenter.flush()      # 推送是异步的：等发送队列走完再看，免得还没轮到就断言
     assert sent == []
+
+
+# ---------------------------------------------------------------- 测试通知
+
+def test_测试通知_站内一条_十分钟内再点被挡(client, db, take_student):
+    """个人信息页的「发送测试通知」：测试环境没开推送，只发站内，outcome=site_only；
+    每人每 10 分钟一次，再点回 429 并说还要等几分钟（2026-12-18 负责人定）。"""
+    from conftest import inbox, login
+    sid = take_student()
+    h = login(client, sid)
+    r = client.post("/api/me/test-notification", headers=h)
+    assert r.status_code == 200 and r.json()["outcome"] == "site_only"
+    [n] = inbox(db, sid, "测试通知｜")
+    assert n.template_key == "test_notify"
+    assert "点击了「发送测试通知」" in n.content and "{" not in n.content
+    assert msgcenter.page_for("test_notify", None) == "/messages"
+
+    r = client.post("/api/me/test-notification", headers=h)
+    assert r.status_code == 429
+    assert "10 分钟内只能发送一次" in r.json()["detail"]
+    assert len(inbox(db, sid, "测试通知｜")) == 1
+
+
+def test_测试通知分得清送达_找不到人_通道失败(db, monkeypatch):
+    """真实模式下当场等消息中心回话：wrongAddress 是找不到人，channelErrorInfos
+    是通道失败，网关抛错也算失败；只有送达才把站内那条记成已送达。"""
+    u = db.query(User).filter(User.student_id.isnot(None)).first()
+    monkeypatch.setattr(msgcenter, "real_mode", lambda: True)
+    cases = [({"successed": True}, "sent", True),
+             ({"successed": True, "wrongAddress": ["x"]}, "no_account", False),
+             ({"successed": True, "channelErrorInfos": [{"c": 4}]}, "failed", False)]
+    for reply, outcome, delivered in cases:
+        monkeypatch.setattr(msgcenter.sudy_sign, "post_json",
+                            lambda path, payload, reply=reply, **kw: reply)
+        assert msgcenter.send_test(db, u) == outcome
+        row = (db.query(Notification).filter(Notification.user_id == u.id,
+                                             Notification.template_key == "test_notify")
+               .order_by(Notification.created_at.desc()).first())
+        assert row.delivered is delivered and row.channel == "wecom"
+
+    def boom(*a, **kw):
+        raise RuntimeError("网关不通")
+    monkeypatch.setattr(msgcenter.sudy_sign, "post_json", boom)
+    assert msgcenter.send_test(db, u) == "failed"

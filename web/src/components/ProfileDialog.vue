@@ -55,6 +55,12 @@
     </el-form>
     <VbRegisterTip v-if="forced" />
     <p class="dim" style="margin:0">{{ t('信息仅用于志愿服务组织联络，身份证号仅用于时长录入，不对外展示') }}</p>
+    <!-- 测试通知：查自己收不收得到平台的企业微信消息。和「保存」无关，点它不动表单 -->
+    <div class="test-notify">
+      <el-button size="small" type="primary" plain :loading="testing"
+                 @click="sendTest">{{ t('发送测试通知') }}</el-button>
+      <span class="dim">{{ t('给自己发一条测试消息，检查能否收到平台的微信通知') }}</span>
+    </div>
     <TransferDialog ref="transferDialog" @done="fill" />
     <template #footer>
       <el-button v-if="!forced" @click="visible = false">{{ t('取消') }}</el-button>
@@ -112,6 +118,29 @@ async function open(isForced = false) {
   }
 }
 defineExpose({ open })
+
+// 点完说结果：企业微信送没送到由后端当场问消息中心（2026-12-18 负责人定的文案）
+const testing = ref(false)
+const TEST_RESULT = {
+  sent: ['success', '测试通知已发出，请查看微信企业号-消息中心'],
+  no_account: ['warning', '消息中心未找到您的微信账号，请确认已用本人学号加入学校企业微信'],
+  failed: ['error', '微信推送失败，请稍后再试；仍收不到可在「意见反馈」中提出'],
+  site_only: ['info', '已发到平台「消息通知」。当前未开启企业微信推送。'],
+}
+async function sendTest() {
+  testing.value = true
+  try {
+    const d = await api.post('/api/me/test-notification', {}, { skipErrorToast: true })
+    const [type, text] = TEST_RESULT[d.outcome] || TEST_RESULT.failed
+    ElMessage({ type, message: t(text), duration: 6000 })
+  } catch (e) {
+    // 10 分钟内再点：后端说还要等几分钟
+    if (e.status === 429) ElMessage.warning(e.message)
+    else ElMessage.error(e.message || t('微信推送失败，请稍后再试；仍收不到可在「意见反馈」中提出'))
+  } finally {
+    testing.value = false
+  }
+}
 
 // 勾「没有内地居民身份证号」会清空身份证号（后端存成空）。填完号码顺手勾到下一个
 // 选项的人不少，已经填了（输入框里有字，或之前存过）就先确认；没填的直接切换。
@@ -172,6 +201,8 @@ async function save() {
 .transfer { display: flex; align-items: center; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
 .mono { font-family: ui-monospace, monospace; letter-spacing: .5px; }
 .filled { display: flex; align-items: center; gap: 12px; }
+.test-notify { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+               margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--el-border-color); }
 /* 选项文字比输入框宽：el-checkbox 默认不换行、定高 32px，放开让它折行 */
 .wrap-check { height: auto; white-space: normal; align-items: flex-start; }
 .wrap-check :deep(.el-checkbox__input) { margin-top: 4px; }

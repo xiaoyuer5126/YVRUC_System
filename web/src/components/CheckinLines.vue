@@ -25,22 +25,21 @@ import { hhmm } from '../composables/signNow'
 
 const props = defineProps({ row: { type: Object, required: true } })
 
-const mode = computed(() => props.row.shift?.hours_mode)
-
 const second = computed(() => {
   const r = props.row
+  const mode = r.shift?.hours_mode
   if (r.checkout_state === 'done') return t('签退 {0}', [hhmm(r.checkout_at)])
-  if (r.checkout_state === 'auto' && mode.value === 'checkin') {
+  if (r.checkout_state === 'auto' && mode === 'checkin') {
     return t('自动签退 {0}', [hhmm(r.auto_checkout_at)])
   }
-  if (mode.value === 'fixed') return t('按时段计时')
-  if (mode.value === 'none') return ''
+  if (mode === 'fixed') return t('按时段计时')
+  if (mode === 'none') return ''
   return t('未签退')
 })
 
 // 时段已经结束、还能自己签退却没签：标橙提醒他去签
 const overdue = computed(() => {
-  if (props.row.checkout_state !== 'open' || mode.value !== 'checkin') return false
+  if (props.row.checkout_state !== 'open' || props.row.shift?.hours_mode !== 'checkin') return false
   const end = props.row.shift?.period_end || props.row.shift?.end_time
   return !!end && new Date(end.replace(' ', 'T')) < new Date()
 })

@@ -213,6 +213,20 @@ async function openFeedbackFromQuery() {
 }
 watch(() => route.query.feedback, openFeedbackFromQuery)
 
+// ?profile=1 打开「修改个人信息」（页面自检靠它打开弹窗，顶栏下拉要悬停才出来）。
+// 资料没补全的人已经被强制弹出了「完善个人信息」，不再换成可关闭的那种
+async function openProfileFromQuery() {
+  if (route.query.profile !== '1') return
+  if (auth.user?.user_type === 'student' && auth.user.profile_complete) {
+    drawer.value = false
+    openProfileDialog(false)
+  }
+  const query = { ...route.query }
+  delete query.profile
+  await router.replace({ query })
+}
+watch(() => route.query.profile, openProfileFromQuery)
+
 // 本地存的用户信息是登录那一刻的：部门、层级、值班资格事后可能被调过，
 // 打开页面时刷一次，菜单（比如「活动审批」）才跟得上
 async function refreshUser() {
@@ -295,6 +309,7 @@ onMounted(() => {
   if (auth.user) refreshUser()
   openFeedbackFromQuery()
   afterConsent()
+  openProfileFromQuery()
 })
 onUnmounted(() => clearInterval(timer))
 

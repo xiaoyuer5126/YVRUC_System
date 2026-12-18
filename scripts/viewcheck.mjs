@@ -67,6 +67,8 @@ const PAGES = [
   ['student', `/activity/${ACT}`, '活动详情', 200],
   ['student', '/my', '我的报名', 100],
   ['student', '/hours', '志愿时长', 50],
+  // 个人信息弹窗：底部有「发送测试通知」一排，手机上说明文字要折行不撑破
+  ['student', '/my?profile=1', '个人信息', 100, null, null],
   ['student', '/messages', '消息通知', 10],
   ['student', `/checkin/${CHK_TOKEN}`, '签到落地', 20],
   ['student', `/attire/${ATT_TOKEN}`, '服装落地', 20],

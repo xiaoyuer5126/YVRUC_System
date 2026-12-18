@@ -387,7 +387,7 @@ async function cancel(row) {
 .hot-label { font-size: 12px; font-weight: 600; color: var(--el-color-primary); margin-bottom: 4px; }
 .row-hot.out .hot-label { color: var(--el-color-warning-dark-2); }
 .hot-btn { width: 100%; margin-top: 12px; font-weight: 600; }
-.mob-checkin { margin-top: 6px; }
+.mob-checkin { margin-top: 8px; }
 .wait-line { margin-top: 8px; font-size: 13px; color: var(--el-color-success); }
 .checkout-time {
   font-size: 11px;
