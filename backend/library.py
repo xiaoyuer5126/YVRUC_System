@@ -23,6 +23,7 @@ from __future__ import annotations
 import io
 import logging
 import re
+import secrets
 import shutil
 from collections import Counter
 from pathlib import Path
@@ -560,9 +561,14 @@ def thumbnail(att: Attachment) -> Path | None:
                 bg.paste(rgba, mask=rgba.split()[-1])
                 im = bg
             dest.parent.mkdir(parents=True, exist_ok=True)
-            tmp = dest.with_suffix(".tmp")
-            im.save(tmp, "JPEG", quality=80)
-            tmp.replace(dest)
+            # 临时文件名带随机后缀：同一张图两个请求同时生成时各写各的，
+            # 不会交错写出一张坏图再被 replace 成缓存
+            tmp = dest.with_name(f"{dest.name}.{secrets.token_hex(6)}.tmp")
+            try:
+                im.save(tmp, "JPEG", quality=80)
+                tmp.replace(dest)
+            finally:
+                tmp.unlink(missing_ok=True)
         return dest
     except Exception:  # noqa: BLE001  缩略图生成不了只是显示图标
         logger.info("生成缩略图失败：%s", att.stored_name, exc_info=True)

@@ -585,6 +585,22 @@ def test_部门成员能看能下载_不能写_下载照样带姓名学号(clien
     assert r.status_code == 403 and r.json()["detail"]["code"] == "TRAINEE_READONLY"
 
 
+def test_部门成员打开资料库_不往库里建默认文件夹(client, db, enrolled_activity):
+    """部门成员只读：页签里照样列出两个默认文件夹，但库里不建。"""
+    from backend.models import ActivityManager
+    from conftest import LIAISON_CORE, LIAISON_MEMBER
+    act, _shift, _u = enrolled_activity
+    core = student_row(db, LIAISON_CORE)
+    db.add(ActivityManager(id=uid("mgr"), activity_id=act.id, user_id=core.id,
+                           added_by=core.id))
+    db.commit()
+    view = _staff_view(client, login(client, LIAISON_MEMBER), act.id)
+    assert {f["system"] for f in view["folders"]} >= {lib.VOLUNTEER, lib.POSITION}
+    db.expire_all()
+    assert db.query(LibraryFolder).filter(
+        LibraryFolder.activity_id == act.id).count() == 0
+
+
 def test_下载和预览记操作日志_缩略图不记(client, admin, enrolled_activity):
     from urllib.parse import urlencode
 

@@ -225,8 +225,11 @@
           </el-select>
           <el-input v-model="filterText" placeholder="查找姓名、学号、手机号" clearable
                     style="width:200px" />
-          <span v-if="boardRows.length !== (board.records || []).length" class="dim">
-            显示 {{ boardRows.length }} / {{ (board.records || []).length }} 人
+          <span v-if="board.matched !== board.total" class="dim">
+            筛出 {{ board.matched }} / {{ board.total }} 人
+          </span>
+          <span v-if="boardRows.length < board.matched" class="dim">
+            先列出前 {{ boardRows.length }} 人，其余的用上面的筛选或搜索查找
           </span>
         </div>
         <DataCards v-if="narrow" :rows="boardRows" title-key="name"
@@ -237,7 +240,7 @@
                          { key: 'position', label: '岗位' },
                          { key: 'time', label: '签到', hideEmpty: true },
                          { key: 'checkout_at', label: '签退', hideEmpty: true }]"
-               :empty="(board.records || []).length ? '没有符合条件的人' : '名单为空'">
+               :empty="board.total ? '没有符合条件的人' : '名单为空'">
       <template #extra="{ row }">
         <el-tag v-if="row.is_leader" size="small" type="warning" effect="dark">组长</el-tag>
         <el-tag v-if="board.flexible_time && row.checkin_count" size="small" effect="plain">
@@ -251,7 +254,7 @@
       </template>
     </DataCards>
     <el-table v-else :data="boardRows" size="small" max-height="320"
-                  :empty-text="(board.records || []).length ? '没有符合条件的人' : '名单为空'"
+                  :empty-text="board.total ? '没有符合条件的人' : '名单为空'"
                   :row-class-name="rowClass" @selection-change="onSelect">
           <el-table-column type="selection" width="40" />
           <el-table-column label="签到" width="90">
@@ -538,40 +541,55 @@ const STATUS_LABEL = { absent: '未签到', in: '已到岗', out: '已签退', e
 const filterStatus = ref('')
 const filterPosition = ref('')
 const filterText = ref('')
-const statusCount = computed(() => {
-  const n = {}
-  for (const r of board.value?.records || []) n[r.status] = (n[r.status] || 0) + 1
-  return n
-})
-const positionOptions = computed(() =>
-  [...new Set((board.value?.records || []).map(r => r.position).filter(Boolean))])
+// 各状态人数、岗位选项按整份名单算（后端给），不随筛选变
+const statusCount = computed(() => board.value?.status_counts || {})
+const positionOptions = computed(() => board.value?.position_names || [])
 
-/** 名单上有没有这个人：姓名、学号、手机号里包含输入的字。 */
-function matches(r, text) {
-  const t = text.trim().toLowerCase()
-  if (!t) return true
-  return [r.name, r.student_id, r.phone].some(v => (v || '').toLowerCase().includes(t))
+// 筛选在后端做（名单只回前几百行，排在后面的人也要找得到）：后端回的就是筛好的
+const boardRows = computed(() => board.value?.records || [])
+
+/** 到场名单接口的地址：当前时段 + 筛选条件；extra 覆盖其中几项（补签下拉用）。 */
+function boardUrl(extra = {}) {
+  const p = new URLSearchParams()
+  if (boardPeriodId.value) p.set('period_id', boardPeriodId.value)
+  const f = { q: filterText.value.trim(), status: filterStatus.value,
+              position: filterPosition.value, ...extra }
+  for (const [k, v] of Object.entries(f)) if (v) p.set(k, v)
+  const q = p.toString()
+  return `/api/staff/shifts/${boardShiftId.value}/board${q ? `?${q}` : ''}`
 }
 
-const boardRows = computed(() => (board.value?.records || []).filter(r =>
-  (!filterStatus.value || r.status === filterStatus.value)
-  && (!filterPosition.value || r.position === filterPosition.value)
-  && matches(r, filterText.value)))
+// 改了筛选就按新条件重拉；搜索框停手 300 毫秒再拉，不每打一个字发一次
+let filterTimer = null
+watch([filterStatus, filterPosition], () => { if (board.value) loadBoard() })
+watch(filterText, () => {
+  clearTimeout(filterTimer)
+  filterTimer = setTimeout(() => { if (board.value) loadBoard() }, 300)
+})
+onUnmounted(() => clearTimeout(filterTimer))
+
+/** 按姓名、学号或手机号在整份名单里找人（不受上面的筛选影响），最多 20 个。 */
+async function findPeople(text) {
+  if (!boardShiftId.value || !text.trim()) return []
+  const d = await api.get(boardUrl({ q: text.trim(), status: '', position: '', limit: 20 }))
+  return d.records || []
+}
 
 // 单个补签：manualPick 是从下拉里选中的那个人的学号，手打的字一改就作废
 const manualPick = ref('')
-function suggestPeople(text, cb) {
-  cb((board.value?.records || []).filter(r => matches(r, text)).slice(0, 20)
-    .map(r => ({ ...r, label: `${r.name}（${r.student_id}）` })))
+async function suggestPeople(text, cb) {
+  let rows = []
+  try { rows = await findPeople(text) } catch { /* 取不到就不给下拉，照样能按学号补签 */ }
+  cb(rows.map(r => ({ ...r, label: `${r.name}（${r.student_id}）` })))
 }
 function onPickPerson(item) { manualPick.value = item.student_id }
 
 /** 补签对哪个学号操作：下拉选中的那个；没选时输入只对上名单里一个人就用他，
     对上好几个要从下拉里挑，一个也对不上就把输入当学号交给后端判断。 */
-function resolveManual() {
+async function resolveManual() {
   if (manualPick.value) return manualPick.value
   const t = manualSid.value.trim()
-  const rows = board.value?.records || []
+  const rows = await findPeople(t)
   const exact = rows.filter(r => [r.name, r.student_id, r.phone].includes(t))
   if (exact.length === 1) return exact[0].student_id
   if (exact.length > 1) {
@@ -742,13 +760,15 @@ async function loadTasks() {
 }
 
 /** 到岗看板 + 码列表一起拉：现场补签会同时改这两处的数字。 */
+let boardSeq = 0     // 第几次拉看板：搜索时连着发几次，慢的那次回来不能盖掉新的
 async function loadBoard() {
   if (!boardShiftId.value) return
-  const q = boardPeriodId.value ? `?period_id=${boardPeriodId.value}` : ''
+  const mine = ++boardSeq
   const [b] = await Promise.all([
-    api.get(`/api/staff/shifts/${boardShiftId.value}/board${q}`),
+    api.get(boardUrl()),
     loadTasks(),
   ])
+  if (mine !== boardSeq) return
   board.value = b
   boardAt.value = Date.now()
 }
@@ -811,7 +831,7 @@ async function batch(action) {
 async function quick(action) {
   if (!batchTaskId.value) return ElMessage.warning('请先生成并开启签到码')
   if (!manualSid.value.trim()) return ElMessage.warning('请输入姓名、学号或手机号')
-  const sid = resolveManual()
+  const sid = await resolveManual()
   if (!sid) return
   const d = await api.post(`/api/staff/checkin-tasks/${batchTaskId.value}/batch`,
     { action, student_ids: [sid] })

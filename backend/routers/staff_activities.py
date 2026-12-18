@@ -1554,7 +1554,9 @@ def _prune_trainings(db: OrmSession, act: Activity, gone: set[str],
             raise HTTPException(
                 409, f"{s.kind_label()}「{s.name}」只叫要删的这些岗位，"
                      f"请先删掉它或改一下要参加的岗位")
-        if len(left) != len(s.applies_to_positions or []):
+        # 按内容比：「待分配」退场、这一批只有一个岗位时是删 1 补 1，个数不变，
+        # 只比个数会把改写丢掉，培训还圈着已删的「待分配」，谁也叫不到
+        if left != list(scope):
             s.applies_to_positions = left
 
 
@@ -4159,16 +4161,24 @@ def move_enrollment(enrollment_id: str, body: MoveBody, bg: BackgroundTasks,
         old = db.get(Position, enr.position_id) if enr.position_id else None
         from_label = _move_where(src, old) if old else src.name
         unwilling = not enr.allow_reassign
+        # 前后在同一个岗位组里（组长管的是整组）：组长身份、撤过组长的标记都不动，
+        # 也不按空缺处理。不然组长在组内调个岗，会先卸任再按意愿设回去（本人收到
+        # 一条重复的「您已成为组长」），或者组长被换成组里别人
+        same_group = (old is not None and position.id in
+                      {p.id for p in logic.group_positions(db, old)})
         enr.shift_id = dst.id
         enr.position_id = position.id
         enr.assigned_at = now()
         enr.assigned_by = user.id
         enr.assign_forced = bool(reasons)
-        # 组长跟着岗位：调走就卸任，新岗位要不要他带队由负责人再指定
-        enr.is_leader = False
+        if not same_group:
+            # 组长跟着组：调到别的组就卸任，新组要不要他带队由负责人再指定。
+            # 在原来那组被撤过组长不带到新组：新组照常可以按意愿自动设他
+            enr.is_leader = False
+            enr.leader_unset = False
         db.flush()
         moved_at = carry_over_checkin(db, enr.user_id, src, dst, position, user)
-        if old is not None:
+        if old is not None and not same_group:
             logic.on_leader_vacated(db, old.id)
         # 只对某些岗位生效的培训/彩排跟着人走（口径同 assign.apply_plan）：
         # 调去检录组之后，东门组那场彩排不该再叫他，检录组那场得叫上他。
@@ -4177,7 +4187,8 @@ def move_enrollment(enrollment_id: str, body: MoveBody, bg: BackgroundTasks,
         attached.update({s.id: s for s in logic.attached_shifts(db, dst.id)})
         logic.sync_attached(db, enr, list(attached.values()))
         # 调进一个按意愿自动设组长、又缺组长的组：他报名时愿意带队就当场设上
-        logic.auto_leader_on_join(db, enr)
+        if not same_group:
+            logic.auto_leader_on_join(db, enr)
         to_label = _move_where(dst, position)
         audit_log(db, actor=user,
                   action="force_assign" if reasons else "assign_manual",

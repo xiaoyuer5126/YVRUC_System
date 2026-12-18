@@ -76,3 +76,23 @@ def test_名单上有人就不能直接改(client, admin, db, take_student):
     r = client.put(f"/api/staff/activities/{act.id}/form", headers=admin, json=FORM)
     assert r.status_code == 409
 
+
+
+def test_调整状态里把报名开始往后挪_仍按调整状态走(client, admin, db):
+    """A 进了调整状态、把报名开始挪到两天后：名单上没人，但不能因此变成
+    「报名前直接改」，不然 B 的改动不经调整状态，A 放弃改动时又被一并撤掉。"""
+    act, _g, _pos = _published(client, admin, db, reg_in=timedelta(minutes=50))
+    r = client.post(f"/api/staff/activities/{act.id}/edit-lock", headers=admin)
+    assert r.status_code == 200, r.text
+    try:
+        db.get(Activity, act.id).reg_start = now() + timedelta(days=2)
+        db.commit()
+        assert client.get(f"/api/activities/{act.id}",
+                          headers=admin).json()["prereg_lock_at"] is None
+        # 报名问卷照调整状态的规矩：已公开就不能改
+        r = client.put(f"/api/staff/activities/{act.id}/form", headers=admin, json=FORM)
+        assert r.status_code == 409
+        r = client.post(f"/api/staff/activities/{act.id}/edit-lock", headers=admin)
+        assert r.status_code == 409 and "正在编辑" in r.json()["detail"], r.text
+    finally:
+        client.post(f"/api/staff/activities/{act.id}/discard-changes", headers=admin)

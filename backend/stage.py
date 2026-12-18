@@ -43,7 +43,12 @@ def prereg_open(db: OrmSession, act: Activity) -> bool:
     也不用给谁发变更通知。名单上有人（补招进来的，或者报名开始后又把报名
     时间往后挪）就不算：改岗位要进调整状态，保存时按人通知；问卷已经有人
     按原题答过，不能再改。
+    有人占着调整状态时也不算：他在调整状态里把报名开始往后挪了，别人就会被
+    当成「报名前直接改」，改动不经调整状态，对方一点「放弃改动」又一并撤掉。
+    这时一律按调整状态的规矩走。
     """
+    if act.editing_since is not None:
+        return False
     if prereg_lock_at(act) is None:
         return False
     if db.query(Enrollment.id).filter(Enrollment.activity_id == act.id).first():

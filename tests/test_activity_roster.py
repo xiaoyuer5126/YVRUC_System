@@ -317,6 +317,47 @@ def test_组长调岗后卸任(client, admin, db, roster_act):
                         Enrollment.is_leader.is_(True)).all())
 
 
+def _group(db, positions, name: str) -> None:
+    """把这几个岗位编成一个按意愿自动设组长的组。"""
+    for p in positions:
+        row = db.get(Position, p.id)
+        row.group_name, row.needs_leader, row.leader_auto = name, True, True
+        row.leader_task = "带队进场"
+    db.commit()
+
+
+def test_组长在同一组里调岗_组长不动也不重发通知(client, admin, db, roster_act):
+    """引导、安检同在「东门组」：组长从引导调到安检，还是这个组的组长，
+    不按空缺处理、不再收一条「已成为组长」，组里别人也不会被顶上来。"""
+    _group(db, [roster_act["guide"], roster_act["secure"]], "东门组")
+    leader = db.get(Enrollment, roster_act["enr_leader"].id)
+    member = db.get(Enrollment, roster_act["enr_member"].id)
+    leader.leader_willing = member.leader_willing = True
+    db.commit()
+    r = _move(client, admin, leader.id, roster_act["secure"].id)
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    assert db.get(Enrollment, leader.id).is_leader is True
+    assert db.get(Enrollment, member.id).is_leader is False
+    assert db.query(Notification).filter(
+        Notification.template_key == "leader_auto",
+        Notification.user_id.in_([leader.user_id, member.user_id])).count() == 0
+
+
+def test_在原组被撤过组长_调到别的组照常可自动设组长(client, admin, db, roster_act):
+    """「撤过组长」只对原来那个组有效：调到另一个按意愿自动设组长、又缺组长
+    的组，他报名时愿意带队就当场设上。"""
+    _group(db, [roster_act["secure"]], "安检组")
+    member = db.get(Enrollment, roster_act["enr_member"].id)
+    member.leader_willing, member.leader_unset = True, True
+    db.commit()
+    r = _move(client, admin, member.id, roster_act["secure"].id)
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    row = db.get(Enrollment, member.id)
+    assert row.is_leader is True and row.leader_unset is False
+
+
 def _open_task(db, act, p: Position) -> CheckinTask:
     """岗位上一张此刻就能扫的码。"""
     g = db.get(Shift, p.shift_id)

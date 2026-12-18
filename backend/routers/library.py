@@ -71,6 +71,15 @@ def _folder_out(f: LibraryFolder) -> dict:
             "system": f.system}
 
 
+def _missing_system_folders(folders: list[dict]) -> list[dict]:
+    """还没建的默认文件夹，按建好之后的样子列出来，给只读的部门成员看：
+    里面没有文件，只读的人也进不了写操作，所以不必真去库里建。"""
+    have = {f["system"] for f in folders}
+    return [{"id": f"sys-{k}", "name": lib.SYSTEM_NAMES[k], "parent_id": None,
+             "system": k}
+            for k in (lib.VOLUNTEER, lib.POSITION) if k not in have]
+
+
 def _uploaders(db: OrmSession, rows: list[Attachment]) -> dict:
     return rows_by_id(db, User, (a.uploaded_by for a in rows if a.by_volunteer))
 
@@ -244,10 +253,16 @@ def staff_library(activity_id: str, db: OrmSession = Depends(db_session),
                   user: User = Depends(require_manager)):
     act = _manage(db, user, activity_id)
     # 两个默认文件夹管理者一进来就看得到（志愿者那边只显示有文件的）
-    # system_folder 建了就 flush 过，db.new 里看不出来，直接提交（没新建时是空提交）
-    for k in (lib.VOLUNTEER, lib.POSITION):
-        lib.system_folder(db, act.id, k)
-    db.commit()
+    # system_folder 建了就 flush 过，db.new 里看不出来，直接提交（没新建时是空提交）。
+    # 部门成员只读，不往库里建：还没建的默认文件夹只在返回里列出来，等能写的人
+    # 上传或进来时再建（见 _missing_system_folders）
+    if user.can_write():
+        for k in (lib.VOLUNTEER, lib.POSITION):
+            lib.system_folder(db, act.id, k)
+        db.commit()
+    folders = [_folder_out(f) for f in lib.folders_of(db, act.id)]
+    folders = sorted(_missing_system_folders(folders) + folders,
+                     key=lambda f: lib.SYSTEM_ORDER.get(f["system"], 0))
     options = lib.post_options(db, act.id)
     names = {o["id"]: o["label"] for o in options}
     rows = lib.files_of(db, act.id)
@@ -256,7 +271,7 @@ def staff_library(activity_id: str, db: OrmSession = Depends(db_session),
         "activity": {"id": act.id, "title": act.title},
         "manager": True,
         "can_write": user.can_write(),
-        "folders": [_folder_out(f) for f in lib.folders_of(db, act.id)],
+        "folders": folders,
         "files": [_file_out(a, users, manager=True, me=user.id, post_names=names)
                   for a in rows],
         "posts": options,
