@@ -127,6 +127,7 @@ LABELS = {
     'ack_notification': '签收通知',
     'read_notification': '阅读通知',
     'update_profile': '完善/修改个人资料',
+    'send_test_notification': '发送测试通知',
     'agree_legal': '同意用户协议与隐私政策',
     'transfer_check': '账号转接：核对旧账号并发验证码',
     'transfer_confirm': '账号转接：输入验证码完成转接',

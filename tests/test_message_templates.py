@@ -19,7 +19,9 @@ BACKEND = pathlib.Path(__file__).resolve().parents[1] / "backend"
 IMPLICIT = {"extra"}
 # 模板名由调用方传进来、再原样转给 send_user 的函数 → 模板名是第几个位置参数。
 # 新写一个这样的包装函数要登记在这里，否则 test_模板名都是字面量 会报出来。
-WRAPPERS = {"send_user": 2, "notify_enrolled": 2, "_notify_activity_bg": 1}
+WRAPPERS = {"send_user": 2, "notify_enrolled": 2, "_notify_activity_bg": 1,
+            # 测试通知直接 render（要当场等推送结果，不走 send_user 的后台推送）
+            "render": 0}
 
 
 def _placeholders(template_key: str) -> set[str]:
