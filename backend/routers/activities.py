@@ -631,7 +631,8 @@ def enroll(activity_id: str, shift_id: str, body: EnrollBody,
         # 旧名单去落库。进锁之后才开始的编辑只剩「锁里那几毫秒」的窗口
         # （编辑接口不拿场次锁，锁里再查一遍也挡不住它）。
         attached_all = logic.attached_shifts(db, g.id)
-        attached = logic.for_position(attached_all, position.id)
+        # 已经结束的培训不连带报上（见 logic.training_over），时段也不必再比
+        attached = logic.bindable(logic.for_position(attached_all, position.id))
         rows = logic.active_rows(db, user)
         # 手动设的岗位冲突与同活动的时段重叠同样硬拦（见 logic.manual_partners）
         manual = logic.manual_partners(db, g.id)

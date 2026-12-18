@@ -2174,6 +2174,7 @@ import { uploadImage } from '../composables/uploadImage'
 import { useNarrow } from '../composables/useNarrow'
 import { useCloseGuard } from '../composables/closeGuard'
 import { DAY_END, DAY_START, auth, canSee } from '../store'
+import { parseTime, serverNow } from '../composables/signNow'
 
 const route = useRoute()
 const act = ref(null)
@@ -4143,9 +4144,11 @@ function openWalkin() {
 }
 const walkinPosition = computed(  // vuecheck: script-only，模板经 walkinAttached 读它
   () => (roster.value.positions || []).find(p => p.id === walkinForm.value.position))
-// 对所选岗位生效的培训/彩排，口径同后端 enroll_logic.attached_shifts
+// 对所选岗位生效、还没结束的培训/彩排，口径同后端 enroll_logic.attached_shifts
+// 与 bindable：已经结束的不连带报上，不给勾
 const walkinAttached = computed(
-  () => (walkinPosition.value ? attachedOf(walkinPosition.value) : []))
+  () => (walkinPosition.value ? attachedOf(walkinPosition.value) : [])
+    .filter(t => !t.end_time || parseTime(t.end_time) > serverNow()))
 // 逐个结果的四种状态，口径同后端 add_walkins
 const WALKIN_STATUS = {
   added: { label: '可加入', type: 'success' },

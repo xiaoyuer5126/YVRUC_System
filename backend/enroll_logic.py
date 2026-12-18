@@ -356,8 +356,24 @@ def service_posts_text(posts: list[tuple[str | None, str]]) -> str:
     return "、".join(name for _, name in posts) or "—"
 
 
+def training_over(s: Shift, t: datetime | None = None) -> bool:
+    """这场培训/彩排最后一个时段已经结束。
+
+    报名、转正、补招、调岗时不再把人绑进已经结束的培训：绑上只会让名单里多一个
+    永远「未签到」的人，拉低签到率，「我的报名」里也挂着一条过期的培训。
+    正在进行中的照绑，中途报上的人还赶得上。没有时段的算没结束。"""
+    end = s.end_time
+    return end is not None and end <= (t or now())
+
+
+def bindable(attached: list[Shift], t: datetime | None = None) -> list[Shift]:
+    """这批培训/彩排里还没结束、此刻还能连带报上的那些。"""
+    return [s for s in attached if not training_over(s, t)]
+
+
 def sync_attached(db: OrmSession, enr: Enrollment,
-                  attached: list[Shift] | None = None) -> None:
+                  attached: list[Shift] | None = None, *,
+                  bind_ended: bool = False) -> None:
     """主报名有变化之后，同步这个人的培训/彩排报名。
 
     一个入口管所有变化——报名、候补转正、退选、改岗——省得每处各写一遍
@@ -370,6 +386,11 @@ def sync_attached(db: OrmSession, enr: Enrollment,
     attached：调用方已经查过的 attached_shifts(db, enr.shift_id)（不按岗位
     过滤）。报名在锁外为比时段查过一遍，锁里直接用；这一场的变化也只可能
     影响这几场培训。一场培训都没有时什么也不查。
+
+    已经结束的培训不新绑（见 training_over），已经绑上的照旧按岗位退。
+    bind_ended：管理者新建培训或改了它的时间、范围时（见
+    staff_activities._resync_training）照范围全部绑上，结没结束都绑：那是
+    管理者此刻对这一场名单的安排，比如事后补一场培训的出勤。
     """
     if attached is None:
         attached = attached_shifts(db, enr.shift_id)
@@ -388,6 +409,7 @@ def sync_attached(db: OrmSession, enr: Enrollment,
         pids.add(enr.position_id)
     enrolled_any = bool(pids)
     pids.discard(None)
+    t = now()
     for s in attached:
         want = enrolled_any and (not s.applies_to_positions
                                  or bool(pids & set(s.applies_to_positions)))
@@ -398,6 +420,8 @@ def sync_attached(db: OrmSession, enr: Enrollment,
                        Enrollment.user_id == enr.user_id,
                        Enrollment.status.in_(ACTIVE)).first())
         if want and row is None:
+            if not bind_ended and training_over(s, t):
+                continue
             db.add(Enrollment(id=uid("enr"), activity_id=enr.activity_id,
                               shift_id=s.id, user_id=enr.user_id,
                               position_id=None, status="enrolled",
@@ -1376,7 +1400,7 @@ def _settle_position(db: OrmSession, enr: Enrollment, user: User,
     extra = "".join(
         f"\n{s.kind_label()}：{s.span_text()}"
         f"（{s.location or activity.location or '地点待定'}）"
-        for s in attached_shifts(db, shift.id, enr.position_id))
+        for s in bindable(attached_shifts(db, shift.id, enr.position_id)))
     msgcenter.send_user(db, user, "waitlist_confirmed", activity=activity.title,
                         shift=shift.volunteer_label(), time=shift.span_text(),
                         detail=signup_place(shift, position) + extra)
