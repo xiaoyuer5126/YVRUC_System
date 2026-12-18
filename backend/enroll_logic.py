@@ -1352,7 +1352,11 @@ def start_confirm(db: OrmSession, enr: Enrollment, shift: Shift) -> Enrollment:
 
 def _settle_position(db: OrmSession, enr: Enrollment, user: User,
                      shift: Shift) -> None:
-    """转正后落实岗位并通知：assign 模式候补时没选岗位，这里挑一个。
+    """转正后落实岗位并发「候补转正成功」：assign 模式候补时没选岗位，这里挑一个。
+
+    以前这里发的是「岗位分配通知」，那是一个场次下多个岗位、候补不选岗位
+    时的说法；岗位自带时段之后候补时岗位已定，再叫「分配」就让人以为是
+    负责人排的（2026-12-18 负责人定改为「候补转正成功」）。
 
     暂停、锁定的岗位不挑：那里的名单此刻不该有变动。
     """
@@ -1365,17 +1369,28 @@ def _settle_position(db: OrmSession, enr: Enrollment, user: User,
             enr.position_id = best.id
             enr.assigned_at = now()
             enr.assign_forced = False
-    if enr.position_id:
-        position = db.get(Position, enr.position_id)
-        activity = db.get(Activity, enr.activity_id)
-        msgcenter.send_user(db, user, "assignment", activity=activity.title,
-                        shift=shift.volunteer_label(), position=position.name,
-                        position_line=msgcenter.position_line(
-                            shift.volunteer_label(), position.name),
-                        position_time=position.time_text(),
-                        position_loc=position.place(),
-                        group_line=msgcenter.group_line(position))
     sync_attached(db, enr)
+    position = db.get(Position, enr.position_id) if enr.position_id else None
+    activity = db.get(Activity, enr.activity_id)
+    # 连带报上的培训/彩排逐行列出，写法同报名成功
+    extra = "".join(
+        f"\n{s.kind_label()}：{s.span_text()}"
+        f"（{s.location or activity.location or '地点待定'}）"
+        for s in attached_shifts(db, shift.id, enr.position_id))
+    msgcenter.send_user(db, user, "waitlist_confirmed", activity=activity.title,
+                        shift=shift.volunteer_label(), time=shift.span_text(),
+                        detail=signup_place(shift, position) + extra)
+
+
+def signup_place(g: Shift, position: Position | None) -> str:
+    """报名成功、候补转正成功通知里的岗位一行。普通岗位一岗一场，前面
+    「· 场次名」已经是岗位名，这里只写地点；统一分配的批次（岗位还没分）
+    说什么时候公布。"""
+    if position is None or position.is_placeholder:
+        return "具体岗位将于报名截止后公布"
+    if position.name == g.volunteer_label():
+        return f"地点：{position.place()}"
+    return f"岗位：{position.name}（{position.place()}）"
 
 
 def confirm_promotion(db: OrmSession, enr: Enrollment, user: User) -> Enrollment:

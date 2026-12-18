@@ -71,6 +71,12 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "候补转正待确认｜{activity}",
         "「{activity}」· {shift} 有名额释放，您已按候补顺序转正！\n"
         "请在 {deadline} 前确认；逾期未确认，名额将顺延至下一位。"),
+    # 本人点了「确认转正」：岗位在候补时就定了（一岗一场），所以不叫「分配」，
+    # 正文照报名成功写——对他来说这就是报上名了
+    "waitlist_confirmed": (
+        "候补转正成功｜{activity}",
+        "您已确认候补转正，成功报名「{activity}」· {shift}。\n时间：{time}\n{detail}"
+        "\n\n如无法参加，请尽早退选；名单确认后退出将被记录。"),
     "assignment": (
         "岗位分配通知｜{activity}",
         "您在「{activity}」· {shift} 的岗位已确定：\n"
@@ -147,6 +153,11 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     "library_new": (
         "「{activity}」新增活动资料：{name}",
         "「{activity}」新增活动资料：{name}\n请到活动详情页的「活动资料」中查看。"),
+    # 个人信息页的「发送测试通知」：本人点了给自己发一条，查能不能收到
+    "test_notify": (
+        "测试通知｜中国人民大学志愿服务管理平台",
+        "这是一条测试通知，您于 {time} 点击了「发送测试通知」。"
+        "收到这条消息，说明平台的通知可以送达您，无需回复。"),
     "custom": (
         "{title}",
         "{content}"),
@@ -163,6 +174,7 @@ TEMPLATE_LABELS: dict[str, str] = {
     "application_accepted": "录取通知",
     "application_rejected": "未录取",
     "waitlist_promoted": "候补转正待确认",
+    "waitlist_confirmed": "候补转正成功",
     "assignment": "岗位分配",
     "position_moved": "岗位调整",
     "position_group_qr": "岗位群",
@@ -178,6 +190,7 @@ TEMPLATE_LABELS: dict[str, str] = {
     "checkout_reminder": "签退提醒",
     "ack_reminder": "签收催办",
     "library_new": "活动资料",
+    "test_notify": "测试通知",
     "custom": "其他",
 }
 
@@ -190,6 +203,7 @@ TEMPLATE_PAGE: dict[str, str] = {
     "waitlist_queued": "/my",
     "waitlist_closed": "/my",
     "waitlist_promoted": "/my",
+    "waitlist_confirmed": "/my",
     "application_accepted": "/my",
     "application_rejected": "/my",
     "assignment": "/my",
@@ -204,6 +218,7 @@ TEMPLATE_PAGE: dict[str, str] = {
     # 提醒签到是叫人去现场、看自己去哪一场，活动详情页反而要再点一层
     "checkin_reminder": "/my",
     "checkout_reminder": "/my",
+    "test_notify": "/messages",
 }
 
 # data.route 能直接当页面路径的取值。名单外的不猜，认错页面比不跳更糟。
@@ -431,7 +446,58 @@ def _send(student_id: str, title: str, content: str, url: str = "") -> bool:
     收件人用 `uc_ux` + `(学号)`：由消息中心按学号去查这个人的企业微信地址。
     我们不需要、也不该知道他的手机号。
     """
-    payload = {
+    payload = _payload(student_id, title, content, url)
+    return _delivered(sudy_sign.post_json(SEND_PATH, payload), student_id, title)
+
+
+TEST_COOLDOWN_MINUTES = 10      # 测试通知每人每 10 分钟一次（2026-12-18 负责人定）
+TEST_WAIT_SECONDS = 10          # 等消息中心回话最多这么久，过了按推送失败说
+
+
+def send_test(db: OrmSession, user: User) -> str:
+    """个人信息页的「发送测试通知」：给本人发一条，当场告诉他企业微信送到没有。
+
+    普通通知在事务提交后由后台推、不等结果；这一条要把结果说给本人听，所以
+    站内那条先提交，再在这里等消息中心回话（最多 TEST_WAIT_SECONDS 秒）。
+    返回 sent 送达 / no_account 消息中心找不到这个人 / failed 通道报错或超时 /
+    site_only 平台没开企业微信推送、只发了站内。
+    """
+    from ..models import now
+    title, content = render("test_notify", time=f"{now():%m-%d %H:%M}")
+    real = real_mode()
+    row = Notification(id=uid("ntf"), user_id=user.id, template_key="test_notify",
+                       title=title, content=content, data={},
+                       channel="wecom" if real else "site",
+                       triggered_by=user.id, delivered=not real)
+    db.add(row)
+    db.commit()
+    if not real:
+        return "site_only"
+    url = _link_for("test_notify", None, False, content)
+    fut = _EXECUTOR.submit(_send_outcome, user.student_id, title, content, url)
+    try:
+        outcome = fut.result(timeout=TEST_WAIT_SECONDS)
+    except Exception:  # noqa: BLE001  超时、网关报错都按推送失败说
+        log.warning("测试通知推送失败：%s", user.student_id, exc_info=True)
+        return "failed"
+    if outcome == "sent":
+        row.delivered = True
+        db.commit()
+    return outcome
+
+
+def _send_outcome(student_id: str, title: str, content: str, url: str) -> str:
+    """和 _send 发同样的报文，但把没送到的原因分开：找不到人 / 通道失败。"""
+    data = sudy_sign.post_json(SEND_PATH, _payload(student_id, title, content, url))
+    if data.get("wrongAddress"):
+        _delivered(data, student_id, title)       # 照常记一行日志
+        return "no_account"
+    return "sent" if _delivered(data, student_id, title) else "failed"
+
+
+def _payload(student_id: str, title: str, content: str, url: str = "") -> dict:
+    """发给一个人的消息中心报文；_send 与测试通知共用。"""
+    return {
         "title": title,
         "content": content,
         # receivers 用请求示例里的**真数组**。参数表把它标成 string 是文档笔误：
@@ -444,7 +510,6 @@ def _send(student_id: str, title: str, content: str, url: str = "") -> bool:
         # 放多个 <a> 也只认第一个。没有链接的模板给空对象，跟请求示例一致。
         "extras": {"im_linkUrl": url} if url else {},
     }
-    return _delivered(sudy_sign.post_json(SEND_PATH, payload), student_id, title)
 
 
 def send_sms(phone: str, content: str) -> bool:

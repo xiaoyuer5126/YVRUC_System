@@ -77,6 +77,40 @@ def _checkin_state(db: OrmSession, enr: Enrollment, g: Shift,
             "period_id": period.id, "period_text": period.text()}
 
 
+def _checkout_view(db: OrmSession, g, period, rec, task, t) -> tuple[str, str | None]:
+    """一条签到记录的签退在「我的报名」里怎么说：(状态, 兜底时刻)。
+
+    状态 done 已签退、open 还能自己签退、auto 签不了了（码关了或过了截止），
+    按时段结束兜底；没签到是空串。判定和算时长用的是同一套（staff_ops 的
+    effective_checkout / record_deadline / checkin.checkout_open），不另写一份。
+    """
+    if rec is None:
+        return "", None
+    if rec.checkout_at:
+        return "done", None
+    if period is None:
+        return "open", None
+    from .checkin import checkout_open
+    from .staff_ops import effective_checkout, record_deadline
+    fallback = record_deadline(g, period, task)
+    _at, kind = effective_checkout(rec, g, checkout_open(db, g, t, period, task),
+                                   fallback)
+    return ("auto", iso(fallback)) if kind == "auto" else ("open", None)
+
+
+def _period_row(db: OrmSession, g, p, period_recs: list, t) -> dict:
+    """多时段岗位逐段的签到情况：每段一行写签到、签退时间。"""
+    rec = next((r for r in period_recs if r.period_id == p.id), None)
+    state, auto_at = (("", None) if g.flexible_time
+                      else _checkout_view(db, g, p, rec, None, t))
+    return {**p.out(),
+            "checked_in": rec is not None,
+            "checked_out": bool(rec and rec.checkout_at),
+            "checkin_at": iso(rec.checkin_at) if rec else None,
+            "checkout_at": iso(rec.checkout_at) if rec and rec.checkout_at else None,
+            "checkout_state": state, "auto_checkout_at": auto_at}
+
+
 def _enrollment_row(db: OrmSession, enr: Enrollment) -> dict:
     act = db.get(Activity, enr.activity_id)
     g = db.get(Shift, enr.shift_id)
@@ -102,6 +136,12 @@ def _enrollment_row(db: OrmSession, enr: Enrollment) -> dict:
         rec = next((r for r in period_recs
                     if period is not None and r.period_id == period.id), None)
     ck = (_checkin_state(db, enr, g, act) if enr.status == "enrolled" else None)
+    # 没签退的按算时长的同一条规则现算：还能自己签退是 open，签不了了就是
+    # 按时段结束兜底的 auto（见 staff_ops.effective_checkout），页面和最后
+    # 记的时长说的是同一件事
+    t = now()
+    out_now = _checkout_view(db, g, period, rec, slot_task if g.flexible_time
+                             else None, t)
     # 刚签完到的这段时间里点了「签退」也是白点：服务端十分钟内不认（防手滑，
     # 见 config.CHECKOUT_MIN_GAP_MINUTES），扫完码只会被挡回来。把「几点之后
     # 才能签退」一并给出，前端点下去就能当场说明白，不用先支使人去扫一遍。
@@ -122,12 +162,7 @@ def _enrollment_row(db: OrmSession, enr: Enrollment) -> dict:
                   # 此刻该看的那一段的结束时间：判断「服务中 / 未签退」用它，
                   # 拿整场最后一段会被前一段的漏签退骗过去
                   "period_end": iso_of(period.end_time) if period else None,
-                  "periods": [{**p.out(),
-                               "checked_in": any(r.period_id == p.id
-                                                 for r in period_recs),
-                               "checked_out": any(r.period_id == p.id
-                                                  and r.checkout_at
-                                                  for r in period_recs)}
+                  "periods": [_period_row(db, g, p, period_recs, t)
                               for p in g.sorted_periods()],
                   "location": g.location,
                   # 培训/彩排随服务岗位的报名产生，学生不能单独退，只能请假
@@ -160,6 +195,10 @@ def _enrollment_row(db: OrmSession, enr: Enrollment) -> dict:
                           else int(rec is not None)),
         "checkin_at": iso(rec.checkin_at) if rec else None,
         "checkout_at": iso(rec.checkout_at) if rec else None,
+        # done 已签退 / open 还能自己签退 / auto 签不了了、按 auto_checkout_at 兜底；
+        # 没签到是空串
+        "checkout_state": out_now[0],
+        "auto_checkout_at": out_now[1],
         "checkin": ck,
         # 联络群二维码只给已报上的人，「我的报名」里按需点开
         "contact_group_qr": (act.contact_group_qr
@@ -693,6 +732,28 @@ class ProfileBody(BaseModel):
     campus: str = ""
     id_card: str = ""
     no_mainland_id: bool = False
+
+
+@router.post("/test-notification")
+def send_test_notification(db: OrmSession = Depends(db_session),
+                           user: User = Depends(current_user)):
+    """发送测试通知：给本人发一条，当场说企业微信送到没有。
+
+    每人每 10 分钟一次，按他最近一条测试通知的时间算（多进程也一样）。
+    outcome：sent 送达 / no_account 消息中心找不到他 / failed 推送失败或超时 /
+    site_only 平台没开企业微信推送。提示的字在前端。
+    """
+    import math
+    last = (db.query(func.max(Notification.created_at))
+            .filter(Notification.user_id == user.id,
+                    Notification.template_key == "test_notify").scalar())
+    wait = timedelta(minutes=msgcenter.TEST_COOLDOWN_MINUTES)
+    if last is not None and now() - last < wait:
+        left = math.ceil((last + wait - now()).total_seconds() / 60)
+        raise HTTPException(
+            429, f"测试通知 {msgcenter.TEST_COOLDOWN_MINUTES} 分钟内只能发送一次，"
+                 f"请 {max(left, 1)} 分钟后再试。")
+    return {"outcome": msgcenter.send_test(db, user)}
 
 
 @router.put("/profile")

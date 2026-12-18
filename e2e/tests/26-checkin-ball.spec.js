@@ -58,7 +58,7 @@ test('悬浮球：点一下定位签到，签到后隐藏，「我的报名」�
   await expect(ball).toHaveCount(0)
 
   await page.goto('/my')
-  await expect(page.locator('.mob-card').first()).toContainText(/\d\d:\d\d 已签到，\d\d:\d\d 起可签退/)
+  await expect(page.locator('.mob-card').first()).toContainText(/签到 \d\d:\d\d[\s\S]*\d\d:\d\d 起可签退/)
   await expect(page.locator('.checkin-ball')).toHaveCount(0)
 })
 

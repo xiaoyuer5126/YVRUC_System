@@ -144,6 +144,7 @@ const TAGS = {
   signup_success: ['success', '报名成功'],
   waitlist_queued: ['warning', '进入候补'],
   waitlist_promoted: ['danger', '候补转正'],
+  waitlist_confirmed: ['success', '转正成功'],
   waitlist_closed: ['info', '未能递补'],
   application_accepted: ['success', '录取通知'],
   application_rejected: ['info', '报名结果'],
@@ -158,6 +159,7 @@ const TAGS = {
   hours_locked: ['success', '时长确认'],
   ack_reminder: ['warning', '待签收提醒'],
   library_new: ['primary', '活动资料'],
+  test_notify: ['info', '测试通知'],
   custom: ['info', '通知'],
 }
 const tagType = k => TAGS[k]?.[0] || 'info'

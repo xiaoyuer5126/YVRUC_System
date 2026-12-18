@@ -541,16 +541,6 @@ def _check_time_conflicts(rows, g: Shift, attached: list[Shift]) -> None:
             f"{logic.conflict_message(clashes, g.activity_id)}", clashes)
 
 
-def _signup_place(g, position) -> str:
-    """报名成功通知里的岗位一行。普通岗位一岗一场，前面「· 场次名」已经是
-    岗位名，这里只写地点；统一分配的批次（岗位还没分）说什么时候公布。"""
-    if position is None or position.is_placeholder:
-        return "具体岗位将于报名截止后公布"
-    if position.name == g.volunteer_label():
-        return f"地点：{position.place()}"
-    return f"岗位：{position.name}（{position.place()}）"
-
-
 @router.post("/{activity_id}/shifts/{shift_id}/enroll")
 def enroll(activity_id: str, shift_id: str, body: EnrollBody,
            db: OrmSession = Depends(db_session),
@@ -750,7 +740,7 @@ def enroll(activity_id: str, shift_id: str, body: EnrollBody,
                     for s in attached)
                 msgcenter.send_user(db, user, "signup_success", activity=act.title,
                                 shift=g.volunteer_label(), time=g.span_text(),
-                                detail=_signup_place(g, position) + extra)
+                                detail=logic.signup_place(g, position) + extra)
                 # 报上的组按意愿自动设组长、又还缺组长：这个位子当场就是他的，
                 # 不用等管理者来点。先发报名成功、再发组长任命，顺序和事情一致
                 logic.auto_leader_on_join(db, enr)
