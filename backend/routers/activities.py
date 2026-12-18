@@ -706,8 +706,10 @@ def enroll(activity_id: str, shift_id: str, body: EnrollBody,
             # 这一步是「同时点两个重叠岗位」唯一拦得住的地方：锁外两个请求
             # 各看各的，谁也看不见对方，到这里后到的那个才看得见先提交的那条。
             # 同活动服务场次压上的硬拦，确认过冲突的也照拦；其余重叠确认过就不再比，
-            # 名额照样按下面锁里数到的判
-            if ledger.clash:
+            # 名额照样按下面锁里数到的判。
+            # 手动设的「不能同时报」不看时段，ledger.clash 只数时段重叠、数不到它：
+            # 这一场设了手动冲突就无条件重查一遍，不然同时点冲突的两个岗位两条都能报上
+            if ledger.clash or manual:
                 rows = logic.active_rows(db, user)
                 logic.block_same_activity(rows, g, manual=manual)
                 if not body.confirm_conflict:

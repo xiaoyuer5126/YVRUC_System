@@ -66,6 +66,10 @@ INLINE_TYPES = {
 }
 THUMB_EXTS = {"jpg", "jpeg", "png", "gif", "webp"}
 THUMB_SIZE = 400
+# 缩略图只给像素数不超过这个的图生成。PNG 能把几亿像素压成几 KB，解出来按
+# 每像素 3～4 字节占内存，一张特制的小文件就能把后端撑爆；先读文件头里的
+# 宽高，超了就不解码，前端显示类型图标。5000 万像素够手机原图和常见扫描件。
+THUMB_MAX_PIXELS = 50_000_000
 
 
 # ======================= 谁 =======================
@@ -530,7 +534,7 @@ def _strip_webp(data: bytes) -> bytes:
 
 def thumbnail(att: Attachment) -> Path | None:
     """宫格里显示的小图，第一次用到时生成（不进备份，见 config.LIBRARY_THUMB_DIR）。生成不了（不是图片、HEIC、文件坏了）
-    返回 None，前端显示类型图标。"""
+    返回 None，前端显示类型图标；像素数超过 THUMB_MAX_PIXELS 的同样不生成。"""
     if att.kind != "file" or file_ext(att.stored_name) not in THUMB_EXTS:
         return None
     dest = filestore.thumb_path(att.stored_name)
@@ -542,6 +546,11 @@ def thumbnail(att: Attachment) -> Path | None:
     try:
         from PIL import Image, ImageOps
         with Image.open(src) as im:
+            # 只读了文件头，还没解码：先看宽高，太大的不碰
+            w, h = im.size
+            if w * h > THUMB_MAX_PIXELS:
+                logger.info("图太大不生成缩略图：%s %dx%d", att.stored_name, w, h)
+                return None
             im.draft("RGB", (THUMB_SIZE * 2, THUMB_SIZE * 2))
             im = ImageOps.exif_transpose(im)
             im.thumbnail((THUMB_SIZE, THUMB_SIZE))

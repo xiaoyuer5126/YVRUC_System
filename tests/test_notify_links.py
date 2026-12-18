@@ -32,6 +32,8 @@ def test_链接存进通知_名称不填叫链接N_没写开头补https(client, 
     ]
     # 站内正文不带推送那一行：链接在卡片上另有按钮
     assert item["content"] == "请提前填好问卷"
+    # 正文是管理者自己写的：站内正文里的网址可点
+    assert item["data"][msgcenter.LINKIFY] is True
 
 
 @pytest.mark.parametrize("url", ["javascript:alert(1)", "ftp://x.cn/a",
@@ -72,11 +74,14 @@ def test_推送正文列出链接名称_卡片进消息通知(client, admin, enr
                      "https://p.cn/messages")]
 
 
-def test_企业微信卡片_正文有网址也进消息通知(monkeypatch):
+def test_企业微信卡片_管理者正文有网址也进消息通知(monkeypatch):
     monkeypatch.setattr(config, "SITE_URL", "https://p.cn")
     link = msgcenter._link_for
-    assert (link("custom", {"activity_id": "a1"}, False, "详见 https://x.cn/a")
-            == "https://p.cn/messages")
+    assert (link("custom", {"activity_id": "a1", msgcenter.LINKIFY: True}, False,
+                 "详见 https://x.cn/a") == "https://p.cn/messages")
+    # 正文里混着志愿者写的字（没打标记）：有网址也照旧进活动页
+    assert (link("custom", {"activity_id": "a1"}, False, "理由：见 https://x.cn/a")
+            == "https://p.cn/activity/a1")
     assert (link("custom", {"activity_id": "a1", "links": [{"name": "a", "url": "https://x.cn"}]},
                  False) == "https://p.cn/messages")
     # 没链接、正文没网址的照旧进活动页

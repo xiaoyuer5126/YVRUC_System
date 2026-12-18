@@ -214,7 +214,8 @@
           <div v-for="f in items.files" :key="f.id" class="gi" :class="{ sel: isSel(f) }"
                @click="preview(f)">
             <el-checkbox class="cb" :model-value="isSel(f)" @click.stop @change="toggle(f)" />
-            <LibraryThumb v-if="f.thumb" :src="`/api/library/${f.id}/thumb`" class="thumb" />
+            <LibraryThumb v-if="f.thumb && !noThumb.has(f.id)" :src="`/api/library/${f.id}/thumb`"
+                          class="thumb" @fail="noThumb.add(f.id)" />
             <div v-else class="thumb" :class="kindOf(f)">{{ KIND_LABEL[kindOf(f)] }}</div>
             <div class="nm" :title="f.title">{{ f.title }}</div>
             <div class="tagline"><el-tag size="small" :type="visTag(f).type" effect="plain">{{ visTag(f).text }}</el-tag></div>
@@ -404,6 +405,8 @@ const selected = ref([])
 const selMode = ref(false)
 const tableRef = ref(null)
 const pickRef = ref(null)
+// 缩略图取不到的文件（图太大后端不生成、文件坏了），宫格里改显示类型图标
+const noThumb = reactive(new Set())
 
 watch(() => props.postFilter, v => { post.value = v; path.value = []; clearSel() })
 

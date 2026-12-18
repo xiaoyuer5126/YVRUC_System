@@ -23,8 +23,9 @@ export function useQrImage(source) {
   return useAuthedImage(() => qrImageUrl(source()))
 }
 
-/** source 传一个取值函数，返回本站 /api/ 下的图片地址。 */
-export function useAuthedImage(source) {
+/** source 传一个取值函数，返回本站 /api/ 下的图片地址。
+ *  onFail 可选：取不到（接口回错误、网络断了）时调一次，调用方可以改显示别的。 */
+export function useAuthedImage(source, onFail) {
   const src = ref('')
   let made = ''        // 已经发出去的 blob 地址，换图或卸载时要收回来
   // 第几次取图。换图或卸载都让它加一：慢的那次取回来时序号已经过时，
@@ -44,7 +45,11 @@ export function useAuthedImage(source) {
     if (!isOwnApi(url)) return
     try {
       const resp = await fetch(url, { headers: authHeaders() })
-      if (mine !== seq || !resp.ok) return   // 已换图，或取不到（没权限、文件丢了）就留空
+      if (mine !== seq) return               // 已换图
+      if (!resp.ok) {                        // 取不到（没权限、文件丢了、图太大不给缩略图）就留空
+        onFail?.()
+        return
+      }
       const blob = await resp.blob()
       const local = URL.createObjectURL(blob)
       if (mine !== seq) {
@@ -55,6 +60,7 @@ export function useAuthedImage(source) {
       src.value = local
     } catch {
       // 网络断了同样只是显示不出这张图，不打断页面
+      if (mine === seq) onFail?.()
     }
   }
 

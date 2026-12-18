@@ -280,6 +280,22 @@ def test_宫格缩略图(client, admin, enrolled_activity):
     assert client.get(f"/api/library/{ids[1]}/thumb", headers=admin).status_code == 404
 
 
+def test_像素数过大的图不生成缩略图(client, admin, enrolled_activity):
+    """PNG 能把几千万像素压成几 KB：先读宽高，超过上限就不解码，回 404 由前端显示图标。"""
+    act, _shift, _u = enrolled_activity
+    w, h = 8000, lib.THUMB_MAX_PIXELS // 8000 + 1
+    buf = io.BytesIO()
+    Image.new("1", (w, h), 0).save(buf, "PNG")       # 1 位黑白图，造起来不占内存
+    assert len(buf.getvalue()) < 1024 * 1024
+    ids = upload_library(client, admin, act.id,
+                         [("巨图.png", buf.getvalue())]).json()["ids"]
+    assert client.get(f"/api/library/{ids[0]}/thumb", headers=admin).status_code == 404
+    # 正常大小的图照样有缩略图
+    ok = upload_library(client, admin, act.id,
+                        [("普通.png", _png(size=(1200, 800)))]).json()["ids"]
+    assert client.get(f"/api/library/{ok[0]}/thumb", headers=admin).status_code == 200
+
+
 def test_只有图片PDF视频能在线打开_网页一律下载(client, admin, enrolled_activity):
     act, _shift, _u = enrolled_activity
     ids = upload_library(client, admin, act.id,

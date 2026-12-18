@@ -3421,7 +3421,9 @@ def notify_volunteers(activity_id: str, body: NotifyBody,
     batch_id = uid("bat") if body.need_ack else None
     for u in users:
         msgcenter.send_user(db, u, "custom", title=title, content=content,
-                        data={"activity_id": act.id, "files": files, "links": links},
+                        data={"activity_id": act.id, "files": files, "links": links,
+                              # 正文是管理者自己写的，里面的网址站内可点（见 msgcenter.LINKIFY）
+                              msgcenter.LINKIFY: True},
                         need_ack=body.need_ack, batch_id=batch_id,
                         push_suffix=push_suffix)
     n = len(users)

@@ -1044,3 +1044,27 @@ def test_确认通知_整笔劳务不提志愿北京(client, admin, db, served):
     db.expire_all()
     body = _lock_notice(db, act, u)
     assert "本次按劳务计，不记入志愿时长。" in body and "志愿北京" not in body
+
+
+def test_申诉理由里的网址_通知里不当链接(client, admin, db, served, monkeypatch):
+    """志愿者写的申诉理由会拼进发给管理者的通知：里面的网址不能变成可点链接，
+    也不能把企业微信卡片的落点改到「消息通知」。"""
+    from backend import config
+    from backend.integrations import msgcenter
+    act, _g, u = served
+    _confirm(client, admin, act)
+    stu = login(client, u.student_id)
+    rec = _record(client, stu)
+    url = "https://evil.example.com/login"
+    r = client.post(f"/api/me/hours/{rec['id']}/appeal", headers=stu,
+                    json={"claimed_hours": 3, "reason": f"签退记录不对，见 {url}"})
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    rows = (db.query(Notification)
+            .filter(Notification.content.contains(url)).all())
+    assert rows
+    monkeypatch.setattr(config, "SITE_URL", "https://p.cn")
+    for n in rows:
+        assert not (n.data or {}).get(msgcenter.LINKIFY)
+        assert msgcenter._link_for(n.template_key, n.data, n.need_ack,
+                                   n.content) != "https://p.cn/messages"

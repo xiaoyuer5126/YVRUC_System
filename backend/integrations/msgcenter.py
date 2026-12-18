@@ -256,6 +256,12 @@ def page_for(template_key: str, data: dict | None) -> str:
 
 _URL_IN_TEXT = re.compile(r"https?://", re.I)
 
+# 通知 data 里的这个标记表示「正文全是管理者自己写的」：只有带着它的通知，站内
+# 正文里的网址才变成可点链接、企业微信卡片才因正文有网址改落消息通知。别的
+# 通知正文里会拼进志愿者写的字（时长申诉理由、反馈内容……），那里的网址不能
+# 变成可点链接，也不能左右卡片点开去哪。
+LINKIFY = "linkify"
+
 
 def _link_for(template_key: str, data: dict | None, need_ack: bool,
               content: str = "") -> str:
@@ -264,13 +270,15 @@ def _link_for(template_key: str, data: dict | None, need_ack: bool,
     要签收的和催签收的一律落在消息中心：「我已知悉」按钮只在那儿，带去别的
     页就签不了；签完再点这条，照样去 page_for 那一页。站内不必这样——签收
     按钮就在消息卡片上。
-    带链接（data.links）或正文里有网址的也落在消息中心：卡片里的字点不了也选
-    不中，那些链接只有在站内消息卡片上才点得开、复制得了。
+    带链接（data.links）或管理者自己写的正文（data 带 LINKIFY）里有网址的也落在
+    消息中心：卡片里的字点不了也选不中，那些链接只有在站内消息卡片上才点得开、
+    复制得了。正文里混着志愿者写的字的，有网址也照常去 page_for 那一页。
     站点根（config.SITE_URL）不配就不发链接：带半截路径的 im_linkUrl
     打开是白屏，不如不点。
     """
-    if (need_ack or template_key == "ack_reminder" or (data or {}).get("links")
-            or _URL_IN_TEXT.search(content)):
+    data = data or {}
+    if (need_ack or template_key == "ack_reminder" or data.get("links")
+            or (data.get(LINKIFY) and _URL_IN_TEXT.search(content))):
         page = "/messages"
     else:
         page = page_for(template_key, data)
