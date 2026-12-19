@@ -315,11 +315,12 @@
                      @change="onPickTarget">
             <el-option-group v-for="grp in targetGroups" :key="grp.label" :label="grp.label">
               <el-option v-for="o in grp.options" :key="o.value" :value="o.value"
-                         :label="o.name">
+                         :label="o.name" :disabled="o.allOpen">
                 <span>{{ o.name }}</span>
                 <el-tag v-if="o.kindLabel" size="small" effect="plain"
                         style="margin-left:8px">{{ o.kindLabel }}</el-tag>
                 <span class="dim" style="margin-left:8px">{{ o.time }}</span>
+                <span v-if="o.allOpen" class="dim" style="margin-left:8px">已有开着的签到码</span>
               </el-option>
             </el-option-group>
           </el-select>
@@ -328,7 +329,11 @@
         <!-- 多时段的：这一天开始的那一段才是这张码管的 -->
         <el-form-item v-if="needDate" label="签到日期" required>
           <el-select v-model="form.date" style="width:100%" @change="fillRange">
-            <el-option v-for="d in dateOptions" :key="d" :value="d" :label="d" />
+            <el-option v-for="d in dateOptions" :key="d" :value="d" :label="d"
+                       :disabled="openDates.includes(d)">
+              <span>{{ d }}</span>
+              <span v-if="openDates.includes(d)" class="dim" style="margin-left:8px">已有开着的签到码</span>
+            </el-option>
           </el-select>
         </el-form-item>
         <el-form-item label="可签时段">
@@ -604,7 +609,13 @@ function realPositions(g) {
   return (g.positions || []).filter(p => !p.is_placeholder)
 }
 
-/** 签到对象分三组列：即选岗位、报名后统一分配的批次、培训/彩排，各标时段。 */
+/** 哪些签到对象已经有开着的码：键是下拉里的 value（p:岗位 / s:整组），
+ *  值是 { all_open, open_dates }。由后端判断「开着」，跟生成时的冲突检查同一个口径。 */
+const openTargets = ref({})   // vuecheck: script-only，模板经 targetGroups、openDates 读它
+
+/** 签到对象分三组列：即选岗位、报名后统一分配的批次、培训/彩排，各标时段。
+ *  每个时段都已经开着码的对象没得选，统一挪到最后一组灰着：岗位一多，
+ *  混在中间的话要处理的那些就被淹掉了。 */
 const targetGroups = computed(() => {
   const pick = []
   const batch = []
@@ -622,10 +633,17 @@ const targetGroups = computed(() => {
       }
     }
   }
+  const done = []
+  const keep = list => list.filter(o => {
+    o.allOpen = !!openTargets.value[o.value]?.all_open
+    if (o.allOpen) done.push(o)
+    return !o.allOpen
+  })
   return [
-    { label: '岗位', options: pick },
-    { label: '报名后统一分配（尚未分配岗位的志愿者也可签到）', options: batch },
-    { label: '培训 / 彩排', options: train },
+    { label: '岗位', options: keep(pick) },
+    { label: '报名后统一分配（尚未分配岗位的志愿者也可签到）', options: keep(batch) },
+    { label: '培训 / 彩排', options: keep(train) },
+    { label: '已有开着的签到码（先关掉旧码才能再生成）', options: done },
   ].filter(grp => grp.options.length)
 })
 
@@ -642,6 +660,9 @@ const needDate = computed(() => (pickedShift.value?.periods || []).length > 1)
 
 const dateOptions = computed(() => [...new Set((pickedShift.value?.periods || [])
   .map(p => String(p.start_time).slice(0, 10)))].sort())
+
+/** 所选对象哪几天的时段都已经开着码：这几天在「签到日期」里灰着。 */
+const openDates = computed(() => openTargets.value[form.value.target]?.open_dates || [])
 
 /** 这张码管的那一段：单时段就是它；多时段按选的日期，当天只有一段才定得下。 */
 const pickedPeriod = computed(() => {   // vuecheck: script-only
@@ -756,7 +777,16 @@ const batchTaskId = computed(() => tasks.value.find(
   t => t.active && coversBoard(t))?.id || '')
 
 async function loadTasks() {
-  tasks.value = await api.get(`/api/staff/activities/${actId.value}/checkin-tasks`)
+  const [list] = await Promise.all([
+    api.get(`/api/staff/activities/${actId.value}/checkin-tasks`),
+    loadTargets(),
+  ])
+  tasks.value = list
+}
+
+async function loadTargets() {
+  const d = await api.get(`/api/staff/activities/${actId.value}/checkin-targets`)
+  openTargets.value = d.targets || {}
 }
 
 /** 到岗看板 + 码列表一起拉：现场补签会同时改这两处的数字。 */
@@ -853,12 +883,16 @@ onMounted(async () => {
   await loadBoard()
 })
 
-/** 打开时先选上大屏正在看的那一项：整组的选整组，即选岗位选它的岗位。 */
-function openCreate() {
+/** 打开时先选上大屏正在看的那一项：整组的选整组，即选岗位选它的岗位。
+ *  那一项已经开着码就不预选，留给管理者自己挑。打开前重拉一次谁开着：
+ *  页面放了一阵，有的码可能已经过了截止。 */
+async function openCreate() {
+  await loadTargets()
   const g = boardShift.value || shiftOptions.value[0]
   const pos = g && g.kind === 'service' && g.mode !== 'assign' ? realPositions(g)[0] : null
-  const target = !g ? '' : pos ? `p:${pos.id}` : g.kind !== 'service' || g.mode === 'assign'
+  let target = !g ? '' : pos ? `p:${pos.id}` : g.kind !== 'service' || g.mode === 'assign'
     ? `s:${g.id}` : ''
+  if (openTargets.value[target]?.all_open) target = ''
   const period = boardPeriodId.value && g?.periods?.find(p => p.id === boardPeriodId.value)
   form.value = { target, date: period ? String(period.start_time).slice(0, 10) : '',
                  range: [] }
@@ -866,13 +900,15 @@ function openCreate() {
   creating.value = true
 }
 
-/** 改了签到对象：日期选项跟着变，选过的日期不在里面就换成第一天；
+/** 改了签到对象：日期选项跟着变，选过的日期不在里面或已经开着码，就换成
+ *  第一个还能选的日期；
  *  可签时段换成这一项的默认值。 */
 function onPickTarget() {
   if (!needDate.value) {
     form.value.date = ''
-  } else if (!dateOptions.value.includes(form.value.date)) {
-    form.value.date = dateOptions.value[0] || ''
+  } else if (!dateOptions.value.includes(form.value.date)
+             || openDates.value.includes(form.value.date)) {
+    form.value.date = dateOptions.value.find(d => !openDates.value.includes(d)) || ''
   }
   fillRange()
 }

@@ -84,27 +84,44 @@ class GroupTaskBody(BaseModel):
     valid_to: str | None = None
 
 
-def live_task_conflict(db: OrmSession, shift_id: str, period_id: str,
-                       position_id: str | None,
-                       *, exclude_id: str | None = None) -> CheckinTask | None:
-    """这一段的码里有没有已经开着的跟它冲突。
+def _live_tasks_query(db: OrmSession):
+    """开着的码：开关是开的，并且还没过可签截止。
+
+    过了截止的码谁也签不了，留着开关不关也不该挡着管理者为同一个对象再生成
+    一张；关掉的码同理。生成时的冲突检查和「生成签到码」下拉里哪些对象灰掉，
+    都按这一个口径算，两边才对得上。
+    """
+    return (db.query(CheckinTask)
+            .filter(CheckinTask.active.is_(True),
+                    or_(CheckinTask.valid_to.is_(None),
+                        CheckinTask.valid_to > now())))
+
+
+def _clashes(t: CheckinTask, position_id: str | None) -> bool:
+    """同一段里开着的码 t 跟管 position_id（None 是整组）的新码撞不撞。
 
     **统一码算「这一段的所有岗位」**：统一码开着的时候，再给某个岗位开一张，
     学生扫的是哪张、记录落到哪张任务下都说不清（看板还会各算各的）。反过来也
     一样——某个岗位开着码时再开统一的，同样会让两拨人扫到不同的任务。
-    不同的时段互不冲突：上午一张、下午一张才是常态。
+    """
+    return t.position_id is None or position_id is None \
+        or t.position_id == position_id
+
+
+def live_task_conflict(db: OrmSession, shift_id: str, period_id: str,
+                       position_id: str | None,
+                       *, exclude_id: str | None = None) -> CheckinTask | None:
+    """这一段的码里有没有已经开着的跟它冲突（「开着」见 _live_tasks_query，
+    撞不撞见 _clashes）。不同的时段互不冲突：上午一张、下午一张才是常态。
 
     自己跟自己不算冲突（改时段、重新开启时要把自己排除掉）。
     """
-    q = (db.query(CheckinTask)
-         .filter(CheckinTask.shift_id == shift_id,
-                 CheckinTask.period_id == period_id,
-                 CheckinTask.active.is_(True)))
+    q = _live_tasks_query(db).filter(CheckinTask.shift_id == shift_id,
+                                     CheckinTask.period_id == period_id)
     if exclude_id:
         q = q.filter(CheckinTask.id != exclude_id)
     for t in q.all():
-        if t.position_id is None or position_id is None \
-                or t.position_id == position_id:
+        if _clashes(t, position_id):
             return t
     return None
 
@@ -304,6 +321,51 @@ def create_group_task(activity_id: str, body: GroupTaskBody,
                        "period_id": t.period_id, "position_id": t.position_id,
                        "valid_from": iso(t.valid_from),
                        "valid_to": iso(t.valid_to)} for t in made]}
+
+
+@router.get("/activities/{activity_id}/checkin-targets")
+def checkin_targets(activity_id: str, db: OrmSession = Depends(db_session),
+                    user: User = Depends(require_manager)):
+    """「生成签到码」里哪些签到对象已经有开着的码，前端据此把它们排到最后、灰掉。
+
+    签到对象的键和页面一致：即选岗位是 "p:岗位id"，统一分配的一批和培训/彩排
+    整组签，是 "s:场次id"。一个对象按时段算：某一段已有开着的码、再给这一段
+    生成就会撞（见 live_task_conflict），这一段就算开着。
+
+    只列至少有一段开着的对象：
+    - all_open：每一段都开着，整个对象没得选；
+    - open_dates：哪几天开始的时段全都开着（YYYY-MM-DD），多时段的对象选
+      「签到日期」时这几天没得选。同一天还有一段没开的，那一天照样能选。
+    """
+    ensure_activity_manager(db, user, activity_id)
+    _act(db, activity_id)
+    live: dict[tuple[str, str], list[CheckinTask]] = {}
+    for t in _live_tasks_query(db).filter(CheckinTask.activity_id == activity_id):
+        live.setdefault((t.shift_id, t.period_id), []).append(t)
+    if not live:
+        return {"targets": {}}
+    out = {}
+    shifts = (db.query(Shift).filter(Shift.activity_id == activity_id)
+              .options(selectinload(Shift.periods), selectinload(Shift.positions))
+              .all())
+    for g in shifts:
+        if g.kind != "service" or g.mode == "assign":
+            targets = [(f"s:{g.id}", None)]
+        else:
+            targets = [(f"p:{p.id}", p.id) for p in g.positions if not p.is_placeholder]
+        periods = g.sorted_periods()
+        for key, pos_id in targets:
+            opened = {p.id for p in periods
+                      if any(_clashes(t, pos_id) for t in live.get((g.id, p.id), []))}
+            if not opened:
+                continue
+            days: dict[str, bool] = {}
+            for p in periods:
+                d = f"{p.start_time:%Y-%m-%d}"
+                days[d] = days.get(d, True) and p.id in opened
+            out[key] = {"all_open": len(opened) == len(periods),
+                        "open_dates": sorted(d for d, ok in days.items() if ok)}
+    return {"targets": out}
 
 
 @router.get("/activities/{activity_id}/checkin-tasks")
