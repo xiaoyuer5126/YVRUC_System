@@ -923,10 +923,11 @@ def cancel_enroll(enrollment_id: str,
             f"距开始 {hours_left:.1f} 小时" + (LOCKED_QUIT_NOTE if locked else ""))
         db.flush()                       # 同上：只 flush，和递补一起提交
 
-        if locked:
-            notify.notify_locked_dropout(db, enr, user)
         # 名额放回去，候补按顺序递补；暂停时 promote_all 原地不动
         logic.promote_all(db, g)
+        if locked:
+            # 递补之后再通知：人数、候补数写的是候补顶上之后的
+            notify.notify_locked_dropout(db, enr, user)
         if was_leader:
             logic.on_leader_vacated(db, vacated)
         db.commit()

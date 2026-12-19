@@ -199,6 +199,71 @@ def test_确认后退出被记录_候补照常顶上_通知管理者(client, adm
     assert len(msgs) == 1 and "名单确认后退出" in msgs[0].content
 
 
+def _dropout_note(client, admin, db, open_group, take_student, *, queued: int,
+                  pause: str = ""):
+    """名额 1：一人报上、queued 人排队，确认名单后（按 pause 暂停整场或岗位）
+    报上的人退出。返回管理者收到的那条退出提醒正文。"""
+    act, g = open_group(1)
+    taker = take_student()
+    enr_id = _enroll(client, act, g, taker).json()["enrollment_id"]
+    for _ in range(queued):
+        assert _enroll(client, act, g, take_student()).json()["status"] == "waitlisted"
+    _lock(client, admin, "shifts", g.id)
+    if pause == "shift":
+        _pause(client, admin, "shifts", g.id)
+    elif pause == "post":
+        _pause(client, admin, "positions", g.test_position_id)
+    assert _cancel(client, taker, enr_id).json()["effect"] == "locked"
+    msgs = inbox(db, "2025001", f"志愿者退出提醒｜{act.title}")
+    assert len(msgs) == 1
+    return msgs[0].content
+
+
+def test_确认后退出提醒_没暂停有候补_人数按递补之后写(client, admin, db, open_group,
+                                            take_student):
+    """队首已转待确认（要本人确认才算正式），人数照写缺 1 人，候补数含待确认的人。"""
+    body = _dropout_note(client, admin, db, open_group, take_student, queued=2)
+    assert "在名单确认后退出了「测试场次」，本次退出已记录。\n" in body
+    assert body.endswith("目前 0/1 人，缺 1 人；候补 2 人。空位由候补自动按顺序递补。")
+    assert "没有候补时开放报名" not in body
+
+
+def test_确认后退出提醒_没暂停无候补(client, admin, db, open_group, take_student):
+    body = _dropout_note(client, admin, db, open_group, take_student, queued=0)
+    assert body.endswith("目前 0/1 人，缺 1 人；无候补。志愿者可以报名。")
+
+
+def test_确认后退出提醒_暂停有候补(client, admin, db, open_group, take_student):
+    body = _dropout_note(client, admin, db, open_group, take_student, queued=1,
+                         pause="shift")
+    assert body.endswith("目前 0/1 人，缺 1 人；候补 1 人。"
+                         "报名已暂停，候补不会自动递补，可在名单里手动转正。")
+
+
+def test_确认后退出提醒_岗位暂停无候补(client, admin, db, open_group, take_student):
+    body = _dropout_note(client, admin, db, open_group, take_student, queued=0,
+                         pause="post")
+    assert body.endswith("目前 0/1 人，缺 1 人；无候补。报名已暂停，可恢复报名开放给志愿者。")
+
+
+def test_确认后退出提醒_退出后仍满员只写人数已满(client, admin, db, open_group,
+                                         take_student):
+    """名额调小过、正式报名的人比名额多：走一个仍是满的，不接后面那句。"""
+    from conftest import student_row
+    act, g = open_group(1)
+    taker = take_student()
+    enr_id = _enroll(client, act, g, taker).json()["enrollment_id"]
+    db.add(Enrollment(id=uid("enr"), activity_id=act.id, shift_id=g.id,
+                      user_id=student_row(db, take_student()).id,
+                      position_id=g.test_position_id, status="enrolled",
+                      joined_at=now()))
+    db.commit()
+    _lock(client, admin, "shifts", g.id)
+    assert _cancel(client, taker, enr_id).json()["effect"] == "locked"
+    body = inbox(db, "2025001", f"志愿者退出提醒｜{act.title}")[0].content
+    assert body.endswith("本次退出已记录。\n目前 1/1 人，人数已满。")
+
+
 def test_没锁定时退出不记录_候补照常顶上(client, admin, db, open_group, take_student):
     act, g = open_group(1)
     taker = take_student()

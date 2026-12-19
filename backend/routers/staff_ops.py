@@ -699,14 +699,20 @@ def _group_members(db: OrmSession, g: Shift, group_name: str) -> list[Position]:
                     Position.group_name == group_name).all())
 
 
+# 补发签到提醒一个人都发不出去时，接在范围后面说原因
+NO_SIGNABLE = ("此刻没有可签到的志愿者（没有开启且在可签时段内的签到码，"
+               "或都已签到）")
+
+
 @router.post("/shifts/{shift_id}/checkin-reminder")
 def send_reminder(shift_id: str, body: ReminderBody | None = None,
                   db: OrmSession = Depends(db_session),
                   user: User = Depends(require_manager)):
     """手动补发签到提醒。
 
-    自动提醒在场次开始前 30 分钟发一次；这个按钮用于临时催场——
-    只发给还没签到的正式志愿者，已经到岗的不再打扰。
+    自动提醒在每一段开始前发一次，不看签到码；这个按钮用于临时催场——
+    只发给此刻能签到（码开着、在可签时段里）还没签到的正式志愿者，
+    已经到岗的不再打扰，签不上的人收到也没用（见 notify_checkin）。
     可只催某几个岗位或某个岗位组：现场往往是「东门那三个人没到」。岗位组按
     整个活动认（口径同 enroll_logic.group_positions），催到的仍只是这一段里
     没签到的人——别处的组员这会儿不在岗。
@@ -741,10 +747,10 @@ def send_reminder(shift_id: str, body: ReminderBody | None = None,
     if len(g.periods) > 1:
         scope = join_names(scope, period.text())
     batch_id = uid("bat") if body.need_ack else None
-    n = notify_checkin(db, g, period=period, position_ids=ids,
+    n = notify_checkin(db, g, period=period, position_ids=ids, signable_only=True,
                        need_ack=body.need_ack, batch_id=batch_id)
     if not n:
-        raise HTTPException(400, f"{scope}没有需要提醒的志愿者")
+        raise HTTPException(400, f"{scope}{NO_SIGNABLE}")
     period.reminder_sent_at = now()
     audit_log(db, actor=user, action="update", target_type="notify",
               target_id=g.id, target_label=g.name, activity_id=g.activity_id,

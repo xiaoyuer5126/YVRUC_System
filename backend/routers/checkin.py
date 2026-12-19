@@ -164,6 +164,23 @@ def _period_task(db: OrmSession, g: Shift, period,
             or next((x for x in tasks if not x.position_id), None) or tasks[0])
 
 
+def signable_task(db: OrmSession, g: Shift, period, position_id: str | None,
+                  t: datetime) -> CheckinTask | None:
+    """这一段里这个岗位的人此刻能扫来签到的那张码，没有为 None。
+
+    口径同 self_sign：码开着（_period_task 只取开着的）、是本岗位或整场统一的
+    那张、此刻在它的可签时段里。签到提醒只发给这样的人：码没开或过了截止，
+    提醒到了他也签不上，只能去找管理者补签。
+    """
+    task = _period_task(db, g, period, position_id)
+    if task is None:
+        return None
+    if task.position_id is not None and task.position_id != position_id:
+        return None
+    start, end = task.window(period)
+    return task if start <= t <= end else None
+
+
 def _has_open_record(db: OrmSession, g: Shift, period, task: CheckinTask,
                      user_id: str) -> bool:
     """他在这一段（时间灵活的场次：这张码）签了到、还没签退。"""

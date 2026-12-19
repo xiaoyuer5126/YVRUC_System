@@ -27,7 +27,7 @@ from backend.models import (Activity, ActivityManager, Application, Attachment,
                             Position, Shift, now, uid)
 from backend.notify import (notify_checkin, notify_edit_changes,
                             notify_enrolled)
-from conftest import mk_shift
+from conftest import mk_shift, open_checkin_code
 from conftest import ADMIN, POSITION_TEXT, add_position_material, login, student_row
 
 
@@ -182,6 +182,8 @@ def crowd(db, take_student, people: int) -> tuple:
                     changes=[{"field": "location", "label": "活动地点",
                               "old": "世纪馆", "new": "北门"}]))
     db.commit()
+    # 补发签到提醒只发给此刻能签的人：开一张此刻能签的整场统一码
+    open_checkin_code(db, g)
     return act, g
 
 
@@ -201,6 +203,8 @@ def test_群发通知的条数不随人数涨(db, take_student):
                 ("变更通知", lambda: notify_edit_changes(
                     db, act, now() - timedelta(days=1))),
                 ("签到提醒", lambda: notify_checkin(db, g)),
+                ("补发签到提醒", lambda: notify_checkin(
+                    db, g, period=g.sorted_periods()[0], signable_only=True)),
         ):
             # 每次都从「什么都没加载」量起。commit 不清缓存
             # （SessionLocal 的 expire_on_commit=False）、rollback 清，

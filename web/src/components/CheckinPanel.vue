@@ -458,7 +458,7 @@
     <el-dialog v-model="reminderDlg" title="补发签到提醒" width="460"
                :before-close="guardReminder" @opened="guardReminder.snap">
       <p class="dim">
-        只发给上面这一段里<b>未签到</b>的正式志愿者，可以只催某几个岗位。
+        只发给上面这一段里此刻能签到（签到码开着且在可签时段内）、<b>未签到</b>的正式志愿者，可以只催某几个岗位。
         这一段开始前 {{ rules.checkin_reminder_minutes }} 分钟系统已自动发送过一次。
       </p>
       <el-form label-width="72px">

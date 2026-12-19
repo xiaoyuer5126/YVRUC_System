@@ -159,6 +159,12 @@ def test_非本活动管理者不能查看签收情况(client, initiator, enroll
 
 
 def _remind(client, admin, shift_id, **body):
+    # 签到提醒只发给此刻能签到的人：先给这一场开一张此刻能签的码
+    from conftest import open_checkin_code
+    from backend.database import SessionLocal
+    from backend.models import Shift
+    with SessionLocal() as db:
+        open_checkin_code(db, db.get(Shift, shift_id))
     r = client.post(f"/api/staff/shifts/{shift_id}/checkin-reminder",
                     headers=admin, json=body)
     assert r.status_code == 200, r.text
