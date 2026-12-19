@@ -135,9 +135,9 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "组织单位：{organizer}\n活动时间：{time}\n{reg_line}"),
     "checkin_reminder": (
         "志愿活动签到提醒｜{activity}",
-        "您报名的「{activity}」· {shift} 即将开始。\n"
+        "您报名的「{activity}」· {shift} 现在可以签到，签到截止 {deadline}。\n"
         "{position_line}地点：{loc}\n"
-        "请按要求到岗签到，服务结束后及时签退。"),
+        "请尽快到岗签到，服务结束后及时签退。"),
     # 签退提醒：这一段快结束了，签了到的人别忘了签退。end 是「将于/已于 HH:MM
     # 结束」，deadline_line 说几点前能自己签，没有开着的码时改说找管理者
     "checkout_reminder": (

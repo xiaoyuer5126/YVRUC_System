@@ -947,29 +947,33 @@ def release_stale_edit_locks(db: OrmSession) -> int:
 # ======================= 签到提醒 =======================
 
 def send_checkin_reminders(db: OrmSession) -> int:
-    """每一段开始前 CHECKIN_REMINDER_MINUTES 分钟推一次签到提醒。
+    """每一段开始前 CHECKIN_REMINDER_MINUTES 分钟起推一次签到提醒。
 
+    只发给此刻能签到的人（见 notify_checkin）。到点时还没有能签的码，就每轮
+    接着看，这一段里第一次有人能签时发；过了这一段的结束时间不再发——那时
+    还没签到的人由管理者自己催或补签。
     按段提醒：一个场次有几个时段就提醒几次，上午的提醒不该在下午再用一次。
-    每段只推一次（ShiftPeriod.reminder_sent_at 落库），且只推还没开始的段——
-    服务停过一段时间再起来，不该把早就结束的段的提醒补发出去。
+    每段只自动发一次（发出去了才把 ShiftPeriod.reminder_sent_at 落库）。
     """
     t = now()
     rows = (db.query(ShiftPeriod, Shift)
             .join(Shift, ShiftPeriod.shift_id == Shift.id)
             .join(Activity, Shift.activity_id == Activity.id)
             .filter(ShiftPeriod.reminder_sent_at.is_(None),
-                    ShiftPeriod.start_time > t,
+                    ShiftPeriod.end_time > t,
                     ShiftPeriod.start_time <= t + timedelta(
                         minutes=rules.CHECKIN_REMINDER_MINUTES),
                     Activity.status.in_(("published", "closed"))).all())
     sent = 0
     for period, g in rows:
-        n = notify_checkin(db, g, period=period)
+        n = notify_checkin(db, g, period=period, t=t)
+        if not n:
+            continue
         period.reminder_sent_at = t
         sent += n
         logger.info("场次「%s」%s 签到提醒已发送 %d 人",
                     g.name, period.text(), n)
-    if rows:
+    if sent:
         db.commit()
     return sent
 

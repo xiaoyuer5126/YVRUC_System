@@ -286,20 +286,32 @@ def notify_edit_changes(db: OrmSession, act: Activity, since: datetime) -> int:
     return n
 
 
-def notify_checkin(db: OrmSession, g: Shift, *, period=None,
-                   skip_checked_in: bool = True,
+def notify_checkin(db: OrmSession, g: Shift, *, period,
                    position_ids: list[str] | None = None,
                    need_ack: bool = False,
-                   batch_id: str | None = None) -> int:
-    """给某场次的正式志愿者发签到提醒，地点按各自岗位给到人。
+                   batch_id: str | None = None,
+                   t: datetime | None = None) -> int:
+    """给某场次这一段此刻能签到、还没签到的正式志愿者发签到提醒，地点按各自
+    岗位给到人。返回发了几个人。
 
+    「能签到」口径同本人自己签到（checkin.signable_task）：他的岗位此刻有一张
+    开着、且在可签时段里的码。码没开、已关或过了截止时，提醒到了他也签不上，
+    所以不发；正文里的签到截止取的就是这张码的可签结束时间。
     period 是这一条提醒说的那一段：多时段的场次按时段各提醒一次，
     只跳过在这一段已经签过到的人，消息里也写清是哪一段。
     position_ids 限定范围：现场催场往往是「东门那三个人没到」，
     整场次群发会打扰到已经在岗的其他岗位。
     need_ack=True 时要求本人点「我已知悉」，管理端按 batch_id 看谁还没回。
     """
+    from .models import now
+    from .routers.checkin import signable_task
+
+    t = t or now()
     act = db.get(Activity, g.activity_id)
+    # 时长已锁定（或在锁定流程里）时谁都签不了，口径同 checkin.self_sign
+    from . import hours as hours_flow
+    if act.hours_locked() or hours_flow.pending_lock(db, act.id) is not None:
+        return 0
     q = (db.query(Enrollment)
          .filter(Enrollment.shift_id == g.id,
                  Enrollment.status == "enrolled",
@@ -308,14 +320,19 @@ def notify_checkin(db: OrmSession, g: Shift, *, period=None,
     if position_ids:
         q = q.filter(Enrollment.position_id.in_(position_ids))
     rows = q.all()
-    checked: set[str] = set()
-    if skip_checked_in:
-        qc = db.query(CheckinRecord.user_id).filter(
-            CheckinRecord.shift_id == g.id)
-        if period is not None:
-            qc = qc.filter(CheckinRecord.period_id == period.id)
-        checked = {r[0] for r in qc.all()}
-    todo = [e for e in rows if e.user_id not in checked]
+    checked = {r[0] for r in db.query(CheckinRecord.user_id).filter(
+        CheckinRecord.shift_id == g.id,
+        CheckinRecord.period_id == period.id).all()}
+    # 同一岗位的人认的是同一张码，按岗位算一次
+    tasks: dict = {}
+    todo = []
+    for e in rows:
+        if e.user_id in checked:
+            continue
+        if e.position_id not in tasks:
+            tasks[e.position_id] = signable_task(db, g, period, e.position_id, t)
+        if tasks[e.position_id] is not None:
+            todo.append(e)
     users = rows_by_id(db, User, (e.user_id for e in todo))
     positions = rows_by_id(db, Position, (e.position_id for e in todo))
     n = 0
@@ -336,9 +353,13 @@ def notify_checkin(db: OrmSession, g: Shift, *, period=None,
             label = position.name if position else "由负责人安排"
         # 多时段时把这一段写进消息：「· 检录组（10-25（周六）上午）」
         where = (f"{g.volunteer_label()}（{period.text()}）"
-                 if period is not None and len(g.periods) > 1 else g.volunteer_label())
+                 if len(g.periods) > 1 else g.volunteer_label())
+        end = tasks[enr.position_id].window(period)[1]
+        # 截止不在今天（码开到第二天）时带上日期，免得看成今天几点
+        deadline = (f"{end:%H:%M}" if end.date() == t.date()
+                    else f"{end.month}月{end.day}日 {end:%H:%M}")
         msgcenter.send_user(db, u, "checkin_reminder", activity=act.title,
-                        shift=where, position=label,
+                        shift=where, position=label, deadline=deadline,
                         # 普通岗位的场次名就是岗位名，抬头写过就不再单列一行
                         position_line=msgcenter.position_line(
                             g.volunteer_label(), label),
@@ -391,14 +412,19 @@ def notify_managers(db: OrmSession, activity_id: str, title: str,
     return n
 
 
-# 锁定后「位子空出来、递补又停了」的三种来路：退选、放弃转正、转正确认超时。
 def notify_locked_dropout(db: OrmSession, enr, user: User) -> None:
     """名单确认后有人退出，立刻告诉管理者。
 
-    只在确认后推：报名期每天几十条变动，逐条推等于让老师关掉通知。空位照常
-    按候补顺序递补；正文带当前人数，老师一眼知道缺不缺人、要不要补招。
+    只在确认后推：报名期每天几十条变动，逐条推等于让老师关掉通知。正文带当前
+    人数和候补人数，最后一句按「暂停没暂停 × 有没有候补」说清空位接下来会怎样，
+    老师一眼知道要不要手动转正或补招。
+
+    调用方先递补（promote_all）再调它：候补队首此时已转成待确认，人数和候补
+    数都是递补之后的。待确认的人要本人确认才算正式报名，所以还不计入人数，
+    但仍在候补队列里（口径同 waitlist_rows）。
     """
-    from .enroll_logic import shift_enrolled_count
+    from .enroll_logic import (promotion_blocked, shift_enrolled_count,
+                               waitlist_rows)
     from .models import Activity, Position, Shift
 
     shift = db.get(Shift, enr.shift_id)
@@ -411,16 +437,35 @@ def notify_locked_dropout(db: OrmSession, enr, user: User) -> None:
     enrolled = shift_enrolled_count(db, shift.id)
     capacity = shift.total_capacity()
     gap = max(0, capacity - enrolled)
+    # 候补队列：统一分配整批一条队（排在占位岗位上），普通岗位按岗位分队；
+    # 暂停也按队列所在的那个岗位看，和 promote_all 判能不能顶上是同一个口径
+    queue_pos = shift.placeholder() if shift.needs_assign() else position
+    queue = waitlist_rows(db, shift.id)
+    if not shift.needs_assign() and position is not None:
+        queue = [r for r in queue if r.position_id == position.id]
+    waiting = len(queue)
+    paused = promotion_blocked(shift, queue_pos)
+    if not gap:
+        tail = f"目前 {enrolled}/{capacity} 人，人数已满。"
+    else:
+        tail = (f"目前 {enrolled}/{capacity} 人，缺 {gap} 人；"
+                + (f"候补 {waiting} 人。" if waiting else "无候补。")
+                + LOCKED_DROPOUT_NEXT[(paused, bool(waiting))])
     notify_managers(
         db, act.id,
         LOCKED_DROPOUT_TITLE.format(activity=act.title),
         LOCKED_DROPOUT_BODY.format(name=user.name, student_id=user.student_id,
-                                   where=where)
-        + f"\n目前 {enrolled}/{capacity} 人"
-        + (f"，缺 {gap} 人。" if gap else "，人数已满。"),
+                                   where=where) + "\n" + tail,
         duty="roster", tab="roster")
 
 
 LOCKED_DROPOUT_TITLE = "志愿者退出提醒｜{activity}"
 LOCKED_DROPOUT_BODY = ("{name}（{student_id}）在名单确认后退出了「{where}」，"
-                       "本次退出已记录。空出的名额先由候补按顺序递补，没有候补时开放报名。")
+                       "本次退出已记录。")
+# 空位接下来会怎样，按 (暂停报名, 有候补) 取
+LOCKED_DROPOUT_NEXT = {
+    (True, True): "报名已暂停，候补不会自动递补，可在名单里手动转正。",
+    (True, False): "报名已暂停，可恢复报名开放给志愿者。",
+    (False, True): "空位由候补自动按顺序递补。",
+    (False, False): "志愿者可以报名。",
+}

@@ -372,6 +372,28 @@ def make_enrolled_activity(db, take_student):
     return act, shift, u
 
 
+def open_checkin_code(db, g, *, position_id=None, valid_from=None, valid_to=None,
+                      active=True, period=None):
+    """直接在库里给场次 g 的一段开一张签到码（默认第一段、整场统一码）。
+
+    可签时段默认此刻前 10 分钟到 2 小时后：签到提醒只发给此刻能签的人，
+    测提醒的用例得先有一张此刻能签的码。提交。
+    """
+    from datetime import timedelta
+    from backend.models import CheckinTask, new_checkin_token, now, uid
+    period = period or g.sorted_periods()[0]
+    task = CheckinTask(id=uid("tsk"), activity_id=g.activity_id, shift_id=g.id,
+                       period_id=period.id, position_id=position_id,
+                       mode="position" if position_id else "shift",
+                       token=new_checkin_token(), active=active,
+                       valid_from=valid_from or now() - timedelta(minutes=10),
+                       valid_to=valid_to or now() + timedelta(hours=2),
+                       created_by="system")
+    db.add(task)
+    db.commit()
+    return task
+
+
 @pytest.fixture
 def enrolled_activity(db, take_student):
     return make_enrolled_activity(db, take_student)
