@@ -136,10 +136,19 @@ def test_签到提醒渲染完整():
     """这条真出过事：正文里留了 {shift} 和 {position} 发给了志愿者。"""
     from backend.integrations.msgcenter import position_line
     title, body = render("checkin_reminder", activity="校庆晚会", shift="当日班",
-                         position_line=position_line("当日班", "观众引导"), loc="北门",
-                         deadline="10:30")
+                         position_line=position_line("当日班", "观众引导"), loc="北门")
     assert "{" not in title and "{" not in body, body
     assert "当日班" in body and "岗位：观众引导\n" in body
+
+
+def test_补发签到提醒渲染完整():
+    from backend.integrations.msgcenter import position_line
+    title, body = render("checkin_open", activity="校庆晚会", shift="当日班",
+                         position_line=position_line("当日班", "观众引导"), loc="北门",
+                         deadline="10:30")
+    assert title == "志愿活动签到提醒｜校庆晚会"
+    assert body == ("您报名的「校庆晚会」· 当日班 现在可以签到，签到截止 10:30。\n"
+                    "岗位：观众引导\n地点：北门\n请尽快到岗签到，服务结束后及时签退。")
 
 
 def test_岗位行和抬头同名时不再写一遍():
@@ -152,6 +161,6 @@ def test_岗位行和抬头同名时不再写一遍():
     for key in ("checkin_reminder", "assignment", "walkin_added"):
         _t, body = render(key, activity="校庆", shift="东门引导", loc="北门",
                           position_time="10:00", position_loc="北门", time="10:00",
-                          attached="", group_line="", deadline="10:30",
+                          attached="", group_line="",
                           position_line=position_line("东门引导", "东门引导"))
         assert "{" not in body and "岗位：" not in body, (key, body)

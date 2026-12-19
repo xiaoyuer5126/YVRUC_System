@@ -133,7 +133,14 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "志愿活动上新提醒｜{activity}",
         "「{activity}」已上线，{reason}。\n"
         "组织单位：{organizer}\n活动时间：{time}\n{reg_line}"),
+    # 开始前自动发的那条：不看签到码，管理者忘了开码时志愿者到场会提醒他
     "checkin_reminder": (
+        "志愿活动签到提醒｜{activity}",
+        "您报名的「{activity}」· {shift} 即将开始。\n"
+        "{position_line}地点：{loc}\n"
+        "请按要求到岗签到，服务结束后及时签退。"),
+    # 管理者点「补发签到提醒」：只发给此刻能签的人，deadline 是那张码的可签截止
+    "checkin_open": (
         "志愿活动签到提醒｜{activity}",
         "您报名的「{activity}」· {shift} 现在可以签到，签到截止 {deadline}。\n"
         "{position_line}地点：{loc}\n"
@@ -187,6 +194,7 @@ TEMPLATE_LABELS: dict[str, str] = {
     "reg_open_reminder": "报名提醒",
     "new_activity": "上新提醒",
     "checkin_reminder": "签到提醒",
+    "checkin_open": "签到提醒",
     "checkout_reminder": "签退提醒",
     "ack_reminder": "签收催办",
     "library_new": "活动资料",
@@ -217,6 +225,7 @@ TEMPLATE_PAGE: dict[str, str] = {
     "hours_locked": "/hours",
     # 提醒签到是叫人去现场、看自己去哪一场，活动详情页反而要再点一层
     "checkin_reminder": "/my",
+    "checkin_open": "/my",
     "checkout_reminder": "/my",
     "test_notify": "/messages",
 }

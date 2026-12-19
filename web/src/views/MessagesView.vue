@@ -153,6 +153,7 @@ const TAGS = {
   activity_changed: ['warning', '活动变更'],
   activity_finished: ['info', '活动结束'],
   checkin_reminder: ['info', '签到提醒'],
+  checkin_open: ['info', '签到提醒'],
   walkin_added: ['primary', '已补招'],
   walkin_recorded: ['info', '已补录'],
   hours_approved: ['success', '时长核准'],

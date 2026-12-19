@@ -286,17 +286,22 @@ def notify_edit_changes(db: OrmSession, act: Activity, since: datetime) -> int:
     return n
 
 
-def notify_checkin(db: OrmSession, g: Shift, *, period,
+def notify_checkin(db: OrmSession, g: Shift, *, period=None,
                    position_ids: list[str] | None = None,
+                   signable_only: bool = False,
                    need_ack: bool = False,
                    batch_id: str | None = None,
                    t: datetime | None = None) -> int:
-    """给某场次这一段此刻能签到、还没签到的正式志愿者发签到提醒，地点按各自
-    岗位给到人。返回发了几个人。
+    """给某场次还没签到的正式志愿者发签到提醒，地点按各自岗位给到人。
+    返回发了几个人。
 
-    「能签到」口径同本人自己签到（checkin.signable_task）：他的岗位此刻有一张
-    开着、且在可签时段里的码。码没开、已关或过了截止时，提醒到了他也签不上，
-    所以不发；正文里的签到截止取的就是这张码的可签结束时间。
+    两种用法：
+    - 开始前的自动提醒（signable_only=False）：不看签到码，发给这一段所有
+      还没签到的人。管理者忘了开码时，志愿者到场会提醒他。
+    - 管理者补发（signable_only=True）：只发给此刻能签到的人，口径同本人
+      自己签到（checkin.signable_task）：他的岗位此刻有一张开着、且在可签时段
+      里的码。码没开、已关或过了截止时，提醒到了他也签不上，只能找管理者补签。
+      正文写这张码的签到截止。要给 period。
     period 是这一条提醒说的那一段：多时段的场次按时段各提醒一次，
     只跳过在这一段已经签过到的人，消息里也写清是哪一段。
     position_ids 限定范围：现场催场往往是「东门那三个人没到」，
@@ -308,10 +313,11 @@ def notify_checkin(db: OrmSession, g: Shift, *, period,
 
     t = t or now()
     act = db.get(Activity, g.activity_id)
-    # 时长已锁定（或在锁定流程里）时谁都签不了，口径同 checkin.self_sign
-    from . import hours as hours_flow
-    if act.hours_locked() or hours_flow.pending_lock(db, act.id) is not None:
-        return 0
+    if signable_only:
+        # 时长已锁定（或在锁定流程里）时谁都签不了，口径同 checkin.self_sign
+        from . import hours as hours_flow
+        if act.hours_locked() or hours_flow.pending_lock(db, act.id) is not None:
+            return 0
     q = (db.query(Enrollment)
          .filter(Enrollment.shift_id == g.id,
                  Enrollment.status == "enrolled",
@@ -320,19 +326,19 @@ def notify_checkin(db: OrmSession, g: Shift, *, period,
     if position_ids:
         q = q.filter(Enrollment.position_id.in_(position_ids))
     rows = q.all()
-    checked = {r[0] for r in db.query(CheckinRecord.user_id).filter(
-        CheckinRecord.shift_id == g.id,
-        CheckinRecord.period_id == period.id).all()}
+    qc = db.query(CheckinRecord.user_id).filter(CheckinRecord.shift_id == g.id)
+    if period is not None:
+        qc = qc.filter(CheckinRecord.period_id == period.id)
+    checked = {r[0] for r in qc.all()}
+    todo = [e for e in rows if e.user_id not in checked]
     # 同一岗位的人认的是同一张码，按岗位算一次
     tasks: dict = {}
-    todo = []
-    for e in rows:
-        if e.user_id in checked:
-            continue
-        if e.position_id not in tasks:
-            tasks[e.position_id] = signable_task(db, g, period, e.position_id, t)
-        if tasks[e.position_id] is not None:
-            todo.append(e)
+    if signable_only:
+        for e in todo:
+            if e.position_id not in tasks:
+                tasks[e.position_id] = signable_task(db, g, period,
+                                                     e.position_id, t)
+        todo = [e for e in todo if tasks[e.position_id] is not None]
     users = rows_by_id(db, User, (e.user_id for e in todo))
     positions = rows_by_id(db, Position, (e.position_id for e in todo))
     n = 0
@@ -353,20 +359,24 @@ def notify_checkin(db: OrmSession, g: Shift, *, period,
             label = position.name if position else "由负责人安排"
         # 多时段时把这一段写进消息：「· 检录组（10-25（周六）上午）」
         where = (f"{g.volunteer_label()}（{period.text()}）"
-                 if len(g.periods) > 1 else g.volunteer_label())
-        end = tasks[enr.position_id].window(period)[1]
-        # 截止不在今天（码开到第二天）时带上日期，免得看成今天几点
-        deadline = (f"{end:%H:%M}" if end.date() == t.date()
-                    else f"{end.month}月{end.day}日 {end:%H:%M}")
-        msgcenter.send_user(db, u, "checkin_reminder", activity=act.title,
-                        shift=where, position=label, deadline=deadline,
+                 if period is not None and len(g.periods) > 1 else g.volunteer_label())
+        extra = {}
+        key = "checkin_reminder"
+        if signable_only:
+            key = "checkin_open"
+            end = tasks[enr.position_id].window(period)[1]
+            # 截止不在今天（码开到第二天）时带上日期，免得看成今天几点
+            extra["deadline"] = (f"{end:%H:%M}" if end.date() == t.date()
+                                 else f"{end.month}月{end.day}日 {end:%H:%M}")
+        msgcenter.send_user(db, u, key, activity=act.title,
+                        shift=where, position=label,
                         # 普通岗位的场次名就是岗位名，抬头写过就不再单列一行
                         position_line=msgcenter.position_line(
                             g.volunteer_label(), label),
                         loc=loc,
                         # activity_id 是「提醒未签收」判权限的依据，不能省
                         data={"activity_id": act.id},
-                        need_ack=need_ack, batch_id=batch_id)
+                        need_ack=need_ack, batch_id=batch_id, **extra)
         n += 1
     return n
 

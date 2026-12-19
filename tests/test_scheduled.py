@@ -166,84 +166,53 @@ def test_日报任务真的在每轮里跑(db, monkeypatch, caplog):
     assert not [r for r in caplog.records if "digests" in r.getMessage()]
 
 
-def _reminders_of(db, user_id):
+def _reminders_of(db, user_id, key="checkin_reminder"):
     return (db.query(Notification)
             .filter(Notification.user_id == user_id,
-                    Notification.template_key == "checkin_reminder").count())
+                    Notification.template_key == key).count())
 
 
 def test_reminder_fires_once_before_start(db, make_activity, take_student):
-    """开始前 30 分钟内、有能签的码时推一次，且只推一次。
+    """开始前 30 分钟内推一次，且只推一次。
 
     只数这个人收到几条：返回值是全库这一轮发出的总数，演示数据里
     赶巧也在 30 分钟内开始的场次会把它撑大。
     """
     act, g = make_activity("closed", reg_end_in_hours=-48, start_in_hours=0.4)
     u = _enroll(db, act, g, take_student())
-    open_checkin_code(db, g)
 
     scheduled.send_checkin_reminders(db)
     assert _reminders_of(db, u.id) == 1
-    note = (db.query(Notification)
-            .filter(Notification.user_id == u.id,
-                    Notification.template_key == "checkin_reminder").one())
-    assert "现在可以签到，签到截止" in note.content
-    assert "请尽快到岗签到" in note.content
 
     scheduled.send_checkin_reminders(db)          # 再跑一轮不该重复发
     assert _reminders_of(db, u.id) == 1
 
 
+def test_自动提醒不看签到码(db, make_activity, take_student):
+    """管理者忘了开码、或码关着，自动提醒照发原来的正文：志愿者到场会提醒管理者。"""
+    act, g = make_activity("closed", reg_end_in_hours=-48, start_in_hours=0.4)
+    u = _enroll(db, act, g, take_student())
+    open_checkin_code(db, g, active=False)
+
+    scheduled.send_checkin_reminders(db)
+    note = (db.query(Notification)
+            .filter(Notification.user_id == u.id,
+                    Notification.template_key == "checkin_reminder").one())
+    assert "即将开始" in note.content and "请按要求到岗签到" in note.content
+    assert "签到截止" not in note.content
+
+
 def test_no_reminder_too_early(db, make_activity, take_student):
     act, g = make_activity("closed", reg_end_in_hours=-48, start_in_hours=5)
     u = _enroll(db, act, g, take_student())
-    open_checkin_code(db, g)
     scheduled.send_checkin_reminders(db)
     assert _reminders_of(db, u.id) == 0
 
 
-def test_到点没有能签的码_等开了码再发一次(db, make_activity, take_student):
-    """开始前 30 分钟还没开码：这一轮不发、也不算发过；之后有了能签的码再发，
-    只发一次。"""
-    act, g = make_activity("closed", reg_end_in_hours=-48, start_in_hours=0.4)
+def test_no_backfill_for_started_sessions(db, make_activity, take_student):
+    """服务停了一阵再起来，不该把早就开始的场次的提醒补发出去。"""
+    act, g = make_activity("closed", reg_end_in_hours=-48, start_in_hours=-2)
     u = _enroll(db, act, g, take_student())
-
-    scheduled.send_checkin_reminders(db)
-    assert _reminders_of(db, u.id) == 0
-    db.expire_all()
-    assert db.get(Shift, g.id).sorted_periods()[0].reminder_sent_at is None
-
-    open_checkin_code(db, db.get(Shift, g.id))
-    scheduled.send_checkin_reminders(db)
-    assert _reminders_of(db, u.id) == 1
-    scheduled.send_checkin_reminders(db)
-    assert _reminders_of(db, u.id) == 1
-
-
-def test_码关着或不在可签时段_自动提醒不发(db, make_activity, take_student):
-    act, g = make_activity("closed", reg_end_in_hours=-48, start_in_hours=0.4)
-    u = _enroll(db, act, g, take_student())
-    open_checkin_code(db, g, active=False)                  # 关着
-    open_checkin_code(db, g, valid_from=now() + timedelta(minutes=20),
-                      valid_to=now() + timedelta(hours=4))  # 还没到可签时段
-    scheduled.send_checkin_reminders(db)
-    assert _reminders_of(db, u.id) == 0
-
-
-def test_开场后才开码_这一段没结束照样发(db, make_activity, take_student):
-    act, g = make_activity("closed", reg_end_in_hours=-48, start_in_hours=-1)
-    u = _enroll(db, act, g, take_student())
-    open_checkin_code(db, g)
-    scheduled.send_checkin_reminders(db)
-    assert _reminders_of(db, u.id) == 1
-
-
-def test_no_backfill_for_ended_sessions(db, make_activity, take_student):
-    """这一段已经结束了，码还开着也不再自动提醒。"""
-    act, g = make_activity("closed", reg_end_in_hours=-48, start_in_hours=-5)
-    u = _enroll(db, act, g, take_student())
-    open_checkin_code(db, g, valid_from=now() - timedelta(hours=6),
-                      valid_to=now() + timedelta(hours=1))
     scheduled.send_checkin_reminders(db)
     assert _reminders_of(db, u.id) == 0
 
@@ -256,6 +225,13 @@ def test_manual_reminder_skips_checked_in(client, db, admin, make_activity,
 
     r = client.post(f"/api/staff/shifts/{g.id}/checkin-reminder", headers=admin)
     assert r.status_code == 200 and r.json()["count"] == 1
+    note = (db.query(Notification)
+            .filter(Notification.user_id == u.id,
+                    Notification.template_key == "checkin_open").one())
+    end = task.window(g.periods[0])[1]
+    # 码开到第二天时截止前面带日期，所以分开断言
+    assert "现在可以签到，签到截止 " in note.content
+    assert f"{end:%H:%M}。" in note.content
 
     # 该志愿者签到后再补发，就没人需要提醒了
     from backend.models import CheckinRecord
@@ -287,7 +263,7 @@ def test_补发签到提醒_码关着或过了可签时段不发(client, db, adm
     db.commit()
     r = client.post(f"/api/staff/shifts/{g.id}/checkin-reminder", headers=admin)
     assert r.status_code == 400
-    assert _reminders_of(db, u.id) == 0
+    assert _reminders_of(db, u.id, "checkin_open") == 0
 
     # 码重新开着、在可签时段里，才发
     db.get(CheckinTask, task.id).active = True
@@ -314,7 +290,8 @@ def test_补发签到提醒_只发给自己岗位此刻能签的人(client, db, 
 
     r = client.post(f"/api/staff/shifts/{g.id}/checkin-reminder", headers=admin)
     assert r.status_code == 200 and r.json()["count"] == 1
-    assert _reminders_of(db, a.id) == 1 and _reminders_of(db, b.id) == 0
+    assert _reminders_of(db, a.id, "checkin_open") == 1
+    assert _reminders_of(db, b.id, "checkin_open") == 0
 
 
 def test_值班交接提醒每周一次_按接班的星期几(db, monkeypatch, extra_core):

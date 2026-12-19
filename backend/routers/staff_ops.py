@@ -710,8 +710,8 @@ def send_reminder(shift_id: str, body: ReminderBody | None = None,
                   user: User = Depends(require_manager)):
     """手动补发签到提醒。
 
-    自动提醒在每一段开始前 30 分钟起、有能签的码时发一次；这个按钮用于临时
-    催场——只发给此刻能签到（码开着、在可签时段里）还没签到的正式志愿者，
+    自动提醒在每一段开始前发一次，不看签到码；这个按钮用于临时催场——
+    只发给此刻能签到（码开着、在可签时段里）还没签到的正式志愿者，
     已经到岗的不再打扰，签不上的人收到也没用（见 notify_checkin）。
     可只催某几个岗位或某个岗位组：现场往往是「东门那三个人没到」。岗位组按
     整个活动认（口径同 enroll_logic.group_positions），催到的仍只是这一段里
@@ -747,7 +747,7 @@ def send_reminder(shift_id: str, body: ReminderBody | None = None,
     if len(g.periods) > 1:
         scope = join_names(scope, period.text())
     batch_id = uid("bat") if body.need_ack else None
-    n = notify_checkin(db, g, period=period, position_ids=ids,
+    n = notify_checkin(db, g, period=period, position_ids=ids, signable_only=True,
                        need_ack=body.need_ack, batch_id=batch_id)
     if not n:
         raise HTTPException(400, f"{scope}{NO_SIGNABLE}")
