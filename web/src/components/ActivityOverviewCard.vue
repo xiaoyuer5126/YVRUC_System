@@ -103,6 +103,7 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import { api } from '../api'
+import { loadRules, rules } from '../composables/platformRules'
 import RefreshBar from './RefreshBar.vue'
 import ViolationListDialog from './ViolationListDialog.vue'
 
@@ -123,7 +124,7 @@ async function load() {
     failed.value = true
   }
 }
-onMounted(load)
+onMounted(() => { loadRules(); load() })
 defineExpose({ load })
 
 const pct = (n, cap) => (cap ? Math.min(100, Math.round((n / cap) * 100)) : 0)
@@ -154,7 +155,7 @@ const kpis = computed(() => {
   const e = x.enroll, c = x.checkin
   // 开抢前最关心有多少人在等，排第一；开始报名后挪到末尾留作参考
   const subs = { label: '订阅报名提醒', value: x.subscribers,
-                 sub: x.reg_started ? '报名已开始' : '开始前 3 分钟提醒' }
+                 sub: x.reg_started ? '报名已开始' : `开始前 ${rules.reg_reminder_minutes} 分钟提醒` }
   return [
     ...(x.reg_started ? [] : [subs]),
     { label: '报名人次 / 总名额', value: `${e.count} / ${e.capacity}`,

@@ -367,6 +367,12 @@ def constants(user: User = Depends(current_user)):
             "geo_radius": [rules.GEO_RADIUS_DEFAULT_M, rules.GEO_RADIUS_MIN_M,
                            rules.GEO_RADIUS_MAX_M],
             "checkin_reminder_minutes": rules.CHECKIN_REMINDER_MINUTES,
+            # 生成签到码时可签时段在所选那一项起止前后各放宽几分钟（预填用）
+            "checkin_window_pad_minutes": rules.CHECKIN_WINDOW_PAD_MINUTES,
+            # 订阅报名开始提醒的提前量（活动概览卡上的说明）
+            "reg_reminder_minutes": rules.REG_REMINDER_MINUTES,
+            # 校外时长补登单条上限（小时）
+            "claim_hours_max": rules.CLAIM_HOURS_MAX,
         },
         # 报名问卷文件题的限制：出题时提示管理者、答题时提示志愿者，与上传接口同源
         "answer_file": {
