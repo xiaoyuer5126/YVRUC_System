@@ -360,23 +360,24 @@ def notify_checkin(db: OrmSession, g: Shift, *, period=None,
         # 多时段时把这一段写进消息：「· 检录组（10-25（周六）上午）」
         where = (f"{g.volunteer_label()}（{period.text()}）"
                  if period is not None and len(g.periods) > 1 else g.volunteer_label())
-        extra = {}
-        key = "checkin_reminder"
+        # 普通岗位的场次名就是岗位名，抬头写过就不再单列一行
+        pline = msgcenter.position_line(g.volunteer_label(), label)
+        # activity_id 是「提醒未签收」判权限的依据，不能省
+        data = {"activity_id": act.id}
         if signable_only:
-            key = "checkin_open"
             end = tasks[enr.position_id].window(period)[1]
             # 截止不在今天（码开到第二天）时带上日期，免得看成今天几点
-            extra["deadline"] = (f"{end:%H:%M}" if end.date() == t.date()
-                                 else f"{end.month}月{end.day}日 {end:%H:%M}")
-        msgcenter.send_user(db, u, key, activity=act.title,
-                        shift=where, position=label,
-                        # 普通岗位的场次名就是岗位名，抬头写过就不再单列一行
-                        position_line=msgcenter.position_line(
-                            g.volunteer_label(), label),
-                        loc=loc,
-                        # activity_id 是「提醒未签收」判权限的依据，不能省
-                        data={"activity_id": act.id},
-                        need_ack=need_ack, batch_id=batch_id, **extra)
+            deadline = (f"{end:%H:%M}" if end.date() == t.date()
+                        else f"{end.month}月{end.day}日 {end:%H:%M}")
+            msgcenter.send_user(db, u, "checkin_open", activity=act.title,
+                                shift=where, position=label, deadline=deadline,
+                                position_line=pline, loc=loc, data=data,
+                                need_ack=need_ack, batch_id=batch_id)
+        else:
+            msgcenter.send_user(db, u, "checkin_reminder", activity=act.title,
+                                shift=where, position=label,
+                                position_line=pline, loc=loc, data=data,
+                                need_ack=need_ack, batch_id=batch_id)
         n += 1
     return n
 
