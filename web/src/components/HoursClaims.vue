@@ -88,7 +88,7 @@
                           style="width:100%" />
         </el-form-item>
         <el-form-item :label="t('时长')" required>
-          <el-input-number v-model="form.hours" :min="0.5" :max="MAX_HOURS" :step="0.5" />
+          <el-input-number v-model="form.hours" :min="0.5" :max="rules.claim_hours_max" :step="0.5" />
           <span class="dim" style="margin-left:12px">{{ t('小时，按 0.5 小时填') }}</span>
         </el-form-item>
         <!-- 截图粘进服务描述框，当作证明材料（截图多是聊天记录、证明这一类） -->
@@ -137,6 +137,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api'
 import { useCloseGuard } from '../composables/closeGuard'
 import { auth } from '../store'
+import { loadRules, rules } from '../composables/platformRules'
 import { useNarrow } from '../composables/useNarrow'
 import DataCards from './DataCards.vue'
 import UploadBox from './UploadBox.vue'
@@ -148,7 +149,6 @@ const narrow = useNarrow()
 const vbDept = computed(() => t(auth.user?.vb_dept_name || '校青协'))
 const STATUS_TYPES = { pending: 'warning', approved: 'success',
                        rejected: 'danger', revoked: 'info' }
-const MAX_HOURS = 24
 const MAX_FILES = 3
 const MAX_MB = 5
 
@@ -173,7 +173,7 @@ const load = async () => {
   enabled.value = d.enabled
   emit('total', d.counted_total)
 }
-onMounted(load)
+onMounted(() => { loadRules(); load() })
 
 function onPick(file, which) {
   const raw = file.raw || {}

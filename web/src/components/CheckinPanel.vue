@@ -344,7 +344,9 @@
                            @update:model-value="setWindowEnd" />
           </div>
           <div class="dim">
-            默认是所选这一项的时段起止各放宽 {{ WINDOW_PAD }} 分钟，可以改。
+            {{ rules.checkin_window_pad_minutes
+              ? `默认是所选这一项的时段起止各放宽 ${rules.checkin_window_pad_minutes} 分钟，可以改。`
+              : '默认是所选这一项的时段起止，可以改。' }}
           </div>
         </el-form-item>
       </el-form>
@@ -521,9 +523,6 @@ const props = defineProps({
   // 时长已封账（锁定或正在审核）：连手动补签也停，签到记录是算时长的依据
   hoursFrozen: { type: Boolean, default: false },
 })
-
-// 与后端 config.CHECKIN_WINDOW_PAD_MINUTES 保持一致
-const WINDOW_PAD = 30
 
 // 签到记录的 method：scan 扫码 / geo 定位 / manual 管理员补签（见 CheckinRecord）
 const METHOD_LABEL = { scan: '扫码', geo: '定位', manual: '补签' }
@@ -887,7 +886,8 @@ onMounted(async () => {
  *  那一项已经开着码就不预选，留给管理者自己挑。打开前重拉一次谁开着：
  *  页面放了一阵，别的管理者可能开了或关了码。 */
 async function openCreate() {
-  await loadTargets()
+  // 设置可能在页面打开之后改过，放宽分钟数按此刻的值预填
+  await Promise.all([loadTargets(), loadRules({ fresh: true })])
   const g = boardShift.value || shiftOptions.value[0]
   const pos = g && g.kind === 'service' && g.mode !== 'assign' ? realPositions(g)[0] : null
   let target = !g ? '' : pos ? `p:${pos.id}` : g.kind !== 'service' || g.mode === 'assign'
@@ -913,14 +913,15 @@ function onPickTarget() {
   fillRange()
 }
 
-/** 默认可签时段：这张码那一段的起止各放宽 WINDOW_PAD 分钟。
+/** 默认可签时段：这张码那一段的起止各放宽平台设置里的分钟数
+ *  （rules.checkin_window_pad_minutes，管理员在「平台设置」里改）。
  *  卡着时间开闸的话，提前到岗的人签不了、拖堂散场的人也签不了。
  *  当天有几段、定不下是哪段时留空，交给后端报清楚。 */
 function fillRange() {
   const p = pickedPeriod.value
   const s = parseLocal(p?.start_time)
   const e = parseLocal(p?.end_time)
-  const pad = WINDOW_PAD * 60 * 1000
+  const pad = (rules.checkin_window_pad_minutes || 0) * 60 * 1000
   form.value.range = s && e ? [new Date(s.getTime() - pad), new Date(e.getTime() + pad)] : []
 }
 

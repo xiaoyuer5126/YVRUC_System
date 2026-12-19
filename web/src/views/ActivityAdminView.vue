@@ -1591,7 +1591,7 @@
               <span class="dim" style="margin-left:8px">小时自动确认名单</span>
               <div class="dim" style="margin-top:4px">
                 确认名单后仍接受报名，候补照常自动转正；此后退出岗位的志愿者会被记录一次。
-                上限 72 小时，0 = 不自动确认，可随时在岗位设置里手动确认或取消确认。
+                上限 {{ rules.lock_hours_max }} 小时，0 = 不自动确认，可随时在岗位设置里手动确认或取消确认。
               </div>
             </el-form-item>
             <el-form-item label="时间灵活">
@@ -1718,7 +1718,7 @@
             <span class="dim" style="margin-left:8px">小时自动确认名单</span>
             <div class="dim" style="margin-top:4px">
               确认名单后仍接受报名，候补照常自动转正；此后退出岗位的志愿者会被记录一次。
-              上限 72 小时，0 = 不自动确认，可随时在岗位设置里手动确认或取消确认。
+              上限 {{ rules.lock_hours_max }} 小时，0 = 不自动确认，可随时在岗位设置里手动确认或取消确认。
             </div>
           </el-form-item>
           <el-form-item label="时间灵活">

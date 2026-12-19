@@ -161,3 +161,22 @@ def test_修改进操作日志_写明改了什么(client, admin):
     hit = [r for r in rows if r["path"] == "/api/staff/settings"]
     assert hit, rows
     assert f"{config.URGENT_LIMIT}→8" in str(hit[0])
+
+
+def test_前端用到的签到放宽等设置随接口下发(client, admin, take_student):
+    """生成签到码弹窗的预填和说明按 checkin_window_pad_minutes 算；以前前端写死 30，
+    改了设置也不生效。报名提醒提前量、补登单条上限同样从这里取。"""
+    me = login(client, take_student())
+    got = client.get("/api/auth/constants", headers=me).json()["rules"]
+    assert got["checkin_window_pad_minutes"] == config.CHECKIN_WINDOW_PAD_MINUTES
+    assert got["reg_reminder_minutes"] == config.REG_REMINDER_MINUTES
+    assert got["claim_hours_max"] == config.CLAIM_HOURS_MAX
+    assert _put(client, admin, CHECKIN_WINDOW_PAD_MINUTES=15, REG_REMINDER_MINUTES=10,
+                CLAIM_HOURS_MAX=12).status_code == 200
+    got = client.get("/api/auth/constants", headers=me).json()["rules"]
+    assert got["checkin_window_pad_minutes"] == 15
+    assert got["reg_reminder_minutes"] == 10
+    assert got["claim_hours_max"] == 12
+    assert _put(client, admin, CHECKIN_WINDOW_PAD_MINUTES=0).status_code == 200
+    got = client.get("/api/auth/constants", headers=me).json()["rules"]
+    assert got["checkin_window_pad_minutes"] == 0
