@@ -85,16 +85,14 @@ class GroupTaskBody(BaseModel):
 
 
 def _live_tasks_query(db: OrmSession):
-    """开着的码：开关是开的，并且还没过可签截止。
+    """开着的码：开关是开的，不管过没过可签截止。
 
-    过了截止的码谁也签不了，留着开关不关也不该挡着管理者为同一个对象再生成
-    一张；关掉的码同理。生成时的冲突检查和「生成签到码」下拉里哪些对象灰掉，
-    都按这一个口径算，两边才对得上。
+    一个签到对象同一时间只能有一张开着的码；要重新生成，先把旧码关掉
+    （2026-12-19 马霄宇定）。过了截止没关的码也算开着：否则同一个对象会同时
+    开着两张码，管理者分不清现在用的是哪张。生成时的冲突检查和「生成签到码」
+    下拉里哪些对象灰掉，都按这一个口径算，两边才对得上。
     """
-    return (db.query(CheckinTask)
-            .filter(CheckinTask.active.is_(True),
-                    or_(CheckinTask.valid_to.is_(None),
-                        CheckinTask.valid_to > now())))
+    return db.query(CheckinTask).filter(CheckinTask.active.is_(True))
 
 
 def _clashes(t: CheckinTask, position_id: str | None) -> bool:

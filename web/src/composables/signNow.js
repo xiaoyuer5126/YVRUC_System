@@ -1,7 +1,8 @@
-/** 志愿者此刻能签什么：手机悬浮球、首页「今天要参加的」卡片、「我的报名」共用。
+/** 志愿者此刻能签什么：首页「今天要参加的」卡片、活动详情「您报的」签到按钮共用。
+ *  「我的报名」每行自带同一份判定（checkin.action），签完也调这里重取。
  *
  *  能不能签只听后端的（/api/me/checkin-now，判定和签到接口是同一份
- *  checkin.self_sign），前端不另算：另算一套迟早会出现「球亮着、点了被挡回来」。
+ *  checkin.self_sign），前端不另算：另算一套迟早会出现「按钮亮着、点了被挡回来」。
  *
  *  不轮询。重取只在这几个时候：打开页面、切回前台、签完一次，以及接口给出的
  *  下一个时刻到了（刚签到的人几点能签退、码几点截止、几点开始签到）——在那个
@@ -24,9 +25,6 @@ export const signNow = reactive({
 export const parseTime = s => (s ? new Date(String(s).replace(' ', 'T')).getTime() : NaN)
 export const serverNow = () => Date.now() + signNow.skew
 export const hhmm = s => (s ? String(s).replace('T', ' ').slice(11, 16) : '')
-
-/** 现在就能点的那几行（刚签到、还在等签退的不算） */
-export const readyItems = () => signNow.items.filter(x => x.action === 'checkin' || x.action === 'checkout')
 
 let alarm = 0
 let inflight = null
@@ -148,13 +146,4 @@ export async function geoSign(enrollmentId, action = 'checkin') {
     signNow.busy = false
     refreshSignNow()
   }
-}
-
-/** 「还剩 25 分钟」「还剩 1 小时 20 分」；已过返回空串 */
-export function leftText(deadline) {
-  const ms = parseTime(deadline) - serverNow()
-  if (!(ms > 0)) return ''
-  const m = Math.ceil(ms / 60000)
-  if (m < 60) return t('还剩 {0} 分钟', [m])
-  return t('还剩 {0} 小时 {1} 分', [Math.floor(m / 60), m % 60])
 }

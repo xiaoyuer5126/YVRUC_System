@@ -159,12 +159,18 @@
     <!-- 我报的岗位：组长、培训内容、材料这些报上之后才看得到的，在这里摊开。
          放在两种看法外面，切到哪种都在 -->
     <div v-if="myShifts.length" class="mine-list">
+      <ScanCheckinDialog v-model="scanVisible" :action="scanLabel" @done="refreshSignNow" />
       <el-card v-for="g in myShifts" :key="g.id" shadow="never" class="mine-card">
         <div class="mine-title">
           <span>{{ t('您报的：') }}<b>{{ slotName(g, myPosition(g)) }}</b></span>
           <el-tag size="small" :type="MY_STATUS[g.my_enrollment.status].type">{{ myStatusText(g) }}</el-tag>
           <span class="dim">{{ tTime(g.time_text) }}</span>
         </div>
+        <!-- 此刻能签到、签退时放按钮，能不能签只听后端（checkin.self_sign，
+             和「我的报名」同一份）。定位的直接取定位提交，扫码的打开扫码框 -->
+        <el-button v-if="signOf(g)" class="mine-sign-btn" :loading="signNow.busy"
+                   :type="signOf(g).action === 'checkout' ? 'warning' : 'primary'"
+                   @click="signMine(signOf(g))">{{ signButtonText(signOf(g)) }}</el-button>
         <!-- 报了名却没有对应的岗位（补招时没指定岗位，或岗位被删）：表格里没有
              这一行的按钮，退选与确认转正放在这里 -->
         <div v-if="!myStationId(g) && !isTeacher" class="m-pos-act">
@@ -520,6 +526,8 @@ import QuestionFields from '../components/QuestionFields.vue'
 import RefreshBar from '../components/RefreshBar.vue'
 import PositionAction from '../components/PositionAction.vue'
 import TrainingItem from '../components/TrainingItem.vue'
+import ScanCheckinDialog from '../components/ScanCheckinDialog.vue'
+import { geoSign, refreshSignNow, signButtonText, signNow } from '../composables/signNow'
 import { toggleExcuse } from '../composables/excuse'
 import SlotTime from '../components/SlotTime.vue'
 import { useNarrow } from '../composables/useNarrow'
@@ -812,6 +820,23 @@ function myStatusText(g) {
   return t('已报名')
 }
 
+// 这条报名此刻能签什么：签到接口那一份判定（/api/me/checkin-now），没有就不放按钮
+function signOf(g) {
+  const id = g.my_enrollment?.enrollment_id
+  return signNow.items.find(x => x.enrollment_id === id
+    && (x.action === 'checkin' || x.action === 'checkout')) || null
+}
+const scanVisible = ref(false)
+const scanLabel = ref('签到')
+function signMine(x) {
+  if (x.method === 'scan') {
+    scanLabel.value = x.action === 'checkout' ? '签退' : '签到'
+    scanVisible.value = true
+    return
+  }
+  geoSign(x.enrollment_id, x.action)
+}
+
 function myPosition(g) {
   const pid = g.my_enrollment?.position_id
   return pid ? g.positions.find(p => p.id === pid) || null : null
@@ -952,6 +977,8 @@ async function load() {
 }
 let libraryOpened = false
 onMounted(load)
+// 进详情页重取一次此刻能签什么（志愿者视角才有数据，见 MainLayout）
+onMounted(() => { if (signNow.loaded) refreshSignNow() })
 onMounted(loadRules)
 
 /** 「返回」：从通知等外部链接打开时这一窗没有上一页，router.back() 原地不动 */
@@ -1186,6 +1213,7 @@ const openProfileDialog = () => profileDialog.value.open(true)
 .mine-list { display: flex; flex-direction: column; gap: 12px; margin-bottom: 12px; }
 .mine-card { border-left: 3px solid var(--el-color-success); }
 .mine-title { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.mine-sign-btn { width: 100%; margin-bottom: 8px; font-weight: 600; }
 .mine-note { margin: 4px 0; font-size: 13px; line-height: 1.6; color: #606266;
              white-space: pre-wrap; }
 .reassign-box { margin-top: 12px; padding: 10px 12px; border-radius: 4px; background: #f7f8fa; }

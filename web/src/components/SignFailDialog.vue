@@ -1,6 +1,6 @@
 <!-- 定位签到/签退没成功：原因 + 「仍签不上，请联系活动管理者补签。」
      要点「知道了」才关：一闪而过的提示在现场没人看得清，人只会一遍遍地点。
-     悬浮球、首页卡片、「我的报名」三处共用这一个（见 composables/signNow.js）。 -->
+     首页卡片、「我的报名」、活动详情三处共用这一个（见 composables/signNow.js）。 -->
 <template>
   <el-dialog :model-value="!!signNow.fail" :title="signNow.fail?.title || ''"
              :width="dialogWidth('400px')" append-to-body @close="signNow.fail = null">

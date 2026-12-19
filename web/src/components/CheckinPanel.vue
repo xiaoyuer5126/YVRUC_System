@@ -885,7 +885,7 @@ onMounted(async () => {
 
 /** 打开时先选上大屏正在看的那一项：整组的选整组，即选岗位选它的岗位。
  *  那一项已经开着码就不预选，留给管理者自己挑。打开前重拉一次谁开着：
- *  页面放了一阵，有的码可能已经过了截止。 */
+ *  页面放了一阵，别的管理者可能开了或关了码。 */
 async function openCreate() {
   await loadTargets()
   const g = boardShift.value || shiftOptions.value[0]
