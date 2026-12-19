@@ -1714,9 +1714,9 @@ def test_到场名单按状态再按签到时间排(client, admin, db, live_grou
     assert pos_of(people["早退乙"]) < pos_of(people["早退甲"])
 
 
-# ======================= 手机悬浮球：此刻能签什么 =======================
+# ======================= 此刻能签什么 =======================
 #
-# 悬浮球、首页「今天要参加的」卡片、「我的报名」置顶的那一行都看
+# 首页「今天要参加的」卡片、活动详情的签到按钮、「我的报名」置顶的那一行都看
 # /api/me/checkin-now 与 checkin.action。它们说「能签」，点下去就得签得成；
 # 说「签不了」，签到接口也得挡回来。下面每条都拿真实的签到请求对一遍。
 
@@ -1730,7 +1730,7 @@ def mine(client, h, g):
     return rows[0] if rows else None
 
 
-def test_悬浮球_码开着没签到就是签到(client, live_group):
+def test_此刻可签_码开着没签到就是签到(client, live_group):
     _act, g, h, _token = live_group
     it = mine(client, h, g)
     assert it["action"] == "checkin" and it["method"] == "scan"
@@ -1742,7 +1742,7 @@ def test_悬浮球_码开着没签到就是签到(client, live_group):
     assert today and today[0]["action"] == "checkin" and today[0]["sign_from"] is None
 
 
-def test_悬浮球_签到后十分钟内是等待_之后才是签退(client, db, live_group):
+def test_此刻可签_签到后十分钟内是等待_之后才是签退(client, db, live_group):
     """签到后球先隐藏（wait），保护窗过了才以签退出现；签退完就没了。"""
     _act, g, h, token = live_group
     assert client.post(f"/api/checkin/task/{token}", headers=h).json()["action"] == "checkin"
@@ -1763,7 +1763,7 @@ def test_悬浮球_签到后十分钟内是等待_之后才是签退(client, db,
     assert today, "签退之后首页卡片要写已签退"
 
 
-def test_悬浮球_过了时段或码关了就不出现(client, admin, db, live_group):
+def test_此刻可签_过了时段或码关了就不出现(client, admin, db, live_group):
     act, g, h, token = live_group
     task = db.get(CheckinTask, task_id_of(client, admin, act))
     task.valid_to = now() - timedelta(minutes=1)
@@ -1785,7 +1785,7 @@ def test_悬浮球_过了时段或码关了就不出现(client, admin, db, live_
     assert mine(client, h, g) is None
 
 
-def test_悬浮球_封账的活动不出现(client, db, live_group):
+def test_此刻可签_封账的活动不出现(client, db, live_group):
     act, g, h, token = live_group
     assert mine(client, h, g) is not None
     a = db.get(Activity, act.id)
@@ -1795,7 +1795,7 @@ def test_悬浮球_封账的活动不出现(client, db, live_group):
     assert client.post(f"/api/checkin/task/{token}", headers=h).status_code == 409
 
 
-def test_悬浮球_定位岗位给定位且点了就能签(client, admin, live_group):
+def test_此刻可签_定位岗位给定位且点了就能签(client, admin, live_group):
     act, g, h, _token = live_group
     mark_geo(client, admin, act)
     it = mine(client, h, g)
@@ -1805,14 +1805,14 @@ def test_悬浮球_定位岗位给定位且点了就能签(client, admin, live_g
     assert mine(client, h, g)["action"] == "wait"
 
 
-def test_悬浮球_只看自己的报名(client, live_group, take_student):
+def test_此刻可签_只看自己的报名(client, live_group, take_student):
     _act, g, _h, _token = live_group
     other = login(client, take_student())
     d = sign_now(client, other)
     assert all(x["activity_id"] != g.activity_id for x in d["items"] + d["today"])
 
 
-def test_悬浮球_别的岗位的码不算(client, admin, db, live_group):
+def test_此刻可签_别的岗位的码不算(client, admin, db, live_group):
     """这一场只有别的岗位开了码：resolve_slot 会退到那张，但扫了只会被挡回来。"""
     act, g, h, _token = live_group
     for x in db.query(CheckinTask).filter(CheckinTask.shift_id == g.id):

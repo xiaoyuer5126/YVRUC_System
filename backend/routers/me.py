@@ -68,7 +68,7 @@ def _checkin_state(db: OrmSession, enr: Enrollment, g: Shift,
         state = "expired"
     else:
         state = "active"
-    # action：此刻点一下签得成什么（checkin / checkout / wait），和悬浮球同一份
+    # action：此刻点一下签得成什么（checkin / checkout / wait），和首页卡片、活动详情同一份
     # 判定（见 checkin.self_sign）；签不了是 None
     sign = self_sign(db, enr, g, act, t)
     return {"state": state, "method": method, "open": state == "active",
@@ -246,7 +246,7 @@ def _sign_place(enr: Enrollment, g: Shift, act: Activity,
 @router.get("/checkin-now")
 def checkin_now(db: OrmSession = Depends(db_session),
                 user=Depends(current_user)):
-    """手机上的签到悬浮球和首页「今天要参加的」卡片：此刻能签什么、今天有哪几班。
+    """首页「今天要参加的」卡片和活动详情「您报的」签到按钮：此刻能签什么、今天有哪几班。
 
     items：此刻能签到、签退，或刚签到在等签退（action=wait）的那几行，判定与
     签到接口共用 checkin.self_sign。today：今天有服务时段的报名，按开始时间排。

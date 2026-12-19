@@ -1,7 +1,7 @@
 <!-- 首页「今天要参加的」：今天有班才出现，一班一行。
      签到还没开时写几点开始，开了直接放签到按钮，签到后写几点起能签退。
      窗口没开的时候首页什么都不说，人不知道什么时候该回来——这张卡就是答这个的。
-     数据和悬浮球同一份（composables/signNow.js）。 -->
+     数据和活动详情的签到按钮同一份（composables/signNow.js）。 -->
 <template>
   <div v-if="signNow.today.length" class="today-card">
     <div class="today-head">{{ t('今天要参加的') }}</div>

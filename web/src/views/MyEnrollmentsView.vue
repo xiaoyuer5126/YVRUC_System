@@ -236,7 +236,7 @@ const scanVisible = ref(false)
 const scanLabel = ref('签到')   // 这轮扫的是签到还是签退，弹窗照着它说话；传中文原句，弹窗里再翻
 
 /** 这一行现在点一下签得成什么：后端给的 checkin.action（checkin / checkout /
- *  wait），和悬浮球是同一份判定（见后端 checkin.self_sign）。
+ *  wait），和首页卡片、活动详情是同一份判定（见后端 checkin.self_sign）。
  *
  *  码不在这里：接口只回状态（见后端 me._checkin_state），真正的凭据是现场
  *  扫出来的。所以扫码模式下按钮只负责调起扫一扫，点它本身签不了到——否则

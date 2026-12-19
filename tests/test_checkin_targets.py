@@ -1,6 +1,6 @@
 """「生成签到码」下拉里哪些签到对象已经有开着的码（排到最后、灰着）。
 
-「开着」= 开关开着且没过可签截止，跟生成时的冲突检查同一个口径：
+「开着」= 码的开关开着，不管过没过可签截止，跟生成时的冲突检查同一个口径：
 下拉灰掉的对象生成会被挡，没灰的生成得了。
 """
 from __future__ import annotations
@@ -90,18 +90,21 @@ def test_关掉的码不算开着_能再生成(client, admin, act3):
     assert gen(client, admin, act, position_ids=[p1.id]).status_code == 200
 
 
-def test_过了截止的码不算开着_能再生成(client, admin, db, act3):
-    """开关没关、但已经过了可签截止：谁也签不了，不该挡着再生成一张。"""
+def test_过了截止没关的码仍算开着_先关掉才能再生成(client, admin, db, act3):
+    """开关没关、已经过了可签截止：仍算开着，灰着、生成被挡。
+    一个对象同一时间只能有一张开着的码，要重新生成先关旧码（2026-12-19 定）。"""
     act, p1, *_ = act3
     tid = gen(client, admin, act, position_ids=[p1.id]).json()["id"]
-    assert f"p:{p1.id}" in targets(client, admin, act)
     t = db.get(CheckinTask, tid)
     t.valid_from, t.valid_to = now() - timedelta(hours=2), now() - timedelta(minutes=1)
     db.commit()
+    assert targets(client, admin, act)[f"p:{p1.id}"]["all_open"]
+    assert gen(client, admin, act, position_ids=[p1.id]).status_code == 409
+    # 关掉旧码就能再生成
+    assert client.patch(f"/api/staff/checkin-tasks/{tid}", headers=admin,
+                        json={"active": False}).status_code == 200
     assert targets(client, admin, act) == {}
     assert gen(client, admin, act, position_ids=[p1.id]).status_code == 200
-    # 新生成的那张开着，又灰回去
-    assert targets(client, admin, act)[f"p:{p1.id}"]["all_open"]
 
 
 def test_灰着的对象生成会被挡(client, admin, act3):
