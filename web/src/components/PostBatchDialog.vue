@@ -260,10 +260,11 @@ async function save() {
     const d = await api.post(`/api/staff/activities/${props.activityId}/positions/batch`, {
       items: props.rows.map(r => ({ id: r.p.id, fields: fieldsFor(r) })),
     })
-    ElMessage.success(`已修改 ${d.updated} 个岗位`)
+    // 活动结束后改的，由页面连同「去重算时长」一起提示（见 ActivityAdminView.savedToast）
+    if (!d.after_finish) ElMessage.success(`已修改 ${d.updated} 个岗位`)
     for (const w of d.warnings || []) ElMessage.warning(w)
     emit('update:modelValue', false)
-    emit('saved')
+    emit('saved', d)
   } catch { /* 后端的提示 api 层已经弹过；一个都没改 */ } finally {
     saving.value = false
   }

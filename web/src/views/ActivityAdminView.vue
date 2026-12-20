@@ -189,9 +189,11 @@
           </el-text>
           <span v-else-if="screened" class="dim">志愿者申请时填写</span>
         </div>
-        <!-- 结束之后是终态：时长按当时的岗位与名单结的账，再改就对不上，
-             连「调整岗位」的入口都不给 -->
-        <el-alert v-if="isOver" type="info" show-icon :closable="false"
+        <!-- 结束之后名单定死了。时长提交审核前，已有岗位的时段、计时、劳务和
+             文字还能直接改（不进调整状态，没人报名可暂停），其余只读 -->
+        <el-alert v-if="finishedEdit" type="info" show-icon :closable="false"
+                  title="活动已结束。提交时长审核前，仍可调整岗位的时段、时长认定、可选劳务和说明文字。" />
+        <el-alert v-else-if="isOver" type="info" show-icon :closable="false"
                   :title="`活动${act.status_label}，安排与信息均为只读`" />
         <el-alert v-else-if="structureLocked" type="info" show-icon :closable="false">
           <template #title>
@@ -259,19 +261,19 @@
                 </span>
               </el-tooltip>
               <el-button v-if="row.kind === 'assign'" size="small" link type="primary"
-                         :disabled="structureLocked" @click="openStation(null, row.g)">添加岗位</el-button>
+                         :disabled="addLocked" @click="openStation(null, row.g)">添加岗位</el-button>
               <el-button size="small" link type="primary" :disabled="structureLocked"
                          @click="row.kind === 'post' ? openPost(row.p)
                            : row.kind === 'assign' ? openShift(row.g) : openStation(row.p, row.g)">编辑</el-button>
-              <el-button v-if="row.kind !== 'assign'" size="small" link :disabled="structureLocked"
+              <el-button v-if="row.kind !== 'assign'" size="small" link :disabled="addLocked"
                          @click="row.kind === 'post' ? openCopyPost(row.p) : copyStation(row.p, row.g)">复制</el-button>
               <el-popconfirm :title="row.kind === 'post' ? `删除岗位「${row.name}」？它的服务时段一并删除。`
                                : row.kind === 'assign' ? `删除「${row.name}」这批报名后统一分配？` : '删除该岗位？'"
-                             :disabled="structureLocked"
+                             :disabled="addLocked"
                              @confirm="row.kind === 'post' ? delPost(row.p)
                                : row.kind === 'assign' ? delShift(row.g) : delStation(row.p)">
                 <template #reference>
-                  <el-button size="small" link type="danger" :disabled="structureLocked">删除</el-button>
+                  <el-button size="small" link type="danger" :disabled="addLocked">删除</el-button>
                 </template>
               </el-popconfirm>
             </div>
@@ -372,19 +374,19 @@
                   </span>
                 </el-tooltip>
                 <el-button v-if="row.kind === 'assign'" size="small" link type="primary"
-                           :disabled="structureLocked" @click="openStation(null, row.g)">添加岗位</el-button>
+                           :disabled="addLocked" @click="openStation(null, row.g)">添加岗位</el-button>
                 <el-button size="small" link type="primary" :disabled="structureLocked"
                            @click="row.kind === 'post' ? openPost(row.p)
                              : row.kind === 'assign' ? openShift(row.g) : openStation(row.p, row.g)">编辑</el-button>
-                <el-button v-if="row.kind !== 'assign'" size="small" link :disabled="structureLocked"
+                <el-button v-if="row.kind !== 'assign'" size="small" link :disabled="addLocked"
                            @click="row.kind === 'post' ? openCopyPost(row.p) : copyStation(row.p, row.g)">复制</el-button>
                 <el-popconfirm :title="row.kind === 'post' ? `删除岗位「${row.name}」？它的服务时段一并删除。`
                                  : row.kind === 'assign' ? `删除「${row.name}」这批报名后统一分配？` : '删除该岗位？'"
-                               :disabled="structureLocked"
+                               :disabled="addLocked"
                                @confirm="row.kind === 'post' ? delPost(row.p)
                                  : row.kind === 'assign' ? delShift(row.g) : delStation(row.p)">
                   <template #reference>
-                    <el-button size="small" link type="danger" :disabled="structureLocked">删除</el-button>
+                    <el-button size="small" link type="danger" :disabled="addLocked">删除</el-button>
                   </template>
                 </el-popconfirm>
               </div>
@@ -394,7 +396,7 @@
         <el-empty v-else :image-size="60"
                   description="暂无岗位，请点击下方「新建」添加（岗位自带服务时段）" />
         <!-- 配了 AI 时新建分两条路，和新建活动一样：手动创建 / 智能起草 -->
-        <el-dropdown v-if="aiOn && !structureLocked" trigger="click" class="new-post"
+        <el-dropdown v-if="aiOn && !addLocked" trigger="click" class="new-post"
                      @command="c => (c === 'ai' ? aiDraft?.show() : openPost(null))">
           <el-button style="width:100%" plain dashed>
             <el-icon><Plus /></el-icon>&nbsp;新建<el-icon class="el-icon--right"><ArrowDown /></el-icon>
@@ -407,7 +409,7 @@
           </template>
         </el-dropdown>
         <el-button v-else style="width:100%;margin-top:12px" plain dashed
-                   :disabled="structureLocked" @click="openPost(null)">
+                   :disabled="addLocked" @click="openPost(null)">
           <el-icon><Plus /></el-icon>&nbsp;新建
         </el-button>
 
@@ -427,17 +429,17 @@
           <span class="dim">已带上 {{ t.enrolled }} 人</span>
           <span v-if="t.note" class="dim">备注：{{ t.note }}</span>
           <span class="btn-row" style="margin-left:auto">
-            <el-button size="small" link type="primary" :disabled="structureLocked"
+            <el-button size="small" link type="primary" :disabled="addLocked"
                        @click="openAttached(t)">编辑</el-button>
             <el-popconfirm :title="`删除「${t.name}」？相关签到记录会同时清除`"
-                           @confirm="delShift(t)" :disabled="structureLocked">
+                           @confirm="delShift(t)" :disabled="addLocked">
               <template #reference>
-                <el-button size="small" link type="danger" :disabled="structureLocked">删除</el-button>
+                <el-button size="small" link type="danger" :disabled="addLocked">删除</el-button>
               </template>
             </el-popconfirm>
           </span>
         </div>
-        <el-button size="small" text type="primary" :disabled="structureLocked"
+        <el-button size="small" text type="primary" :disabled="addLocked"
                    @click="openAttached(null)">
           <el-icon><Plus /></el-icon>&nbsp;添加培训 / 彩排
         </el-button>
@@ -1551,6 +1553,8 @@
          新建时 post 与 assign 在顶部切换，同一个弹窗里换字段，填过的公共字段带过去 -->
     <el-dialog v-model="positionDlg.visible" :title="positionTitle" width="620"
                :before-close="guardPosition" @opened="guardPosition.snap">
+      <el-alert v-if="finishedEdit" type="info" :closable="false" show-icon
+                title="活动已结束，仅可修改时段、时长认定、可选劳务和说明文字" />
       <el-form label-width="100px">
         <el-form-item v-if="(isPost || isAssign) && !positionDlg.editing" label="类型">
           <el-radio-group :model-value="isAssign ? 'assign' : 'pick'" @change="switchKind">
@@ -1573,21 +1577,21 @@
             <PeriodEditor v-model="groupForm.periods" :tip="ASSIGN_PERIOD_TIP" />
           </el-form-item>
           <el-form-item label="招募人数" required>
-            <el-input-number v-model="groupForm.capacity" :min="1" />
+            <el-input-number v-model="groupForm.capacity" :min="1" :disabled="finishedEdit" />
             <span class="dim" style="margin-left:12px">这批一共招多少人，分岗位时再分配到各岗位</span>
           </el-form-item>
           <el-form-item label="候补名额">
-            <el-input-number v-model="groupForm.waitlist_quota" :min="0" />
+            <el-input-number v-model="groupForm.waitlist_quota" :min="0" :disabled="finishedEdit" />
             <span class="dim" style="margin-left:12px">0 = 不设候补</span>
           </el-form-item>
           <el-form-item label="条件要求">
             <div class="two-col">
               <el-select v-model="groupForm.campusReq" multiple clearable collapse-tags
-                         placeholder="校区（不限）">
+                         :disabled="finishedEdit" placeholder="校区（不限）">
                 <el-option v-for="c in campuses" :key="c" :value="c" :label="c" />
               </el-select>
               <el-select v-model="groupForm.stageReq" multiple clearable collapse-tags
-                         placeholder="学段（不限）">
+                         :disabled="finishedEdit" placeholder="学段（不限）">
                 <el-option v-for="s in stages" :key="s" :value="s" :label="s" />
               </el-select>
             </div>
@@ -1601,7 +1605,8 @@
           <div v-show="moreOpen">
             <el-form-item label="确认名单" class="fi-lock">
               <span class="dim" style="margin-right:8px">开场前</span>
-              <el-input-number v-model="groupForm.lock_hours" :min="0" :max="rules.lock_hours_max" />
+              <el-input-number v-model="groupForm.lock_hours" :min="0" :max="rules.lock_hours_max"
+                               :disabled="finishedEdit" />
               <span class="dim" style="margin-left:8px">小时自动确认名单</span>
               <div class="dim" style="margin-top:4px">
                 确认名单后仍接受报名，候补照常自动转正；此后退出岗位的志愿者会被记录一次。
@@ -1609,7 +1614,7 @@
               </div>
             </el-form-item>
             <el-form-item label="时间灵活">
-              <el-checkbox v-model="groupForm.flexible_time">
+              <el-checkbox v-model="groupForm.flexible_time" :disabled="finishedEdit">
                 时间灵活 / 待定（可多次签到）
               </el-checkbox>
               <div class="dim">
@@ -1643,21 +1648,21 @@
                     maxlength="128"
                     placeholder="如：世纪馆北门（留空则用活动地点）" /></el-form-item>
         <el-form-item label="名额" required>
-          <el-input-number v-model="stationForm.quota" :min="1" />
+          <el-input-number v-model="stationForm.quota" :min="1" :disabled="finishedEdit" />
         </el-form-item>
         <el-form-item label="候补名额">
-          <el-input-number v-model="stationForm.waitlist_quota" :min="0" />
+          <el-input-number v-model="stationForm.waitlist_quota" :min="0" :disabled="finishedEdit" />
           <span class="dim" style="margin-left:12px">满员后可排队的人数，0 = 不设候补</span>
         </el-form-item>
         <el-form-item label="组长">
-          <el-checkbox v-model="stationForm.needs_leader">本组需要</el-checkbox>
+          <el-checkbox v-model="stationForm.needs_leader" :disabled="finishedEdit">本组需要</el-checkbox>
           <el-input-number v-model="stationForm.leader_count" :min="1" :max="20"
-                           :disabled="!stationForm.needs_leader"
+                           :disabled="!stationForm.needs_leader || finishedEdit"
                            style="width:100px;margin:0 8px" />
           <span>位组长</span>
           <div class="dim" style="width:100%">在「志愿者管理」页面指定，报名时志愿者可表态供您参考。</div>
           <template v-if="stationForm.needs_leader">
-            <el-checkbox v-model="stationForm.leader_auto">根据报名意愿自动设置组长</el-checkbox>
+            <el-checkbox v-model="stationForm.leader_auto" :disabled="finishedEdit">根据报名意愿自动设置组长</el-checkbox>
             <div class="dim" style="width:100%">
               按报名先后，报名时愿意担任组长的志愿者自动成为组长，直到满 {{ stationForm.leader_count }} 位；组长退出或调走后，由下一位愿意的志愿者顶上。管理者手动取消的组长不会被自动设回。
             </div>
@@ -1671,7 +1676,7 @@
           </div>
         </el-form-item>
         <el-form-item v-if="showGroupField" label="岗位组">
-          <el-input v-model="stationForm.group_name" style="width:220px"
+          <el-input v-model="stationForm.group_name" style="width:220px" :disabled="finishedEdit"
                     maxlength="64" placeholder="如：东门片区（选填）" />
           <div class="dim">组名相同的岗位是一个组，共用一名组长（如有）；留空则本岗位自成一组</div>
         </el-form-item>
@@ -1693,20 +1698,21 @@
         <el-form-item label="条件要求">
           <div class="two-col">
             <el-select v-model="stationForm.campusReq" multiple clearable collapse-tags
-                       placeholder="校区（不限）">
+                       :disabled="finishedEdit" placeholder="校区（不限）">
               <el-option v-for="c in campuses" :key="c" :value="c" :label="c" />
             </el-select>
             <el-select v-model="stationForm.stageReq" multiple clearable collapse-tags
-                       placeholder="学段（不限）">
+                       :disabled="finishedEdit" placeholder="学段（不限）">
               <el-option v-for="s in stages" :key="s" :value="s" :label="s" />
             </el-select>
           </div>
           <div class="two-col" style="margin-top:8px">
-            <el-select v-model="stationForm.genderReq" clearable placeholder="性别（不限）">
+            <el-select v-model="stationForm.genderReq" clearable :disabled="finishedEdit"
+                       placeholder="性别（不限）">
               <el-option value="女" label="限女生" /><el-option value="男" label="限男生" />
             </el-select>
             <el-select v-model="stationForm.collegeReq" multiple clearable collapse-tags
-                       filterable placeholder="学院（不限）">
+                       filterable :disabled="finishedEdit" placeholder="学院（不限）">
               <el-option v-for="c in colleges" :key="c" :value="c" :label="c" />
             </el-select>
           </div>
@@ -1728,7 +1734,8 @@
         <template v-if="isPost">
           <el-form-item label="确认名单" class="fi-lock">
             <span class="dim" style="margin-right:8px">开场前</span>
-            <el-input-number v-model="stationForm.lock_hours" :min="0" :max="rules.lock_hours_max" />
+            <el-input-number v-model="stationForm.lock_hours" :min="0" :max="rules.lock_hours_max"
+                             :disabled="finishedEdit" />
             <span class="dim" style="margin-left:8px">小时自动确认名单</span>
             <div class="dim" style="margin-top:4px">
               确认名单后仍接受报名，候补照常自动转正；此后退出岗位的志愿者会被记录一次。
@@ -1736,7 +1743,7 @@
             </div>
           </el-form-item>
           <el-form-item label="时间灵活">
-            <el-checkbox v-model="stationForm.flexible_time">
+            <el-checkbox v-model="stationForm.flexible_time" :disabled="finishedEdit">
               时间灵活 / 待定（可多次签到）
             </el-checkbox>
             <div class="dim">
@@ -1756,7 +1763,7 @@
           </el-form-item>
         </template>
         <!-- 岗位群码单独保存（PUT /positions/{id}/group-qr），见 saveGroupQr -->
-        <el-form-item label="岗位群二维码" class="fi-group-qr">
+        <el-form-item v-if="!finishedEdit" label="岗位群二维码" class="fi-group-qr">
           <div v-file-drop="{ disabled: groupQrUploading }" class="contacts-box">
             <el-upload :show-file-list="false" :http-request="uploadGroupQr"
                        :disabled="groupQrUploading"
@@ -1868,7 +1875,7 @@
         </p>
         <el-alert v-if="structureLocked" type="info" :closable="false" show-icon
                   title="当前只读：改岗位冲突要先进入调整状态" />
-        <div v-else class="conflict-add">
+        <div v-else-if="!isOver" class="conflict-add">
           <el-select v-model="conflictDlg.a" placeholder="选择岗位" filterable
                      data-test="conflict-a" class="conflict-pick">
             <el-option v-for="o in conflictDlg.options" :key="o.shift_id"
@@ -1888,7 +1895,7 @@
           <el-text v-if="r.both_count" type="warning" size="small">
             已有 {{ r.both_count }} 人同时报了这两个岗位
           </el-text>
-          <el-button v-if="!structureLocked" size="small" link type="danger"
+          <el-button v-if="!addLocked" size="small" link type="danger"
                      @click="removeConflict(r)">删除</el-button>
         </div>
         <div v-for="r in conflictDlg.auto" :key="'auto' + r.a + r.b" class="conflict-row dim">
@@ -1899,8 +1906,8 @@
                   :image-size="60" description="还没有设置岗位冲突" />
       </div>
       <template #footer>
-        <el-button @click="conflictDlg.visible = false">{{ structureLocked ? '关闭' : '取消' }}</el-button>
-        <el-button v-if="!structureLocked" type="primary" :loading="conflictDlg.saving"
+        <el-button @click="conflictDlg.visible = false">{{ addLocked ? '关闭' : '取消' }}</el-button>
+        <el-button v-if="!addLocked" type="primary" :loading="conflictDlg.saving"
                    data-test="conflict-save" @click="saveConflicts">保存</el-button>
       </template>
     </el-dialog>
@@ -2554,10 +2561,13 @@ function armPrereg() {
 watch(() => act.value?.prereg_lock_at, armPrereg)
 onUnmounted(() => clearTimeout(preregTimer))
 
-// 已发布的活动，不进编辑态就不能动结构；没发布的（草稿、待审批、待发布）没人能报名，直接改
+// 已发布的活动，不进编辑态就不能动结构；没发布的（草稿、待审批、待发布）没人能报名，直接改。
+// 结束后、提交时长审核前，已有岗位也能直接改（只放开时段、计时、劳务和文字，见 finishedEdit）
 const structureLocked = computed(
   () => !!act.value && !['draft', 'pending', 'approved'].includes(act.value.status)
-    && !act.value.editing && !preregOpen.value)
+    && !act.value.editing && !preregOpen.value && !finishedEdit.value)
+// 新建、复制、删除岗位与培训彩排、改岗位冲突：结束后一律不开放
+const addLocked = computed(() => structureLocked.value || isOver.value)
 
 // 报名是否已经截止：截止后还有人没岗位，就不再是「等着分」而是漏排了
 const regClosed = computed(  // vuecheck: script-only
@@ -2565,6 +2575,18 @@ const regClosed = computed(  // vuecheck: script-only
 // 活动办完了：结构与基本信息都是只读
 const isOver = computed(
   () => ['finished', 'vb_pending', 'completed'].includes(act.value?.status))
+// 活动结束后、提交时长审核前：后端给出 after_finish_open
+const finishedEdit = computed(() => isOver.value && !!act.value?.after_finish_open)
+
+/** 活动结束后改了岗位：已确认的时长不会自动跟着变，提示去重算；核准撤销了再提示重新核准。 */
+function savedToast(d, text) {
+  if (d?.after_finish && d.has_hours) {
+    ElMessage.warning(`${text}。请到「时长管理」点击「① 确认正常签退的」，按新设置重算时长`
+      + (d.reapproval_required ? '，随后重新核准。' : '。'))
+  } else {
+    ElMessage.success(text)
+  }
+}
 
 const unassignedHint = computed(() => (regClosed.value  // vuecheck: script-only
   ? '报名已截止，这些人还在待分配；到「志愿者管理」一键分配或导入排班'
@@ -2787,7 +2809,8 @@ function pickSameName() {
   if (postCards.value) postCards.value.setPicked(targets.map(r => r.key))
   for (const r of targets) postTable.value?.toggleRowSelection(r, true)
 }
-function afterBatch() {
+function afterBatch(d) {
+  if (d?.after_finish) savedToast(d, `已修改 ${d.updated} 个岗位`)
   postTable.value?.clearSelection()
   postCards.value?.setPicked([])
   pickedKeys.value = []
@@ -3004,12 +3027,13 @@ async function saveShift() {
       requirement_tags: scopeTags(f.campusReq, f.stageReq),
     }
     const ed = positionDlg.value.editing
+    let d = null
     if (ed) {
-      await api.patch(`/api/staff/shifts/${ed.id}`, body)
+      d = await api.patch(`/api/staff/shifts/${ed.id}`, body)
     } else {
       await api.post(`/api/staff/activities/${activityId}/shifts`, body)
     }
-    ElMessage.success('已保存（操作留痕）')
+    savedToast(d, '已保存（操作留痕）')
     positionDlg.value.visible = false
     loadAll()
   } catch (e) { revealMoreFor(e?.message) /* 错误提示由 api 层统一弹出 */ } finally {
@@ -3453,7 +3477,7 @@ async function saveStation() {
     const ed = positionDlg.value.editing
     if (ed) {
       const d = await api.patch(`/api/staff/${group}/${ed.id}`, body)
-      ElMessage.success('已保存')
+      savedToast(d, '已保存')
       // 同组岗位时段不一致：保存照常，提醒一句组长可能顾不全
       if (d.warning) ElMessage.warning(d.warning)
       positionDlg.value.visible = false
