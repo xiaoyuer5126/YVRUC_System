@@ -42,12 +42,14 @@
           {{ act.pinned ? '取消急招置顶' : '置顶为急招' }}
         </el-button>
         <el-button v-if="!isOver" @click="editBase = true">编辑基本信息</el-button>
-        <el-popconfirm v-if="act.status === 'published'" title="将停止报名，确认停止？"
+        <!-- 暂停招募管的是整个活动的报名期（提前截止），和岗位上的「暂停报名」不是一回事 -->
+        <el-popconfirm v-if="act.status === 'published'"
+                       title="暂停招募后不再接受新报名和候补，确认暂停？"
                        @confirm="transition('close')">
-          <template #reference><el-button type="warning">停止报名</el-button></template>
+          <template #reference><el-button type="warning">暂停招募</el-button></template>
         </el-popconfirm>
         <el-button v-else-if="act.status === 'closed'" type="warning" plain
-                   @click="openReopen">恢复报名</el-button>
+                   @click="openReopen">恢复招募</el-button>
         <!-- 只在「已截止」时出现：报名还开着就宣布结束，等于让正在报名的人
              报进一个已经收摊的活动 -->
         <el-popconfirm v-if="act.status === 'closed'"
@@ -154,19 +156,31 @@
           <el-button plain data-test="conflict-btn" @click="openConflicts">
             岗位冲突{{ conflictCount ? `（${conflictCount}）` : '' }}
           </el-button>
-          <!-- 勾选岗位后批量修改，或交给 AI 改；批量操作、选中同名勾了岗位才出现。
-               统一分配那一行本身不能勾（它是一批，不是岗位），它下面分好的岗位可以勾 -->
-          <template v-if="pickedRows.length">
+          <!-- 勾选岗位后批量修改，或交给 AI 改；批量修改、选中同名勾了岗位才出现。
+               统一分配那一行是一批不是岗位，改不了岗位字段，只参与批量暂停与确认 -->
+          <template v-if="editRows.length">
             <el-button type="primary" plain :disabled="structureLocked"
-                       @click="batchDlg = true">批量操作（{{ pickedRows.length }}）</el-button>
+                       @click="batchDlg = true">批量修改（{{ editRows.length }}）</el-button>
             <el-tooltip content="把和已勾岗位同名的其他时段一起勾上" placement="top">
               <el-button @click="pickSameName">选中同名</el-button>
             </el-tooltip>
           </template>
+          <!-- 批量暂停与确认：口径同每行的单个按钮，作用在普通岗位和一批统一分配上，
+               分到的岗位跟着它那一批走。不设「全部」按钮，要动全部就先全选 -->
+          <template v-if="isPublic && toggleRows.length">
+            <el-button :disabled="isOver" :loading="toggleBusy === 'pause'"
+                       @click="batchPause(true)">批量暂停</el-button>
+            <el-button :disabled="isOver" :loading="toggleBusy === 'resume'"
+                       @click="batchPause(false)">批量恢复</el-button>
+            <el-button :disabled="isOver" :loading="toggleBusy === 'lock'"
+                       @click="batchLock(true)">批量确认名单</el-button>
+            <el-button :disabled="isOver" :loading="toggleBusy === 'unlock'"
+                       @click="batchLock(false)">批量取消确认</el-button>
+          </template>
           <el-button v-if="aiOn && postRows.length" data-test="ai-revise-btn"
                      :disabled="structureLocked || isRecord || isOver"
                      @click="aiRevise?.show()">让 AI 改</el-button>
-          <span v-if="pickedRows.length && structureLocked && !isOver" class="dim">
+          <span v-if="editRows.length && structureLocked && !isOver" class="dim">
             批量修改要先进入调整状态
           </span>
           <!-- 筛选活动没有问卷也能发，但筛的时候只剩档案可看：提醒，不拦 -->
@@ -195,13 +209,13 @@
           </div>
         </el-alert>
 
-        <PostBatchDialog v-model="batchDlg" :activity-id="activityId" :rows="pickedRows"
+        <PostBatchDialog v-model="batchDlg" :activity-id="activityId" :rows="editRows"
                          :campuses="campuses" :stages="stages" :colleges="colleges"
                          @saved="afterBatch" />
         <!-- 一张岗位表，按开始时间排：普通岗位一行；报名后统一分配一行，截止后分好的
              岗位缩进列在它下面。窄屏同一份行数据铺成卡片 -->
         <DataCards v-if="narrow && postRows.length" ref="postCards" :rows="postRows"
-                   title-key="name" row-key="key" :selectable="pickable"
+                   title-key="name" row-key="key" selectable
                    @selection-change="onPick"
                    :fields="[{ key: 'typeText', label: '类型' },
                              { key: 'timeText', label: '时段', hideEmpty: true },
@@ -266,7 +280,7 @@
         <el-table v-else-if="postRows.length" ref="postTable" :data="postRows" row-key="key"
                   size="small" @selection-change="onPick"
                   :row-class-name="({ row }) => (row.kind === 'slot' ? 'sub-row' : '')">
-          <el-table-column type="selection" width="40" reserve-selection :selectable="pickable" />
+          <el-table-column type="selection" width="40" reserve-selection />
           <el-table-column label="岗位组" width="110">
             <template #default="{ row }">
               <el-tag v-if="row.p?.group_name" size="small" effect="plain" type="warning">
@@ -1457,8 +1471,8 @@
       </template>
     </el-dialog>
 
-    <!-- 恢复报名：必须重设截止时间，否则定时任务下一分钟又给截了 -->
-    <el-dialog v-model="reopenDlg.visible" title="恢复报名" width="460"
+    <!-- 恢复招募：必须重设截止时间，否则定时任务下一分钟又给截了 -->
+    <el-dialog v-model="reopenDlg.visible" title="恢复招募" width="460"
                :before-close="guardReopen" @opened="guardReopen.snap">
       <p class="dim">
         重新开放报名，并延后报名截止时间。<b>必须填新的截止时间</b>。
@@ -1471,7 +1485,7 @@
       </el-form>
       <template #footer>
         <el-button @click="reopenDlg.visible = false">取消</el-button>
-        <el-button type="primary" :loading="reopenDlg.busy" @click="doReopen">恢复报名</el-button>
+        <el-button type="primary" :loading="reopenDlg.busy" @click="doReopen">恢复招募</el-button>
       </template>
     </el-dialog>
 
@@ -2115,8 +2129,8 @@
          能改结构的时候出现（草稿或调整中） -->
     <template v-if="tab === 'tree' && !isRecord && !isOver && !structureLocked">
       <AiStructureAssist ref="aiDraft" :activity-id="activityId" @created="loadAll" />
-      <AiPostsRevise ref="aiRevise" :activity-id="activityId" :rows="pickedRows"
-                     :total="postRows.filter(pickable).length" @saved="afterBatch" />
+      <AiPostsRevise ref="aiRevise" :activity-id="activityId" :rows="editRows"
+                     :total="postRows.filter(editable).length" @saved="afterBatch" />
     </template>
 
     <!-- 基本信息编辑 -->
@@ -2749,20 +2763,27 @@ const postRows = computed(() => {
 })
 // —— 勾选与批量修改 ——
 // 记 key 不记行：刷新后行是新对象，批量弹窗要拿到的是最新的岗位
-const pickedKeys = ref([])  // vuecheck: script-only（模板只通过 pickedRows 读）
-const pickedRows = computed(() => postRows.value.filter(r => pickedKeys.value.includes(r.key)))
-const pickable = row => row.kind !== 'assign'
+const pickedKeys = ref([])  // vuecheck: script-only（模板只通过 editRows、toggleRows 读）
+const pickedRows = computed(  // vuecheck: script-only（同上）
+  () => postRows.value.filter(r => pickedKeys.value.includes(r.key)))
+// 批量修改改的是岗位字段：统一分配那一行是一批，不是岗位
+const editable = row => row.kind !== 'assign'
+const editRows = computed(() => pickedRows.value.filter(editable))
+// 批量暂停与确认落在场次上，口径同每行的单个按钮：普通岗位和一批统一分配各一行；
+// 分到的岗位（slot）跟着它那一批走，单个操作里也没有它自己的开关
+const toggleRows = computed(() => pickedRows.value.filter(r => r.kind !== 'slot'))
+const toggleBusy = ref('')
 const batchDlg = ref(false)
 const aiOn = ref(false)
 const aiDraft = ref(null)
 const aiRevise = ref(null)
 const postTable = ref(null)
 const postCards = ref(null)
-function onPick(rows) { pickedKeys.value = rows.filter(pickable).map(r => r.key) }
+function onPick(rows) { pickedKeys.value = rows.map(r => r.key) }
 /** 已勾的岗位，把同名的其他时段也勾上：同名岗位一般是同一份安排分几个时段招人 */
 function pickSameName() {
-  const names = new Set(pickedRows.value.map(r => r.name))
-  const targets = postRows.value.filter(r => pickable(r) && names.has(r.name))
+  const names = new Set(editRows.value.map(r => r.name))
+  const targets = postRows.value.filter(r => editable(r) && names.has(r.name))
   if (postCards.value) postCards.value.setPicked(targets.map(r => r.key))
   for (const r of targets) postTable.value?.toggleRowSelection(r, true)
 }
@@ -3197,26 +3218,77 @@ function openLibraryFor(positionId) {
  *  恢复时按候补顺序补齐空位。
  *
  *  kind 决定调哪组接口：posts 是普通岗位（开关落在它自己那一场上，状态看
- *  p.shift），shifts 是一批统一分配，positions 是统一分配下的分配岗位。 */
+ *  p.shift），shifts 是一批统一分配，positions 是统一分配下的分配岗位。
+ *  点完只改这一行的状态，不重拉整页：七十多个岗位的活动重拉一次要两秒。 */
 async function togglePause(kind, item, paused) {
   const d = await api.post(`/api/staff/${kind}/${item.id}/pause`, { paused })
   reopenedMessage(d, paused ? `已暂停「${item.name}」的报名，期间候补不会顶上`
                             : `已恢复「${item.name}」的报名`)
-  loadAll()
+  patchShift(kind === 'posts' ? item.shift_id : item.id, { enroll_paused: d.paused })
+  if (d.promoted) refreshRoster()
 }
 
 /** 确认 / 取消确认名单，kind 同 togglePause。确认前说清楚它意味着什么 */
+const LOCK_CONFIRM = '确认名单后仍接受报名，候补照常自动转正；此后退出岗位的志愿者会被记录一次。'
 async function toggleLock(kind, item, locked) {
   if (locked) {
     try {
-      await ElMessageBox.confirm(
-        '确认名单后仍接受报名，候补照常自动转正；此后退出岗位的志愿者会被记录一次。',
-        `确认「${item.name}」的名单`, { confirmButtonText: '确认', type: 'warning' })
+      await ElMessageBox.confirm(LOCK_CONFIRM, `确认「${item.name}」的名单`,
+                                 { confirmButtonText: '确认', type: 'warning' })
     } catch { return }
   }
-  await api.post(`/api/staff/${kind}/${item.id}/lock`, { locked })
+  const d = await api.post(`/api/staff/${kind}/${item.id}/lock`, { locked })
   ElMessage.success(locked ? `已确认「${item.name}」的名单` : `已取消「${item.name}」的名单确认`)
-  loadAll()
+  patchShift(kind === 'posts' ? item.shift_id : item.id,
+             { list_locked: locked, locked: d.locked })
+}
+
+/** 把暂停、确认的新状态写回页面上的那一场：统一分配的状态在场次上，
+ *  普通岗位的在 p.shift 上（同一场的副本），两处一起改 */
+function patchShift(shiftId, fields) {
+  const g = shifts.value.find(x => x.id === shiftId)
+  if (!g) return
+  Object.assign(g, fields)
+  for (const p of g.positions || []) if (p.shift) Object.assign(p.shift, fields)
+}
+
+/** 批量暂停 / 恢复勾选的岗位，完了一句话汇总 */
+async function batchPause(paused) {
+  const rows = toggleRows.value
+  toggleBusy.value = paused ? 'pause' : 'resume'
+  let d
+  try {
+    d = await api.post(`/api/staff/activities/${activityId}/pause-batch`,
+                       { paused, shift_ids: [...new Set(rows.map(r => r.g.id))] })
+  } finally { toggleBusy.value = '' }
+  for (const x of d.items) patchShift(x.id, { enroll_paused: x.paused })
+  const done = paused
+    ? `已暂停 ${d.shifts} 个岗位` + (d.already ? `，其中 ${d.already} 个原本就在暂停` : '')
+    : `已恢复 ${d.shifts} 个岗位` + (d.already ? `，其中 ${d.already} 个原本就没暂停` : '')
+  reopenedMessage(d, done)
+  if (d.promoted) refreshRoster()
+}
+
+/** 批量确认 / 取消确认名单；确认前的提示同单个确认 */
+async function batchLock(locked) {
+  const rows = toggleRows.value
+  const ids = [...new Set(rows.map(r => r.g.id))]
+  if (locked) {
+    try {
+      await ElMessageBox.confirm(LOCK_CONFIRM, `确认 ${ids.length} 个岗位的名单`,
+                                 { confirmButtonText: '确认', type: 'warning' })
+    } catch { return }
+  }
+  toggleBusy.value = locked ? 'lock' : 'unlock'
+  let d
+  try {
+    d = await api.post(`/api/staff/activities/${activityId}/lock-batch`,
+                       { locked, shift_ids: ids })
+  } finally { toggleBusy.value = '' }
+  for (const x of d.items) patchShift(x.id, { list_locked: x.list_locked, locked: x.locked })
+  ElMessage.success(locked
+    ? `已确认 ${d.shifts} 个岗位的名单` + (d.already ? `，其中 ${d.already} 个原本就已确认` : '')
+    : `已取消 ${d.shifts} 个岗位的名单确认` + (d.already ? `，其中 ${d.already} 个原本就没确认` : ''))
 }
 
 /** 恢复报名之后：补上了几位候补，或者为什么还没补 */
@@ -3733,11 +3805,11 @@ async function cancelSchedule() {
   if (await setPublishMode({ publish_mode: 'manual' })) await loadAll()
 }
 
-// —— 恢复报名 ——
+// —— 恢复招募 ——
 const reopenDlg = ref({ visible: false, regEnd: '', busy: false })
 const openReopen = () => { reopenDlg.value = { visible: true, regEnd: '', busy: false } }
 
-/** 恢复报名后补位时，有的场次正被抢报、锁一时排不上，那几场的候补没补上 */
+/** 恢复招募后补位时，有的场次正被抢报、锁一时排不上，那几场的候补没补上 */
 function warnBusy(names) {
   if (!names?.length) return
   ElMessage({ type: 'warning', duration: 8000, showClose: true,
@@ -3752,7 +3824,7 @@ async function doReopen() {
   try {
     const r = await api.post(`/api/staff/activities/${activityId}/reopen`,
                              { reg_end: toISO(d.regEnd) })
-    ElMessage.success('已恢复报名'
+    ElMessage.success('已恢复招募'
       + (r.promoted ? `；已通知 ${r.promoted} 位候补确认转正` : ''))
     warnBusy(r.busy)
     d.visible = false

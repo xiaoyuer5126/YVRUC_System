@@ -375,6 +375,9 @@ def list_tasks(activity_id: str, db: OrmSession = Depends(db_session),
     一行：岗位名连起来、已签人数相加，开关/改时段/大屏/补签对任一行发起都
     作用于整组。组里每一行（场次, 时段, 岗位）另放在 members 里，前端要据它
     认出这张码管不管当前大屏那一场。
+
+    expected 是应签人数，口径同签到大屏的「应到岗」（shift_board）：这一行
+    管的正式报名人数，请了假又没签到的不算。
     """
     ensure_activity_manager(db, user, activity_id)
     _act(db, activity_id)
@@ -388,6 +391,7 @@ def list_tasks(activity_id: str, db: OrmSession = Depends(db_session),
     counts = dict(db.query(CheckinRecord.task_id, func.count(CheckinRecord.id))
                   .filter(CheckinRecord.task_id.in_(ids))
                   .group_by(CheckinRecord.task_id).all())
+    expected = _expected_by_task(db, tasks)
 
     # 同一张码的几行归到一起，顺序还是按码的新旧（组里第一行代表这张码）
     codes: list[list[CheckinTask]] = []
@@ -427,6 +431,7 @@ def list_tasks(activity_id: str, db: OrmSession = Depends(db_session),
                 # 培训/彩排要在页面上标出来，一张码里可能混着服务岗位
                 "kind": shift.kind, "kind_label": shift.kind_label(),
                 "count": counts.get(t.id, 0),
+                "expected": expected.get(t.id, 0),
                 "valid_from": iso(t.valid_from), "valid_to": iso(t.valid_to),
                 # 截止早于这一段结束、或这一段没完就关码，前端要先提醒：
                 # 那之后没签退的人都按这一段结束兜底、进待核
@@ -459,11 +464,37 @@ def list_tasks(activity_id: str, db: OrmSession = Depends(db_session),
                                   for m in members}) > 1,
             "active": head.active,
             "count": sum(m["count"] for m in members),
+            "expected": sum(m["expected"] for m in members),
             # 有锚点 = 这张码走定位签到，前端据此显示「方式」列
             "geo": ({"lat": x.lat, "lng": x.lng, "radius_m": x.radius_m,
                      "accuracy_m": x.accuracy_m} if x else None),
             "members": members,
         })
+    return out
+
+
+def _expected_by_task(db: OrmSession, tasks: list[CheckinTask]) -> dict[str, int]:
+    """每张码（每一行）的应签人数，口径同 shift_board 的应到岗。
+
+    报名和签到记录按场次各查一次再在内存里归位，别在循环里一行一次查询。
+    请假的人只要在这一段签到过，仍算应签：人来了就该进分母。
+    """
+    shift_ids = list({t.shift_id for t in tasks}) or [""]
+    enrolled = (db.query(Enrollment.shift_id, Enrollment.position_id,
+                         Enrollment.user_id, Enrollment.excused)
+                .filter(Enrollment.shift_id.in_(shift_ids),
+                        Enrollment.status == "enrolled").all())
+    came = {(r.shift_id, r.period_id, r.user_id) for r in
+            db.query(CheckinRecord.shift_id, CheckinRecord.period_id,
+                     CheckinRecord.user_id)
+            .filter(CheckinRecord.shift_id.in_(shift_ids)).all()}
+    out: dict[str, int] = {}
+    for t in tasks:
+        out[t.id] = sum(
+            1 for e in enrolled
+            if e.shift_id == t.shift_id
+            and (t.position_id is None or e.position_id == t.position_id)
+            and not (e.excused and (t.shift_id, t.period_id, e.user_id) not in came))
     return out
 
 

@@ -120,3 +120,38 @@ def test_不是管理者看不到(client, act3, initiator):
     r = client.get(f"/api/staff/activities/{act.id}/checkin-targets",
                    headers=initiator)
     assert r.status_code == 403
+
+
+def test_签到码列表给出已签和应签_请假没来的不算应签(client, admin, db, act3,
+                                                take_student):
+    """表头写「已签/应签」：应签口径同签到大屏的应到岗。
+
+    四个人报了「引导」：一人签到、一人请假没来、一人请假但来签了到、
+    一人没来也没请假；另有一人候补，不算。应签 = 3，已签 = 2。
+    """
+    from backend.models import CheckinRecord, Enrollment
+    act, p1, *_ = act3
+    tid = gen(client, admin, act, position_ids=[p1.id]).json()["id"]
+    task = db.get(CheckinTask, tid)
+
+    def enroll(excused=False, status="enrolled"):
+        u = db.query(User).filter(User.student_id == take_student()).one()
+        db.add(Enrollment(id=uid("enr"), activity_id=act.id, shift_id=p1.shift_id,
+                          position_id=p1.id, user_id=u.id, status=status,
+                          excused=excused))
+        return u
+
+    came, _excused, excused_came, _absent = (
+        enroll(), enroll(excused=True), enroll(excused=True), enroll())
+    enroll(status="waitlisted")
+    for u in (came, excused_came):
+        db.add(CheckinRecord(id=uid("ckr"), task_id=tid, activity_id=act.id,
+                             shift_id=p1.shift_id, period_id=task.period_id,
+                             position_id=p1.id, user_id=u.id, method="manual"))
+    db.commit()
+
+    r = client.get(f"/api/staff/activities/{act.id}/checkin-tasks", headers=admin)
+    assert r.status_code == 200, r.text
+    row = next(x for x in r.json() if x["id"] == tid)
+    assert (row["count"], row["expected"]) == (2, 3)
+    assert row["members"][0]["expected"] == 3

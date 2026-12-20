@@ -255,12 +255,3 @@ def test_补记录活动不设岗位(client, admin, db, draft):
     db.commit()
     r = mk_post(client, admin, draft, name="引导")
     assert r.status_code == 409 and "补记录活动" in r.json()["detail"], r.text
-
-
-def test_一个岗位都没有时不能一键暂停或锁定(client, admin, draft):
-    for path, body in (("pause-all", {"paused": True}),
-                       ("lock-all", {"locked": True})):
-        r = client.post(f"/api/staff/activities/{draft}/{path}", headers=admin,
-                        json=body)
-        assert r.status_code == 409, (path, r.text)
-        assert "还没有岗位" in r.json()["detail"], r.text
