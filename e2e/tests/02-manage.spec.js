@@ -162,7 +162,9 @@ test('批量暂停与确认：全选岗位，暂停再恢复、确认再取消�
   // 没勾岗位时不放批量按钮，也没有「全部暂停」「全部确认」
   await expect(bar.getByRole('button', { name: '批量暂停' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /全部暂停|全部确认/ })).toHaveCount(0)
-  // 点批量按钮之后不该再拉活动详情（恢复时补上了候补才单独拉一次名单）
+  // 点批量按钮之后不该再拉活动详情（恢复时补上了候补才单独拉一次名单）。
+  // 先等岗位表出来再开始数：页面打开时那一次加载可能晚于 goto 返回
+  await expect(page.locator('.el-table__header .el-checkbox').first()).toBeVisible()
   let reloads = 0
   page.on('request', r => {
     if (r.method() === 'GET' && new URL(r.url()).pathname === `/api/activities/${id}`) reloads += 1
