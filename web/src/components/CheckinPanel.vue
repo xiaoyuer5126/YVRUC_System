@@ -72,7 +72,8 @@
         </template>
       </el-table-column>
       <el-table-column label="已签/应签" width="100">
-        <template #default="{row}">{{ row.count }} 人</template>
+        <!-- 应签同签到大屏的应到岗：正式报名的人，请了假没来的不算 -->
+        <template #default="{row}">{{ row.count }} / {{ row.expected }}</template>
       </el-table-column>
       <el-table-column label="方式" width="130">
         <template #default="{row}">

@@ -652,58 +652,72 @@ def _fill_one(client, act, g, take_student):
     return taker, enr["enrollment_id"], wl["enrollment_id"]
 
 
-def _all(client, admin, act, path, body):
+def _batch(client, admin, act, path, body):
     r = client.post(f"/api/staff/activities/{act.id}/{path}", headers=admin,
                     json=body)
     assert r.status_code == 200, r.text
     return r.json()
 
 
-def test_一键暂停全部岗位_恢复时逐场补齐(client, admin, db, open_group,
+def _last_activity_log(db, act):
+    return (db.query(AuditLog)
+            .filter(AuditLog.target_id == act.id, AuditLog.action == "update")
+            .order_by(AuditLog.created_at.desc()).first())
+
+
+def test_批量暂停勾选的岗位_恢复时逐场补齐(client, admin, db, open_group,
                                         take_student):
-    """调整活动时一个一个点既慢又容易漏，漏掉的那个还在收人。"""
+    """勾了哪几个就停哪几个，没勾的照常收人；恢复时逐场按候补顺序补齐。"""
     act, g = open_group(1)
     g2 = _second_post(db, act, g)
-    att = mk_shift(id=uid("g"), activity_id=act.id, name="彩排", kind="rehearsal",
-                   start_time=g.start_time, end_time=g.end_time, sort=2)
-    db.add(att)
-    db.commit()
+    g3 = _second_post(db, act, g)
     a1, e1, w1 = _fill_one(client, act, g, take_student)
     a2, e2, w2 = _fill_one(client, act, g2, take_student)
+    ids = [g.id, g2.id]
 
-    d = _all(client, admin, act, "pause-all", {"paused": True})
-    # 彩排不在内：它跟着服务场次走，自己不招人
-    assert (d["paused"], d["shifts"], d["promoted"]) == (True, 2, 0)
+    d = _batch(client, admin, act, "pause-batch", {"paused": True, "shift_ids": ids})
+    assert (d["paused"], d["shifts"], d["already"], d["promoted"]) == (True, 2, 0, 0)
+    assert {x["id"]: x["paused"] for x in d["items"]} == {g.id: True, g2.id: True}
     db.expire_all()
-    assert [db.get(Shift, x.id).enroll_paused for x in (g, g2, att)] == \
+    assert [db.get(Shift, x.id).enroll_paused for x in (g, g2, g3)] == \
         [True, True, False]
     for x in (g, g2):
         assert _enroll(client, act, x, take_student()).status_code == 409
+    # 没勾的照常收人
+    assert _enroll(client, act, g3, take_student()).status_code == 200
     _cancel(client, a1, e1)
     _cancel(client, a2, e2)
     assert _status(db, w1) == "waitlisted" and _status(db, w2) == "waitlisted"
 
-    d = _all(client, admin, act, "pause-all", {"paused": False})
-    assert (d["promoted"], d["hint"]) == (2, "")
+    # 再停一次：原本就在暂停的要数出来，前端提示「其中几个原本就在暂停」
+    d = _batch(client, admin, act, "pause-batch", {"paused": True, "shift_ids": ids})
+    assert d["already"] == 2
+
+    d = _batch(client, admin, act, "pause-batch", {"paused": False, "shift_ids": ids})
+    assert (d["already"], d["promoted"], d["hint"]) == (0, 2, "")
     assert _status(db, w1) == "pending_confirm"
     assert _status(db, w2) == "pending_confirm"
     # 一次操作一条汇总留痕，挂在活动上
-    log = (db.query(AuditLog)
-           .filter(AuditLog.target_id == act.id, AuditLog.action == "update")
-           .order_by(AuditLog.created_at.desc()).first())
-    assert log.summary == "恢复全部岗位的报名（2 个），递补 2 人"
+    assert _last_activity_log(db, act).summary == \
+        f"批量恢复 2 个岗位的报名：{g.name}、{g2.name}，递补 2 人"
 
 
-def test_一键确认全部岗位名单(client, admin, db, open_group, take_student):
+def test_批量确认勾选的岗位名单(client, admin, db, open_group, take_student):
     act, g = open_group(1)
     g2 = _second_post(db, act, g)
+    g3 = _second_post(db, act, g)
     a1, e1, w1 = _fill_one(client, act, g, take_student)
     a2, e2, w2 = _fill_one(client, act, g2, take_student)
+    ids = [g.id, g2.id]
 
-    d = _all(client, admin, act, "lock-all", {"locked": True})
-    assert (d["locked"], d["shifts"]) == (True, 2)
+    # 先单独确认一个，批量时它算「原本就已确认」
+    client.post(f"/api/staff/shifts/{g.id}/lock", headers=admin, json={"locked": True})
+    d = _batch(client, admin, act, "lock-batch", {"locked": True, "shift_ids": ids})
+    assert (d["locked"], d["shifts"], d["already"]) == (True, 2, 1)
+    assert all(x["locked"] for x in d["items"])
     db.expire_all()
-    assert [db.get(Shift, x.id).list_locked for x in (g, g2)] == [True, True]
+    assert [db.get(Shift, x.id).list_locked for x in (g, g2, g3)] == \
+        [True, True, False]
     for x in (g, g2):
         r = _enroll(client, act, x, take_student())
         assert r.status_code == 200 and r.json()["status"] == "waitlisted", r.text
@@ -711,23 +725,39 @@ def test_一键确认全部岗位名单(client, admin, db, open_group, take_stud
     assert _cancel(client, a1, e1).json()["effect"] == "locked"
     assert _cancel(client, a2, e2).json()["effect"] == "locked"
     assert _status(db, w1) == "pending_confirm" and _status(db, w2) == "pending_confirm"
-    log = (db.query(AuditLog)
-           .filter(AuditLog.target_id == act.id, AuditLog.action == "update")
-           .order_by(AuditLog.created_at.desc()).first())
-    assert log.summary.startswith("确认全部岗位的名单")
+    assert _last_activity_log(db, act).summary.startswith("批量确认 2 个岗位的名单")
 
-    d = _all(client, admin, act, "lock-all", {"locked": False})
-    assert d["locked"] is False
+    d = _batch(client, admin, act, "lock-batch", {"locked": False, "shift_ids": ids})
+    assert (d["locked"], d["already"]) == (False, 0)
+    assert not any(x["locked"] for x in d["items"])
 
 
-def test_一键锁定缺组长的几个组合成一条提醒(client, admin, db, open_group,
+def test_批量确认缺组长的几个组合成一条提醒(client, admin, db, open_group,
                                           take_student):
     """发给管理者的活动通知一律一个活动一条，锁两场不发两条。"""
     act, g = open_group(2, needs_leader=True)
     g2 = _second_post(db, act, g, quota=2, needs_leader=True)
     _enroll(client, act, g, take_student())
     _enroll(client, act, g2, take_student())
-    _all(client, admin, act, "lock-all", {"locked": True})
+    _batch(client, admin, act, "lock-batch", {"locked": True, "shift_ids": [g.id, g2.id]})
     msgs = inbox(db, "2025001", f"志愿活动组长空缺｜{act.title}")
     assert len(msgs) == 1
     assert "测试岗位" in msgs[0].content and "第二个岗位" in msgs[0].content
+
+
+def test_批量操作只认本活动的服务岗位(client, admin, db, open_group):
+    """没勾、勾了别的活动的、勾了培训彩排的都拒绝，一个也不改。"""
+    act, g = open_group(1)
+    other, g_other = open_group(1)
+    att = mk_shift(id=uid("g"), activity_id=act.id, name="彩排", kind="rehearsal",
+                   start_time=g.start_time, end_time=g.end_time, sort=2)
+    db.add(att)
+    db.commit()
+    for path, flag in (("pause-batch", "paused"), ("lock-batch", "locked")):
+        for ids in ([], [g.id, g_other.id], [att.id]):
+            r = client.post(f"/api/staff/activities/{act.id}/{path}", headers=admin,
+                            json={flag: True, "shift_ids": ids})
+            assert r.status_code == 400, (path, ids, r.text)
+    db.expire_all()
+    assert not db.get(Shift, g.id).enroll_paused
+    assert not db.get(Shift, g.id).list_locked

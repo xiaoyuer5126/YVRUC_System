@@ -498,11 +498,11 @@ sourcemap 不公开：构建出 hidden sourcemap（js 里不写 `sourceMappingUR
   「场次名·岗位名」）；不自动锁定的岗位在报名截止时兜底提醒一次。定时任务同一轮里到点的
   几个岗位合成一条（一个活动一条，见「四」），手动锁定一个岗位是一次独立的事件、一条一条。
   锁定前打开「需要组长」、组长退选都不提醒，锁定后组长空出来立即提醒。
-- **暂停报名、锁定名单可以整个活动一起切**：`POST /api/staff/activities/{id}/pause-all`
-  （`{"paused": true|false}`）、`POST /api/staff/activities/{id}/lock-all`
-  （`{"locked": true|false}`）对本活动全部服务场次一次切换，规则、留痕、恢复时按候补
-  顺序补位都与单个切换一致，合成一条汇总留痕。调整岗位时要的是整个活动先停下来，
-  一个一个点既慢又容易漏掉一个，漏掉的那一个还在收人。
+- **暂停报名、锁定名单可以勾选几个岗位一起切**：`POST /api/staff/activities/{id}/pause-batch`
+  （`{"paused": true|false, "shift_ids": [...]}`）、`POST /api/staff/activities/{id}/lock-batch`
+  （`{"locked": true|false, "shift_ids": [...]}`）对勾选的服务场次一次加锁切换，规则、
+  恢复时按候补顺序补位都与单个切换一致，合成一条汇总留痕；返回 `already`（原本就处在
+  目标状态的个数）和每一场的新状态，页面据此只改那几行。要动全部就在岗位表里全选。
 
 ## 四、报名 / 候补 / 名额
 
@@ -554,7 +554,7 @@ sourcemap 不公开：构建出 hidden sourcemap（js 里不写 `sourceMappingUR
 - **暂停报名**（调整岗位用）：不收新报名、新候补，候补也不顶上，期间名单不动；
   已报的人可以退出，不记录。恢复时同样按候补顺序补齐空位。入口与锁定一一对应
   （`/posts/{pid}/pause`、`/shifts/{gid}/pause`、`/positions/{pid}/pause`、
-  `/activities/{id}/pause-all`）。
+  `/activities/{id}/pause-batch`）。
 - 报名时可勾选**是否接受岗位调剂**（`allow_reassign`），随时可改；候补与报名后筛选的申请
   也按本人勾的来（默认接受）。这只是给管理者的参考：名单、分配面板与导出表都会显示，
   管理者仍可调换工位，但违背本人意愿的调换会连同姓名写进留痕。

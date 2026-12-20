@@ -188,7 +188,7 @@ def _row_lines(db: OrmSession, act: Activity, row: AuditLog,
             out.setdefault(uid_, []).append(line)
 
     if row.target_type == "activity":
-        # 活动一级可见的非修改留痕只有「恢复报名」，报名时间不发
+        # 活动一级可见的非修改留痕只有「恢复招募」，报名时间不发
         if row.action != "update":
             return out
         shown = notify_changes(row.changes, "activity")

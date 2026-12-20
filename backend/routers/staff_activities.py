@@ -1200,7 +1200,7 @@ def _transition(activity_id: str, target: str, action: str, summary: str,
 def close(activity_id: str, bg: BackgroundTasks,
           db: OrmSession = Depends(db_session),
           user: User = Depends(require_manager)):
-    out = _transition(activity_id, "closed", "close", "停止报名",
+    out = _transition(activity_id, "closed", "close", "暂停招募",
                       ("published",), db, user, bg)
     # 手动截止和系统自动截止是同一件事，排岗提醒不能只挂在定时任务上
     from ..scheduled import notify_managers_to_assign
@@ -1308,11 +1308,11 @@ def reopen(activity_id: str, body: ReopenBody,
     ensure_activity_manager(db, user, activity_id)
     act = _act(db, activity_id)
     if act.status != "closed":
-        raise HTTPException(409, f"当前状态为「{act.label_status()}」，不能恢复报名")
+        raise HTTPException(409, f"当前状态为「{act.label_status()}」，不能恢复招募")
     last = act.last_shift_start()
     t = now()
     if last and t >= last:
-        raise HTTPException(409, "所有场次都已开始，无法恢复报名")
+        raise HTTPException(409, "所有场次都已开始，无法恢复招募")
     new_end = _parse_dt(body.reg_end)
     if new_end is None:
         raise HTTPException(400, "请选择新的报名截止时间")
@@ -1326,9 +1326,9 @@ def reopen(activity_id: str, body: ReopenBody,
     act.reg_end = new_end
     audit_log(db, actor=user, action="publish", target_type="activity",
               target_id=act.id, target_label=act.title, activity_id=act.id,
-              summary=f"恢复报名，报名截止 "
+              summary=f"恢复招募，报名截止 "
                       f"{old_end:%Y-%m-%d %H:%M} → {new_end:%Y-%m-%d %H:%M}"
-                      if old_end else f"恢复报名，报名截止 {new_end:%Y-%m-%d %H:%M}",
+                      if old_end else f"恢复招募，报名截止 {new_end:%Y-%m-%d %H:%M}",
               visible=True)
     db.commit()
     # 恢复报名前先把空着的名额按候补顺序补齐，别让新来的人抢在排队的人前面
@@ -2469,24 +2469,49 @@ def lock_post(position_id: str, body: LockBody,
     return lock_shift(shift_id=g.id, body=body, db=db, user=user)
 
 
-def _toggle_all_target(db: OrmSession, user: User,
-                       activity_id: str) -> tuple[Activity, list[Shift]]:
-    """全部暂停 / 全部锁定共用的取对象与校验：本活动的全部服务场次。
+class PauseBatchBody(BaseModel):
+    paused: bool
+    shift_ids: list[str]
 
-    培训/彩排不在内：它们跟着服务场次的报名走，自己不招人。
+
+class LockBatchBody(BaseModel):
+    locked: bool
+    shift_ids: list[str]
+
+
+def _toggle_batch_target(db: OrmSession, user: User, activity_id: str,
+                         shift_ids: list[str]) -> tuple[Activity, list[Shift]]:
+    """批量暂停 / 批量确认共用的取对象与校验：勾选的那几个服务场次。
+
+    普通岗位自带一场，统一分配是整批一场，前端勾的行都落到场次上，口径同
+    单个的 pause_shift / lock_shift。培训/彩排跟着服务场次的报名走，自己不
+    招人，不在可选之列。
     """
     ensure_activity_manager(db, user, activity_id)
     act = _act(db, activity_id)
     _pause_target_check(act)
-    shifts = sorted(act.main_shifts(), key=lambda g: g.sort)
-    if not shifts:
-        raise HTTPException(409, "本活动还没有岗位")
+    if not shift_ids:
+        raise HTTPException(400, "请先勾选岗位")
+    main = {g.id: g for g in act.main_shifts()}
+    if any(x not in main for x in shift_ids):
+        raise HTTPException(400, "勾选的岗位不属于本活动，请刷新页面后重试")
+    shifts = sorted({main[x] for x in shift_ids}, key=lambda g: g.sort)
     return act, shifts
 
 
-def _toggle_all_done(db: OrmSession, user: User, act: Activity,
-                     shifts: list[Shift], summary: str,
-                     promoted: int, hints: list[str]) -> dict:
+# 留痕里列出的岗位名最多几个：全选七十多个岗位时，一条留痕不该占满一屏
+BATCH_NAMES_SHOWN = 10
+
+
+def _batch_names(shifts: list[Shift]) -> str:
+    names = [g.name for g in shifts]
+    shown = "、".join(names[:BATCH_NAMES_SHOWN])
+    return shown + (f" 等 {len(names)} 个" if len(names) > BATCH_NAMES_SHOWN else "")
+
+
+def _toggle_batch_done(db: OrmSession, user: User, act: Activity,
+                       shifts: list[Shift], summary: str,
+                       promoted: int, hints: list[str]) -> dict:
     """一条汇总留痕、提交、作废闸门计数。场次锁随 commit 一起放掉。"""
     audit_log(db, actor=user, action="update", target_type="activity",
               target_id=act.id, target_label=act.title, activity_id=act.id,
@@ -2499,21 +2524,22 @@ def _toggle_all_done(db: OrmSession, user: User, act: Activity,
             "hint": "；".join(hints)}
 
 
-@router.post("/activities/{activity_id}/pause-all")
-def pause_all(activity_id: str, body: PauseBody,
-              db: OrmSession = Depends(db_session),
-              user: User = Depends(require_manager)):
-    """一次暂停 / 恢复本活动全部岗位的报名，规则同 pause_shift。
+@router.post("/activities/{activity_id}/pause-batch")
+def pause_batch(activity_id: str, body: PauseBatchBody,
+                db: OrmSession = Depends(db_session),
+                user: User = Depends(require_manager)):
+    """一次暂停 / 恢复勾选的几个岗位的报名，规则同 pause_shift。
 
-    调整岗位时要的是「整个活动先停下来」，一个一个点既慢又容易漏掉一个，
-    漏掉的那一个还在收人。恢复时逐场按候补顺序补齐空位，汇总成一条留痕。
+    恢复时逐场按候补顺序补齐空位；一次操作汇总成一条留痕。already 是本来
+    就处在目标状态的个数，前端汇总提示里要说「其中几个原本就在暂停」。
     """
-    act, shifts = _toggle_all_target(db, user, activity_id)
+    act, shifts = _toggle_batch_target(db, user, activity_id, body.shift_ids)
     db.commit()          # 还连接再排锁，理由同 enroll
-    promoted, hints = 0, []
+    promoted, hints, already = 0, [], 0
     with shift_lock(db, *[g.id for g in shifts]):
         for g in shifts:
             logic.reload_shift(db, g)
+            already += g.enroll_paused == body.paused
             g.enroll_paused = body.paused
         db.flush()
         if not body.paused:
@@ -2522,40 +2548,44 @@ def pause_all(activity_id: str, body: PauseBody,
                 promoted += out["promoted"]
                 if out["hint"]:
                     hints.append(f"「{g.name}」：{out['hint']}")
-        out = _toggle_all_done(
+        items = [{"id": g.id, "paused": g.enroll_paused} for g in shifts]
+        out = _toggle_batch_done(
             db, user, act, shifts,
-            f"{'暂停' if body.paused else '恢复'}全部岗位的报名"
-            f"（{len(shifts)} 个）", promoted, hints)
-    return {"paused": body.paused, **out}
+            f"批量{'暂停' if body.paused else '恢复'} {len(shifts)} 个岗位的报名："
+            f"{_batch_names(shifts)}", promoted, hints)
+    return {"paused": body.paused, "already": already, "items": items, **out}
 
 
-@router.post("/activities/{activity_id}/lock-all")
-def lock_all(activity_id: str, body: LockBody,
-             db: OrmSession = Depends(db_session),
-             user: User = Depends(require_manager)):
-    """一次确认 / 取消确认本活动全部岗位的名单，规则同 lock_shift。
+@router.post("/activities/{activity_id}/lock-batch")
+def lock_batch(activity_id: str, body: LockBatchBody,
+               db: OrmSession = Depends(db_session),
+               user: User = Depends(require_manager)):
+    """一次确认 / 取消确认勾选的几个岗位的名单，规则同 lock_shift。
 
     缺组长的组合成一条提醒管理者（发给管理者的活动通知一律一个活动一条），
-    汇总成一条留痕。
+    汇总成一条留痕。already 同 pause_batch；到了自动确认时刻的也算已确认。
     """
-    act, shifts = _toggle_all_target(db, user, activity_id)
+    act, shifts = _toggle_batch_target(db, user, activity_id, body.shift_ids)
     db.commit()
-    promoted, hints, labels = 0, [], []
+    labels, already = [], 0
     with shift_lock(db, *[g.id for g in shifts]):
         for g in shifts:
             logic.reload_shift(db, g)
             was_locked = logic.shift_locked(g)
+            already += was_locked == body.locked
             logic.set_shift_locked(g, body.locked)
             if body.locked and not was_locked:
                 labels += logic.shift_leader_vacancy_labels(db, g)
         db.flush()
         if labels:
             logic.send_leader_vacancy(db, act.id, labels)
-        out = _toggle_all_done(
+        items = [{"id": g.id, "locked": logic.shift_locked(g),
+                  "list_locked": g.list_locked} for g in shifts]
+        out = _toggle_batch_done(
             db, user, act, shifts,
-            f"{LOCK_VERB[body.locked]}全部岗位的名单"
-            f"（{len(shifts)} 个）", promoted, hints)
-    return {"locked": body.locked, **out}
+            f"批量{LOCK_VERB[body.locked]} {len(shifts)} 个岗位的名单："
+            f"{_batch_names(shifts)}", 0, [])
+    return {"locked": body.locked, "already": already, "items": items, **out}
 
 
 def _holder_occupants(db: OrmSession, holder: Position) -> str:

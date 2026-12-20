@@ -1,4 +1,4 @@
-// 管理者：建活动 → 提审 → 设岗位冲突 → 审批（同一个新建的活动顺着走），确认名单、调岗、批量补招、生成签到码
+// 管理者：建活动 → 提审 → 设岗位冲突 → 审批（同一个新建的活动顺着走），确认名单、批量暂停与确认、调岗、批量补招、生成签到码
 // （各用一个演示活动）。都用管理员 2025001。
 import { test, expect, login, api, ADMIN_ID, activityId, roster, toast, confirmBox,
          field, pickTime, choose, localTime, PNG } from '../lib.js'
@@ -79,7 +79,7 @@ test.describe.serial('新建活动到审批通过', () => {
     expect(d.pairs.length).toBe(1)
   })
 
-  test('批量操作：勾一个「签到咨询」、选中同名，一次改两个时段的地点', async ({ asUser }) => {
+  test('批量修改：勾一个「签到咨询」、选中同名，一次改两个时段的地点', async ({ asUser }) => {
     expect(actId, '上一步没建出活动').toBeTruthy()
     // 同名的另一个时段：同一份安排分两个时段招人
     await api(admin, 'POST', `/api/staff/activities/${actId}/posts`, {
@@ -90,9 +90,9 @@ test.describe.serial('新建活动到审批通过', () => {
     await page.goto(`/manage/${actId}?tab=tree`)
     await page.locator('.el-table__row').filter({ hasText: '签到咨询' }).first()
       .locator('.el-checkbox').first().click()
-    await expect(page.getByRole('button', { name: '批量操作（1）' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '批量修改（1）' })).toBeVisible()
     await page.getByRole('button', { name: '选中同名' }).click()
-    await page.getByRole('button', { name: '批量操作（2）' }).click()
+    await page.getByRole('button', { name: '批量修改（2）' }).click()
     const dlg = page.locator('.el-dialog:visible').filter({ hasText: '批量修改 2 个岗位' })
     await expect(dlg).toBeVisible()
     const item = dlg.locator('.batch-item').filter({ hasText: '服务地点' })
@@ -119,7 +119,7 @@ test.describe.serial('新建活动到审批通过', () => {
     await page.goto(`/manage/${actId}?tab=tree`)
     const bar = page.locator('.toolbar').filter({ has: page.locator('[data-test=conflict-btn]') })
     await expect(bar.getByRole('button', { name: '让 AI 改' })).toBeVisible()
-    await expect(page.getByRole('button', { name: /批量操作/ })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /批量修改/ })).toHaveCount(0)
     await expect(page.getByRole('button', { name: '选中同名' })).toHaveCount(0)
     await bar.getByRole('button', { name: '让 AI 改' }).click()
     const drawer = page.locator('.el-drawer').filter({ hasText: '让 AI 改岗位' })
@@ -152,6 +152,38 @@ test('确认名单：岗位设置里确认「校园讲解」的名单', async ({
   await confirmBox(page, '确认')
   await toast(page, '已确认')
   await expect(page.getByRole('button', { name: '取消确认' }).first()).toBeVisible()
+})
+
+test('批量暂停与确认：全选岗位，暂停再恢复、确认再取消，只改那几行不重拉整页', async ({ asUser }) => {
+  const id = await activityId(admin, '校园开放日·招生咨询志愿讲解')
+  const page = await asUser(ADMIN_ID, 'admin')
+  await page.goto(`/manage/${id}?tab=tree`)
+  const bar = page.locator('.toolbar').filter({ has: page.locator('[data-test=conflict-btn]') })
+  // 没勾岗位时不放批量按钮，也没有「全部暂停」「全部确认」
+  await expect(bar.getByRole('button', { name: '批量暂停' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /全部暂停|全部确认/ })).toHaveCount(0)
+  // 点批量按钮之后不该再拉活动详情（恢复时补上了候补才单独拉一次名单）
+  let reloads = 0
+  page.on('request', r => {
+    if (r.method() === 'GET' && new URL(r.url()).pathname === `/api/activities/${id}`) reloads += 1
+  })
+  await page.locator('.el-table__header .el-checkbox').first().click()
+  await bar.getByRole('button', { name: '批量暂停' }).click()
+  await toast(page, '已暂停')
+  await expect(page.getByRole('button', { name: '恢复报名', exact: true }).first()).toBeVisible()
+  await bar.getByRole('button', { name: '批量恢复' }).click()
+  await toast(page, '已恢复')
+  await expect(page.getByRole('button', { name: '恢复报名', exact: true })).toHaveCount(0)
+  await bar.getByRole('button', { name: '批量确认名单' }).click()
+  await confirmBox(page, '确认')
+  await toast(page, '个岗位的名单')
+  await expect(page.getByRole('button', { name: '确认名单', exact: true })).toHaveCount(0)
+  await bar.getByRole('button', { name: '批量取消确认' }).click()
+  await toast(page, '名单确认')
+  await expect(page.getByRole('button', { name: '取消确认', exact: true })).toHaveCount(0)
+  expect(reloads).toBe(0)
+  const d = await api(admin, 'GET', `/api/activities/${id}`, undefined, 'admin')
+  expect(d.shifts.some(g => g.enroll_paused || g.list_locked)).toBe(false)
 })
 
 test('调岗：把检录服务的一位志愿者调到医疗辅助', async ({ asUser }) => {
