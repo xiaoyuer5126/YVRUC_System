@@ -214,11 +214,12 @@ def test_已结束的活动改不了任何东西(client, admin, db, two_shifts):
 
     assert refused(client.patch(f"/api/staff/activities/{two_shifts}",
                                 headers=admin, json={"title": "改个名"}))
-    # 连「调整岗位」的入口都不给：不进编辑态就动不了结构，这一层先堵死
+    # 不进调整状态：结束后没有报名可暂停
     assert refused(client.post(f"/api/staff/activities/{two_shifts}/edit-lock",
                                headers=admin))
-    assert refused(client.patch(f"/api/staff/posts/{pid}", headers=admin,
-                                json={"quota": 9}))
+    # 已有岗位只能改时段、时长认定、劳务和说明文字（见 test_after_finish_edit）
+    r = client.patch(f"/api/staff/posts/{pid}", headers=admin, json={"quota": 9})
+    assert r.status_code == 400 and "活动已结束" in r.json()["detail"]
     assert refused(mk_post(client, admin, two_shifts, name="新岗", quota=1))
     assert refused(client.delete(f"/api/staff/posts/{pid}", headers=admin))
 

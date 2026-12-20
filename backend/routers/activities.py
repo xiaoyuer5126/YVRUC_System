@@ -23,7 +23,7 @@ from ..models import (Activity, ActivitySubscription, Application, Enrollment,
                       like_pattern, now, parse_local_dt, uid)
 from ..perm import is_activity_manager, managed_activity_ids
 from ..qrcodes import page_qr
-from ..stage import prereg_lock_at, prereg_open
+from ..stage import after_finish_open, prereg_lock_at, prereg_open
 from .. import pubcache
 from ..serializers import (activity_detail, brief_parts, display_status_expr,
                            iso_of, recruit_scope_text, reg_started,
@@ -341,6 +341,8 @@ def get_activity(activity_id: str,
     if manager:
         out["prereg_lock_at"] = (iso_of(prereg_lock_at(act))
                                  if prereg_open(db, act) else None)
+        # 活动结束后、时长提交审核前，还能直接改岗位的时段、时长认定、劳务和文字
+        out["after_finish_open"] = after_finish_open(db, act)
     # 「撤回发布」按钮：有人报名、候补、待确认或申请中时置灰，悬停说人数
     if manager and act.status in ("published", "closed"):
         out["unpublish_blockers"] = logic.occupying_count(db, act.id)

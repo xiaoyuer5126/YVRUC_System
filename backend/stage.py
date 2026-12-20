@@ -11,7 +11,10 @@
 发布之后、报名开始前还有一段可以直接改（见 prereg_open）。
 
 分两条而不是一条：活动结束之后、时长锁定之前还有一段，补签到、补招人、补录
-时长都在这一段里发生——账还没结完，这些正是结账要用的工具。
+时长都在这一段里发生——账还没结完，这些正是结账要用的工具。岗位上决定时长的
+那几项（时段、时长认定、可选劳务）和岗位的文字说明也在这一段里能改（见
+after_finish_open）：活动当天的安排常和计划不一样，不让改，时长就只能一笔一笔
+手动补。名额、组长、确认名单这类只跟报名有关的，结束后照旧不能改。
 """
 from __future__ import annotations
 
@@ -67,6 +70,29 @@ def ensure_not_finished(act: Activity) -> None:
     if act.status in ("finished", "vb_pending", "completed"):
         raise HTTPException(
             409, f"活动{act.label_status()}，不能再修改；如确需更正请联系管理员")
+
+
+FINISHED_STATUSES = ("finished", "vb_pending", "completed")
+
+
+def is_finished(act: Activity) -> bool:
+    return act.status in FINISHED_STATUSES
+
+
+def after_finish_open(db: OrmSession, act: Activity) -> bool:
+    """活动已结束、时长还没提交审核：这时可以直接改岗位的时段、时长认定、
+    劳务和文字说明，不用进调整状态（没人报名了，用不着暂停报名）。提交审核
+    之后部长看的和最终封的得是同一份账，要改先申请解锁。"""
+    return (act.status == "finished" and not act.is_record()
+            and not act.hours_locked()
+            and hours_flow.pending_lock(db, act.id) is None)
+
+
+def ensure_after_finish_open(db: OrmSession, act: Activity) -> None:
+    """结束后改岗位的闸门：时长还开着、而且活动停在「已结束」。"""
+    ensure_hours_editable(db, act)
+    if act.status != "finished":
+        ensure_not_finished(act)
 
 
 def ensure_hours_editable(db: OrmSession, act: Activity) -> None:
