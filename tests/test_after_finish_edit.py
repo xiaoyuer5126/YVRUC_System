@@ -1,7 +1,7 @@
-"""活动结束后、时长提交审核前，进「调整岗位」改岗位设置。
+"""活动结束后、时长提交审核前，直接改岗位设置（不进调整状态）。
 
 能改的是决定时长的几项（时段、时长认定、可选劳务）和文字说明；名额、组长、
-确认名单这些只跟报名有关的照旧不开放。保存时不通知志愿者、不递补候补；
+确认名单这些只跟报名有关的照旧不开放。改了不通知志愿者、不递补候补；
 核准过的时长撤销，要重新核准。提交审核之后要先申请解锁。
 """
 from __future__ import annotations
@@ -65,14 +65,8 @@ def ended(db, take_student):
     return act, g, pos, u, wait
 
 
-def _lock(client, admin, act):
-    return client.post(f"/api/staff/activities/{act.id}/edit-lock", headers=admin)
-
-
-def _save(client, admin, act):
-    r = client.post(f"/api/staff/activities/{act.id}/publish-changes", headers=admin)
-    assert r.status_code == 200, r.text
-    return r.json()
+def _edit(client, admin, pos, **body):
+    return client.patch(f"/api/staff/posts/{pos.id}", headers=admin, json=body)
 
 
 def _confirm(client, admin, act):
@@ -87,34 +81,30 @@ def _approve(client, admin, act):
 
 
 def _open_pay(client, admin, pos):
-    return client.patch(f"/api/staff/posts/{pos.id}", headers=admin,
-                        json={"pay_optional": True, "pay_note": "100 元/天"})
+    return _edit(client, admin, pos, pay_optional=True, pay_note="100 元/天")
 
 
 def _notes(db, user_id):
     return db.query(Notification).filter(Notification.user_id == user_id).count()
 
 
-def test_结束后打开劳务_不通知不递补_核准后能选劳务(client, admin, db, ended):
+def test_结束后直接打开劳务_不通知不递补_核准后能选劳务(client, admin, db, ended):
     act, g, pos, u, wait = ended
     before_u, before_w = _notes(db, u.id), _notes(db, wait.user_id)
-
-    r = _lock(client, admin, act)
-    assert r.status_code == 200, r.text
     detail = client.get(f"/api/activities/{act.id}", headers=admin).json()
-    assert detail["editing"] is True
+    assert detail["after_finish_open"] is True
+
     r = _open_pay(client, admin, pos)
     assert r.status_code == 200, r.text
-    d = _save(client, admin, act)
-    assert d["after_finish"] is True and d["promoted"] == 0
-    assert d["reapproval_required"] is False
+    d = r.json()
+    assert d["after_finish"] is True and d["reapproval_required"] is False
 
     db.expire_all()
     assert db.get(Position, pos.id).pay_optional is True
-    # 名额空着也不递补候补，谁都不通知
+    # 不进调整状态，名额空着也不递补候补，谁都不通知
+    assert db.get(Activity, act.id).editing_since is None
     assert db.get(Enrollment, wait.id).status == "waitlisted"
     assert _notes(db, u.id) == before_u and _notes(db, wait.user_id) == before_w
-    assert db.get(Activity, act.id).editing_since is None
 
     _confirm(client, admin, act)
     r = _approve(client, admin, act)
@@ -128,21 +118,20 @@ def test_结束后打开劳务_不通知不递补_核准后能选劳务(client, 
     assert r.json()["pay_hours"] == 4.0
 
 
+def test_结束后不能进调整状态(client, admin, db, ended):
+    act, _g, _pos, _u, _wait = ended
+    r = client.post(f"/api/staff/activities/{act.id}/edit-lock", headers=admin)
+    assert r.status_code == 409
+
+
 def test_核准后改劳务_撤销核准_重新核准通知到人(client, admin, db, ended):
     act, _g, pos, u, _wait = ended
     _confirm(client, admin, act)
     assert _approve(client, admin, act).status_code == 200
-    assert _lock(client, admin, act).status_code == 200
-    # 调整期间不能核准，也不能提交审核
-    r = _approve(client, admin, act)
-    assert r.status_code == 409 and "调整岗位" in r.json()["detail"]
-    r = client.post(f"/api/staff/activities/{act.id}/hours/lock-request",
-                    headers=admin, json={})
-    assert r.status_code == 409 and "调整岗位" in r.json()["detail"]
 
-    assert _open_pay(client, admin, pos).status_code == 200
-    d = _save(client, admin, act)
-    assert d["reapproval_required"] is True
+    r = _open_pay(client, admin, pos)
+    assert r.status_code == 200, r.text
+    assert r.json()["reapproval_required"] is True and r.json()["has_hours"] is True
 
     db.expire_all()
     a = db.get(Activity, act.id)
@@ -154,6 +143,19 @@ def test_核准后改劳务_撤销核准_重新核准通知到人(client, admin,
     r = _approve(client, admin, act)
     assert r.status_code == 200, r.text
     assert r.json()["count"] == 1
+
+
+def test_核准后只改文字_也撤销核准_没改不撤(client, admin, db, ended):
+    act, _g, pos, _u, _wait = ended
+    _confirm(client, admin, act)
+    assert _approve(client, admin, act).status_code == 200
+    # 原样存一遍：没有实质改动，核准不动
+    r = _edit(client, admin, pos, name=pos.name)
+    assert r.status_code == 200 and not r.json().get("reapproval_required")
+    db.expire_all()
+    assert db.get(Activity, act.id).hours_approved_at is not None
+    r = _edit(client, admin, pos, hours_mode="none")
+    assert r.status_code == 200 and r.json()["reapproval_required"] is True
 
 
 def test_关掉劳务_已选的劳务退回志愿时长(client, admin, db, ended):
@@ -168,14 +170,24 @@ def test_关掉劳务_已选的劳务退回志愿时长(client, admin, db, ended
         "parts": [{"shift_id": g.id, "position_id": pos.id, "reward": "pay"}]})
     assert r.json()["pay_hours"] == 4.0
 
-    assert _lock(client, admin, act).status_code == 200
-    r = client.patch(f"/api/staff/posts/{pos.id}", headers=admin,
-                     json={"pay_optional": False, "pay_note": ""})
+    r = _edit(client, admin, pos, pay_optional=False, pay_note="")
     assert r.status_code == 200, r.text
-    _save(client, admin, act)
     db.expire_all()
     rec = db.get(HoursRecord, rec_id)
     assert rec.pay_hours() == 0 and rec.confirmed_at is None
+
+
+def test_批量修改劳务_一样撤销核准(client, admin, db, ended):
+    act, _g, pos, _u, _wait = ended
+    _confirm(client, admin, act)
+    assert _approve(client, admin, act).status_code == 200
+    r = client.post(f"/api/staff/activities/{act.id}/positions/batch", headers=admin,
+                    json={"items": [{"id": pos.id, "fields": {
+                        "pay_optional": True, "pay_note": "100 元/天"}}]})
+    assert r.status_code == 200, r.text
+    assert r.json()["reapproval_required"] is True
+    db.expire_all()
+    assert db.get(Position, pos.id).pay_optional is True
 
 
 def test_党校同学结束后开了劳务也不能选(client, admin, db, ended):
@@ -184,9 +196,7 @@ def test_党校同学结束后开了劳务也不能选(client, admin, db, ended)
            .filter(Enrollment.activity_id == act.id, Enrollment.user_id == u.id).one())
     enr.source = hours.PARTY_SCHOOL
     db.commit()
-    _lock(client, admin, act)
-    _open_pay(client, admin, pos)
-    _save(client, admin, act)
+    assert _open_pay(client, admin, pos).status_code == 200
     _confirm(client, admin, act)
     assert _approve(client, admin, act).status_code == 200
     stu = login(client, u.student_id)
@@ -199,13 +209,10 @@ def test_党校同学结束后开了劳务也不能选(client, admin, db, ended)
 def test_改时段_时长按新时段算(client, admin, db, ended):
     act, g, pos, _u, _wait = ended
     start = g.start_time
-    assert _lock(client, admin, act).status_code == 200
-    r = client.patch(f"/api/staff/posts/{pos.id}", headers=admin, json={
-        "hours_mode": "fixed",
-        "periods": [{"start_time": f"{start:%Y-%m-%d %H:%M}",
-                     "end_time": f"{start + timedelta(hours=3):%Y-%m-%d %H:%M}"}]})
+    r = _edit(client, admin, pos, hours_mode="fixed", periods=[
+        {"start_time": f"{start:%Y-%m-%d %H:%M}",
+         "end_time": f"{start + timedelta(hours=3):%Y-%m-%d %H:%M}"}])
     assert r.status_code == 200, r.text
-    _save(client, admin, act)
     items = client.get(f"/api/staff/activities/{act.id}/hours",
                        headers=admin).json()["items"]
     assert items[0]["hours"] == 3.0
@@ -213,23 +220,21 @@ def test_改时段_时长按新时段算(client, admin, db, ended):
 
 def test_结束后名额组长确认名单照旧不能改(client, admin, db, ended):
     act, g, pos, _u, _wait = ended
-    assert _lock(client, admin, act).status_code == 200
     for body, word in (({"quota": 8}, "名额"),
                        ({"waitlist_quota": 9}, "候补名额"),
                        ({"needs_leader": True}, "需要组长"),
                        ({"lock_hours": 3}, "确认名单")):
-        r = client.patch(f"/api/staff/posts/{pos.id}", headers=admin, json=body)
+        r = _edit(client, admin, pos, **body)
         assert r.status_code == 400, (body, r.text)
         assert "活动已结束" in r.json()["detail"] and word in r.json()["detail"]
     # 时段不能改到现在以后
     later = now() + timedelta(days=1)
-    r = client.patch(f"/api/staff/posts/{pos.id}", headers=admin, json={
-        "periods": [{"start_time": f"{later:%Y-%m-%d %H:%M}",
-                     "end_time": f"{later + timedelta(hours=2):%Y-%m-%d %H:%M}"}]})
-    assert r.status_code == 400 and "不能晚于现在" in r.json()["detail"]
+    r = _edit(client, admin, pos, periods=[
+        {"start_time": f"{later:%Y-%m-%d %H:%M}",
+         "end_time": f"{later + timedelta(hours=2):%Y-%m-%d %H:%M}"}])
+    assert r.status_code == 400 and "不得晚于当前时间" in r.json()["detail"]
     # 表单整份发回来、名额没动的照样能存
-    r = client.patch(f"/api/staff/posts/{pos.id}", headers=admin,
-                     json={"quota": 5, "name": "搬运物资"})
+    r = _edit(client, admin, pos, quota=5, name="搬运物资")
     assert r.status_code == 200, r.text
     # 新建、删除岗位，暂停与确认名单都还是拦着
     r = client.delete(f"/api/staff/posts/{pos.id}", headers=admin)
@@ -245,38 +250,21 @@ def test_结束后名额组长确认名单照旧不能改(client, admin, db, end
     assert p.quota == 5 and p.name == "搬运物资"
 
 
-def test_不进调整状态改不了(client, admin, db, ended):
+def test_提交审核后不能改(client, admin, db, ended):
     act, _g, pos, _u, _wait = ended
-    r = _open_pay(client, admin, pos)
-    assert r.status_code == 409 and "调整岗位" in r.json()["detail"]
-
-
-def test_提交审核后不能调整(client, admin, db, ended):
-    act, _g, _pos, _u, _wait = ended
     db.add(HoursRequest(id=uid("hrq"), activity_id=act.id, kind="lock",
                         reason="测试", requested_by="system"))
     db.commit()
-    r = _lock(client, admin, act)
+    r = _open_pay(client, admin, pos)
     assert r.status_code == 409 and "审批" in r.json()["detail"]
     detail = client.get(f"/api/activities/{act.id}", headers=admin).json()
     assert detail["after_finish_open"] is False
 
 
-def test_锁定后不能调整(client, admin, db, ended):
-    act, _g, _pos, _u, _wait = ended
+def test_锁定后不能改(client, admin, db, ended):
+    act, _g, pos, _u, _wait = ended
     act.hours_locked_at = now()
     act.status = "vb_pending"
     db.commit()
-    r = _lock(client, admin, act)
+    r = _open_pay(client, admin, pos)
     assert r.status_code == 409 and "解锁" in r.json()["detail"]
-
-
-def test_放弃改动_还原且不递补(client, admin, db, ended):
-    act, _g, pos, _u, wait = ended
-    _lock(client, admin, act)
-    _open_pay(client, admin, pos)
-    r = client.post(f"/api/staff/activities/{act.id}/discard-changes", headers=admin)
-    assert r.status_code == 200, r.text
-    db.expire_all()
-    assert db.get(Position, pos.id).pay_optional is False
-    assert db.get(Enrollment, wait.id).status == "waitlisted"

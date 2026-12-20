@@ -80,8 +80,9 @@ def is_finished(act: Activity) -> bool:
 
 
 def after_finish_open(db: OrmSession, act: Activity) -> bool:
-    """活动已结束、时长还没提交审核：这时可以进调整状态改岗位的时段、时长认定、
-    劳务和文字说明。提交审核之后部长看的和最终封的得是同一份账，要改先申请解锁。"""
+    """活动已结束、时长还没提交审核：这时可以直接改岗位的时段、时长认定、
+    劳务和文字说明，不用进调整状态（没人报名了，用不着暂停报名）。提交审核
+    之后部长看的和最终封的得是同一份账，要改先申请解锁。"""
     return (act.status == "finished" and not act.is_record()
             and not act.hours_locked()
             and hours_flow.pending_lock(db, act.id) is None)
