@@ -248,6 +248,9 @@ def submit_lock_when_due(db: OrmSession) -> int:
                 or act.appeal_deadline is None or act.appeal_deadline >= t
                 or act.status != "finished"):
             continue
+        # 正在调整岗位：时段、劳务可能马上要变，保存时会撤销核准，等它保存完
+        if act.editing_since is not None:
+            continue
         pending = (db.query(HoursAppeal)
                    .filter(HoursAppeal.activity_id == act.id,
                            HoursAppeal.status == "pending").count())
@@ -900,14 +903,22 @@ def release_stale_edit_locks(db: OrmSession) -> int:
             .filter(Activity.editing_since.isnot(None),
                     Activity.editing_since < deadline)
             .with_for_update(skip_locked=True).all())
+    from .routers.staff_activities import settle_after_finish_edit
+    from .stage import is_finished
+
     published: list[str] = []    # 本轮解冻、且已发布的活动：解冻后要补位
     for act in rows:
         who = db.get(User, act.editing_by) if act.editing_by else None
         since = act.editing_since
+        snap = act.editing_snapshot
         act.editing_since = None
         act.editing_by = None
         act.editing_snapshot = None
         prune_posts(db, act.id)
+        if is_finished(act):
+            _release_after_finish_edit(db, act, who, since, snap,
+                                       settle_after_finish_edit)
+            continue
         # 改到一半的东西也已经生效了：和「保存并发布」一样按人告诉志愿者
         if not act.is_unpublished():
             notify_edit_changes(db, act, since)
@@ -942,6 +953,33 @@ def release_stale_edit_locks(db: OrmSession) -> int:
             if act is not None:
                 _fill_vacancies(db, act)
     return len(rows)
+
+
+def _release_after_finish_edit(db: OrmSession, act: Activity, who: User | None,
+                               since, snap, settle) -> None:
+    """活动结束后的岗位调整超时：改动已经生效，按保存处理。没有报名可恢复，
+    也不通知志愿者；核准过的时长撤销，告诉调整的人要重新核准。"""
+    changed = (db.query(AuditLog.id)
+               .filter(AuditLog.activity_id == act.id,
+                       AuditLog.created_at >= since,
+                       AuditLog.visible.is_(True)).first() is not None)
+    revoked = settle(db, act, snap, changed)
+    audit_log(db, actor=None, action="update", target_type="activity",
+              target_id=act.id, target_label=act.title, activity_id=act.id,
+              summary=f"活动结束后的岗位调整超过 {rules.EDIT_LOCK_HOURS} 小时"
+                      f"未保存，系统自动保存"
+                      + ("；原时长核准已撤销，请重新核准" if revoked else ""))
+    if who is not None:
+        msgcenter.send_user(db, who, "custom",
+                            title=f"岗位调整已自动保存｜{act.title}",
+                            content=f"您对「{act.title}」的岗位调整已超过 "
+                                    f"{rules.EDIT_LOCK_HOURS} 小时未保存，"
+                                    f"系统已自动保存。"
+                                    + ("原时长核准已撤销，请重新核准时长。"
+                                       if revoked else ""),
+                            data={"activity_id": act.id, "route": "manage",
+                                  "tab": "tree"})
+    logger.info("活动「%s」结束后的岗位调整超时，已自动保存", act.title)
 
 
 # ======================= 签到提醒 =======================

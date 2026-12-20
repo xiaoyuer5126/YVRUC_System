@@ -27,7 +27,8 @@ from .. import enroll_logic as logic
 from .. import watch
 from .. import (assign, config, copying, downloads, editing, filestore,
                 hours as hours_flow, library, rules, scoring, uploads)
-from ..stage import (ensure_hours_editable, ensure_not_finished, prereg_open,
+from ..stage import (ensure_after_finish_open, ensure_hours_editable,
+                     ensure_not_finished, is_finished, prereg_open,
                      structure_open)
 from ..audit import diff_changes, log as audit_log
 from ..database import db_session
@@ -47,7 +48,8 @@ from ..models import (MANAGER_ROLES,
                       ApprovalEvent, Attachment, AttireRecord, AttireTask,
                       LibraryFolder,
                       AuditLog, CheckinRecord, CheckinTask, Department,
-                      Enrollment, FormQuestion, HoursSegment, Notification,
+                      Enrollment, FormQuestion, HoursRecord, HoursSegment,
+                      Notification,
                       Position, Shift, ShiftConflict,
                       ShiftPeriod, User, VbConfirm, day_text, iso, like_pattern, now,
                       join_names, paren, parse_local_dt, uid, where_text)
@@ -703,9 +705,13 @@ def start_editing(activity_id: str, db: OrmSession = Depends(db_session),
     """
     ensure_activity_manager(db, user, activity_id)
     act = _act(db, activity_id)
-    ensure_not_finished(act)
     if act.is_record():
         raise HTTPException(409, "补记录活动没有场次与岗位可调整")
+    # 结束后到时长提交审核前也能进来，只改决定时长的几项和文字说明（见
+    # AFTER_FINISH_POSITION_KEYS）；提交审核之后要先申请解锁
+    after = is_finished(act)
+    if after:
+        ensure_after_finish_open(db, act)
     if act.is_unpublished():
         raise HTTPException(409, "活动还没有发布，可直接修改，无需暂停报名")
     if prereg_open(db, act):
@@ -719,7 +725,8 @@ def start_editing(activity_id: str, db: OrmSession = Depends(db_session),
     act.editing_snapshot = editing.snapshot(db, act)
     audit_log(db, actor=user, action="update", target_type="activity",
               target_id=act.id, target_label=act.title, activity_id=act.id,
-              summary="进入编辑态，暂停报名")
+              summary=("活动已结束，进入调整状态修改岗位设置" if after
+                       else "进入编辑态，暂停报名"))
     db.commit()
     return {"ok": True, "editing": True,
             "auto_release_hours": rules.EDIT_LOCK_HOURS}
@@ -743,6 +750,7 @@ def finish_editing(activity_id: str, bg: BackgroundTasks,
     if act.editing_since is None:
         raise HTTPException(409, "本活动不在编辑态")
     since = act.editing_since
+    snap = act.editing_snapshot
     act.editing_since = None
     act.editing_by = None
     act.editing_snapshot = None
@@ -758,6 +766,19 @@ def finish_editing(activity_id: str, bg: BackgroundTasks,
     summary = "；".join(r.summary for r in rows[:EDIT_SUMMARY_MAX]) or "无实质改动"
     if len(rows) > EDIT_SUMMARY_MAX:
         summary += f"；等共 {len(rows)} 项"
+    if is_finished(act):
+        # 结束后的调整只动时长的依据：没有报名可恢复、没有候补可补，也不通知
+        # 志愿者（时长核准时他们会收到新的数）
+        revoked = settle_after_finish_edit(db, act, snap, bool(rows))
+        audit_log(db, actor=user, action="update", target_type="activity",
+                  target_id=act.id, target_label=act.title, activity_id=act.id,
+                  summary=f"保存活动结束后的岗位调整：{summary}"
+                          + ("；原时长核准已撤销，请重新核准" if revoked else ""))
+        db.commit()
+        return {"ok": True, "editing": False, "changes": len(rows),
+                "promoted": 0, "busy": [], "summary": summary,
+                "after_finish": True, "reapproval_required": revoked,
+                "has_hours": _has_hours(db, act)}
     audit_log(db, actor=user, action="update", target_type="activity",
               target_id=act.id, target_label=act.title, activity_id=act.id,
               summary=f"结束编辑并发布改动：{summary}")
@@ -801,10 +822,16 @@ def discard_editing(activity_id: str, bg: BackgroundTasks,
     act.editing_since = None
     act.editing_by = None
     act.editing_snapshot = None
+    after = is_finished(act)
     audit_log(db, actor=user, action="update", target_type="activity",
               target_id=act.id, target_label=act.title, activity_id=act.id,
-              summary=f"放弃调整，恢复为进入调整时的安排（还原 {restored} 处），恢复报名")
+              summary=(f"放弃活动结束后的岗位调整（还原 {restored} 处）" if after
+                       else f"放弃调整，恢复为进入调整时的安排（还原 {restored} 处），恢复报名"))
     db.commit()
+    if after:
+        # 结束后没有报名和候补，用不着补位
+        return {"ok": True, "editing": False, "restored": restored,
+                "promoted": 0, "busy": []}
     # 提交之后这份会话里的对象已经被删改过一轮（撤掉的场次、岗位都删了），
     # 补位要在一个干净的会话状态里读名单
     db.expire_all()
@@ -824,6 +851,43 @@ def _notify_edit_changes_bg(activity_id: str, since: datetime):
             db.commit()
     finally:
         db.close()
+
+
+def settle_after_finish_edit(db: OrmSession, act: Activity, snap: dict | None,
+                             changed: bool) -> bool:
+    """活动结束后的岗位调整保存时（含超时自动保存）落到时长上的那几步，返回
+    是否撤销了时长核准。不提交事务。snap 是进入调整时拍的快照（见
+    editing.snapshot），用来认出哪些岗位的「可选劳务」变了。
+
+    · 有改动就撤销核准：时段、时长认定改了，算出来的时长跟着变，志愿者确认的
+      得是最后报上去的那个数。
+    · 「可选劳务」开关变了的岗位，上面的人要重新表态：打开的，重新核准时通知
+      他去选报酬方式；关掉的，已经选的劳务退回志愿时长。数值没变的人重新核准时
+      本来不通知（见 staff_ops.hours_approve），这里清掉他的 approved_hours。
+    """
+    if not changed:
+        return False
+    was = {p["id"]: bool(p.get("pay_optional"))
+           for g in (snap or {}).get("shifts", []) for p in g.get("positions", [])}
+    flipped = {p.id: bool(p.pay_optional) for g in act.shifts for p in g.positions
+               if p.id in was and bool(p.pay_optional) != was[p.id]}
+    if flipped:
+        for rec in hours_flow.lock_records(db, act.id):
+            segs = [x for x in rec.live_segments()
+                    if x.kind == "shift" and x.position_id in flipped]
+            if not segs:
+                continue
+            for x in segs:
+                if not flipped[x.position_id]:
+                    x.reward = ""
+            rec.confirmed_at = None
+            rec.approved_hours = None
+    return hours_flow.revoke_approval(db, act)
+
+
+def _has_hours(db: OrmSession, act: Activity) -> bool:
+    return db.query(HoursRecord.id).filter(
+        HoursRecord.activity_id == act.id).first() is not None
 
 
 def _fill_vacancies(db: OrmSession, act: Activity) -> tuple[int, list[str]]:
@@ -1775,6 +1839,18 @@ def _apply_shift_body(db: OrmSession, g: Shift, body: dict,
     before_periods = g.span_text()
     new_periods = (_clean_periods([PeriodBody(**x) for x in body["periods"]])
                    if "periods" in body else None)
+    finished = is_finished(g.activity)
+    if finished:
+        # 活动结束后改时段是为了让时长按实际的时间算：改到现在以后，就成了
+        # 一段已经结束的活动里还没开始的岗位
+        if new_periods and max(p["end_time"] for p in new_periods) > now():
+            raise HTTPException(400, "活动已结束，岗位时段不能晚于现在")
+        # 结束后确认名单早就没有意义，改了 N 也不该触发锁定
+        if ("lock_hours" in body
+                and _clean_lock_hours(body["lock_hours"]) != g.lock_hours):
+            raise HTTPException(
+                400, "活动已结束，岗位只能修改时段、时长认定、劳务和文字说明，"
+                     "不能再改开场前自动确认名单")
     # 锁定时刻跟着 N 和开场时间走，两者真变了才重算：先按改之前的时刻把锁定
     # 状态落实下来，已经锁上的不会因为锁定点往后挪而自己解开；新锁定点已过的
     # 立即锁定（见 logic.set_lock_hours）。只改了名字之类的不碰，不然手动解锁过的
@@ -1782,7 +1858,7 @@ def _apply_shift_body(db: OrmSession, g: Shift, body: dict,
     new_hours = (_clean_lock_hours(body["lock_hours"]) if "lock_hours" in body
                  else g.lock_hours)
     new_start = new_periods[0]["start_time"] if new_periods else g.start_time
-    if new_hours != g.lock_hours or new_start != g.start_time:
+    if not finished and (new_hours != g.lock_hours or new_start != g.start_time):
         logic.set_lock_hours(g, new_hours)
     if new_periods is not None:
         _set_periods(db, g, new_periods)
@@ -1815,6 +1891,27 @@ def _apply_shift_body(db: OrmSession, g: Shift, body: dict,
         {**fields, "periods": "时间"})
 
 
+def _ensure_after_finish_shift_body(db: OrmSession, act: Activity, g: Shift,
+                                    body: dict) -> None:
+    """活动结束后改一批统一分配或培训彩排：人数、候补、培训范围这几项不走
+    变更明细（见 update_shift），在动手之前单独看有没有真改。"""
+    holder = g.placeholder()
+    bad = []
+    if "capacity" in body and holder and _as_int(body["capacity"], "人数上限") != holder.quota:
+        bad.append("人数上限")
+    if ("waitlist_quota" in body and holder
+            and _as_int(body["waitlist_quota"], "候补名额") != holder.waitlist_quota):
+        bad.append("候补名额")
+    if ("applies_to_positions" in body and g.is_attached()
+            and set(body["applies_to_positions"] or [])
+            != set(g.applies_to_positions or [])):
+        bad.append("参加范围")
+    if bad:
+        raise HTTPException(
+            400, "活动已结束，岗位只能修改时段、时长认定、劳务和文字说明，"
+                 f"不能再改{'、'.join(bad)}")
+
+
 @router.patch("/shifts/{shift_id}")
 def update_shift(shift_id: str, body: dict, bg: BackgroundTasks,
                  db: OrmSession = Depends(db_session),
@@ -1822,8 +1919,10 @@ def update_shift(shift_id: str, body: dict, bg: BackgroundTasks,
     """修改「截止后统一分配」场次或培训/彩排。普通岗位走 PATCH /posts/{id}。"""
     g = _shift(db, shift_id)
     ensure_activity_manager(db, user, g.activity_id)
-    act = _ensure_editing(db, g.activity_id)
+    act = _ensure_editing(db, g.activity_id, after_finish=True)
     _refuse_post_shift(g)
+    if is_finished(act):
+        _ensure_after_finish_shift_body(db, act, g, body)
     if str(body.get("mode", g.mode)) != g.mode:
         raise HTTPException(
             400, "场次的岗位模式建好之后不改：排完班要让新来的人自己选岗，"
@@ -1831,6 +1930,7 @@ def update_shift(shift_id: str, body: dict, bg: BackgroundTasks,
                  "要按岗位各自招人，请用 POST /api/staff/activities/{id}/posts")
     last_before = act.last_shift_start()
     changes = _apply_shift_body(db, g, body, SHIFT_FIELDS)
+    _ensure_after_finish_changes(act, changes)
     moved: list[dict] = []
     if "applies_to_positions" in body and g.is_attached():
         was = _training_people(db, g)
@@ -1988,7 +2088,8 @@ POSITION_FIELDS = {"name": "岗位名", "location": "地点", "quota": "名额",
                    "training_note": "培训内容"}
 
 
-def _ensure_editing(db: OrmSession, activity_id: str) -> Activity:
+def _ensure_editing(db: OrmSession, activity_id: str, *,
+                    after_finish: bool = False) -> Activity:
     """改场次/岗位之前，活动必须处于编辑态。
 
     没发布的活动（草稿、待审批、待发布）随便改——还没公开，没人报名；
@@ -1997,13 +2098,45 @@ def _ensure_editing(db: OrmSession, activity_id: str) -> Activity:
     让学生看到半成品：名额改到一半、岗位删了又建。所以强制走
     「调整岗位 → 改 → 保存并发布」这条路，改动期间报名暂停，
     保存时把这批改动一次性通知到人。
+
+    after_finish：这条路径在活动结束后、时长提交审核前也能用（改已有岗位）。
+    这时同样要先进调整状态，能改哪几项见 _ensure_after_finish_changes。
     """
     act = _act(db, activity_id)
+    if after_finish and is_finished(act):
+        ensure_after_finish_open(db, act)
+        if act.editing_since is None:
+            raise HTTPException(409, "请先点击「调整岗位」，再修改岗位")
+        return act
     ensure_not_finished(act)
     if not structure_open(db, act) and act.editing_since is None:
         raise HTTPException(
             409, "请先点击右上角「调整岗位（暂停报名）」，再修改场次与岗位")
     return act
+
+
+# 活动结束后还能改的：决定时长的几项（时段、时长认定、可选劳务）和文字说明。
+# 名额、组长、条件、确认名单只跟报名有关，结束后改了没有意义，照旧不开放
+AFTER_FINISH_POSITION_KEYS = {"name", "location", "leader_task", "attire",
+                              "attire_note", "pay_optional", "pay_note",
+                              "service_task", "position_requirement",
+                              "training_note"}
+AFTER_FINISH_SHIFT_KEYS = {"name", "note", "location", "hours_mode", "periods"}
+
+
+def _ensure_after_finish_changes(act: Activity, changes: list[dict]) -> None:
+    """活动结束后，这次改动里只能有 AFTER_FINISH_* 列出的那几项。
+
+    在落库之后、提交之前查：表单整份发回来，没动的字段 diff 里不出现，
+    只有真改了的才算。拦下时整个请求回滚。"""
+    if not is_finished(act):
+        return
+    allowed = AFTER_FINISH_POSITION_KEYS | AFTER_FINISH_SHIFT_KEYS
+    bad = [c["label"] for c in changes if c["field"] not in allowed]
+    if bad:
+        raise HTTPException(
+            400, "活动已结束，岗位只能修改时段、时长认定、劳务和文字说明，"
+                 f"不能再改{'、'.join(dict.fromkeys(bad))}")
 
 
 # 库里这几列是 String(n)：超了要到插入那一刻才报错，管理者看到的是一个 500。
@@ -2195,6 +2328,12 @@ def _apply_position_body(db: OrmSession, g: Shift, s: Position,
     返回（变更明细, 组长任务同步到了几个兄弟岗位, 改之前的名额与候补名额）。
     """
     before_raw = {k: getattr(s, k) for k in POSITION_FIELDS}
+    if (is_finished(g.activity) and "needs_leader" in body
+            and bool(body["needs_leader"]) != s.needs_leader):
+        # 开关组长会当场改名单、发组长空缺提醒，等不到最后统一校验，先拦
+        raise HTTPException(
+            400, "活动已结束，岗位只能修改时段、时长认定、劳务和文字说明，"
+                 "不能再改需要组长")
     for key in POSITION_FIELDS:
         if key not in body:
             continue
@@ -2255,9 +2394,10 @@ def update_position(position_id: str, body: dict, bg: BackgroundTasks,
     s = _position(db, position_id)
     g = _shift(db, s.shift_id)
     ensure_activity_manager(db, user, g.activity_id)
-    act = _ensure_editing(db, g.activity_id)
+    act = _ensure_editing(db, g.activity_id, after_finish=True)
     _refuse_post_shift(g)
     changes, synced, before_quota = _apply_position_body(db, g, s, body)
+    _ensure_after_finish_changes(act, changes)
     audit_log(db, actor=user, action="update", target_type="position",
               target_id=s.id, target_label=join_names(act.title, g.name, s.name),
               activity_id=act.id,
@@ -2925,11 +3065,12 @@ def update_post(position_id: str, body: dict, bg: BackgroundTasks,
     s = _position(db, position_id)
     g = _shift(db, s.shift_id)
     ensure_activity_manager(db, user, g.activity_id)
-    act = _ensure_editing(db, g.activity_id)
+    act = _ensure_editing(db, g.activity_id, after_finish=True)
     _require_post_shift(g)
     last_before = act.last_shift_start()
     shift_changes = _apply_shift_body(db, g, body, POST_SHIFT_FIELDS)
     changes, synced, before_quota = _apply_position_body(db, g, s, body)
+    _ensure_after_finish_changes(act, changes + shift_changes)
     # 场次名与岗位名一致：这一场就是这个岗位，签到面板、导出表都按场次名找它
     g.name = s.name
     changes = changes + shift_changes
@@ -2991,7 +3132,7 @@ def batch_update_positions(activity_id: str, body: BatchBody,
     逐个改要是中途失败，前面几个已经落库，安排就停在改了一半的样子。
     """
     ensure_activity_manager(db, user, activity_id)
-    act = _ensure_editing(db, activity_id)
+    act = _ensure_editing(db, activity_id, after_finish=True)
     ids = [it.id for it in body.items]
     if len(set(ids)) != len(ids):
         raise HTTPException(400, "同一个岗位在这次修改里出现了两次")
@@ -3050,6 +3191,10 @@ def batch_update_positions(activity_id: str, body: BatchBody,
         if not g.needs_assign():
             g.name = s.name     # 场次名跟着岗位名：签到面板、导出表按场次名找它
         changes = changes + shift_changes
+        try:
+            _ensure_after_finish_changes(act, changes)
+        except HTTPException as e:
+            raise HTTPException(e.status_code, f"{_batch_label(s)}：{e.detail}")
         if changes:
             audit_log(db, actor=user, action="update", target_type="position",
                       target_id=s.id, target_label=f"{act.title}·{g.name}·{s.name}"
