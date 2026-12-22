@@ -599,7 +599,7 @@ def test_时长带明细且导出时长记录(client, admin, db, served, take_st
                              "shift_id": g.id, "period_id": g.periods[0].id,
                              "position_id": pos.id,
                              "date": f"{g.start_time:%Y-%m-%d}",
-                             "key": None, "pay_ok": False, "pay_note": "",
+                             "key": None, "unit": None, "pay_ok": False, "pay_note": "",
                              "reward": "hours"}]
 
     r = client.get(f"/api/staff/activities/{act.id}/hours.xlsx", headers=admin)
