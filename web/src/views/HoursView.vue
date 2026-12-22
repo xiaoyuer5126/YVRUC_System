@@ -96,23 +96,41 @@
     <el-dialog v-model="cf.visible" :title="t('确认时长')" width="480"
                :before-close="guardConfirm" @opened="guardConfirm.snap">
       <p class="dim">{{ t('「{0}」记 {1} 小时。确认后到截止前仍可改。', [cf.row?.activity_title, cf.row?.hours]) }}</p>
-      <!-- 报酬方式按段选：只有岗位开了劳务的段能改，其余段只记志愿时长 -->
-      <template v-if="cf.row?.pay_allowed">
-        <div class="dim" style="margin-bottom:8px">{{ t('报酬方式（选劳务的段不记志愿时长）') }}</div>
-        <div v-for="(p, i) in cf.parts" :key="i" class="seg">
+      <!-- 整场统一选择：只选一次，这场活动的全部时长都跟着走 -->
+      <template v-if="cf.row?.pay_allowed && cf.row?.pay_mode === 'whole'">
+        <div class="dim" style="margin-bottom:8px">{{ t('报酬方式（本活动的全部时长统一选择）') }}</div>
+        <el-radio-group v-model="cf.rewards.all" size="small">
+          <el-radio value="hours">{{ t('志愿时长') }}</el-radio>
+          <el-radio value="pay">{{ t('劳务') }}</el-radio>
+        </el-radio-group>
+        <div v-if="cf.row.choices[0]?.note" class="dim">{{ cf.row.choices[0].note }}</div>
+        <div v-for="(p, i) in cf.row.parts" :key="i" class="seg">
           <div class="seg-head">
-            <span>{{ p.label ? t(p.label) : t('手动补录') }}</span>
+            <span>{{ partName(p) }}</span>
+            <span v-if="p.time" class="dim">{{ tTime(p.time) }}</span>
+            <span v-if="p.position && p.position !== p.label" class="dim">{{ p.position }}</span>
+            <b>{{ p.hours }}h</b>
+          </div>
+        </div>
+      </template>
+      <!-- 按岗位分别选择：开了劳务的岗位、培训彩排各选一次，计入它的手动加扣跟着它走 -->
+      <template v-else-if="cf.row?.pay_allowed">
+        <div class="dim" style="margin-bottom:8px">{{ t('报酬方式（选劳务的段不记志愿时长）') }}</div>
+        <div v-for="(b, i) in cfBlocks" :key="i" class="seg">
+          <div v-for="(p, j) in b.parts" :key="j" class="seg-head">
+            <span>{{ partName(p) }}</span>
             <span v-if="p.time" class="dim">{{ tTime(p.time) }}</span>
             <!-- 普通岗位的标签就是岗位名，不写第二遍 -->
             <span v-if="p.position && p.position !== p.label" class="dim">{{ p.position }}</span>
             <b>{{ p.hours }}h</b>
           </div>
-          <template v-if="p.pay_ok">
-            <el-radio-group v-model="p.reward" size="small">
+          <div v-for="(p, j) in b.extras" :key="'x' + j" class="dim">{{ extraText(p) }}</div>
+          <template v-if="b.key">
+            <el-radio-group v-model="cf.rewards[b.key]" size="small">
               <el-radio value="hours">{{ t('志愿时长') }}</el-radio>
               <el-radio value="pay">{{ t('劳务') }}</el-radio>
             </el-radio-group>
-            <div v-if="p.pay_note" class="dim">{{ p.pay_note }}</div>
+            <div v-if="b.note" class="dim">{{ b.note }}</div>
           </template>
           <el-tag v-else size="small" effect="plain" type="success">{{ t('志愿时长') }}</el-tag>
         </div>
@@ -185,18 +203,50 @@ const AppealTag = (props) => {
  *  才有「改报酬方式」可做，没有就不再给按钮。 */
 const canReconfirm = row => row.can_confirm && (!row.confirmed_at || row.pay_allowed)
 
-const cf = ref({ visible: false, row: null, parts: [], busy: false })
-const guardConfirm = useCloseGuard(() => cf.value.parts.map(p => p.reward))
+const cf = ref({ visible: false, row: null, rewards: {}, busy: false })
+const guardConfirm = useCloseGuard(() => ({ ...cf.value.rewards }))
 function openConfirm(row) {
-  cf.value = { visible: true, row, parts: row.parts.map(p => ({ ...p })), busy: false }
+  // 每一处现在记的是什么：那一处里有一段是劳务就是劳务（同一处的段一起走）
+  const rewards = {}
+  for (const c of row.choices || []) {
+    rewards[c.key] = row.parts.some(p => p.key === c.key && p.reward === 'pay') ? 'pay' : 'hours'
+  }
+  cf.value = { visible: true, row, rewards, busy: false }
+}
+const ADJUST = ['manual', 'override', 'appeal']
+const partName = p => (p.label ? t(p.label) : t('手动补录'))
+// 按岗位分别选择时一处一块：签到段在上，计入这一处的手动加扣与调整附在下面；
+// 不能选的段各占一块，只记志愿时长
+const cfBlocks = computed(() => {
+  const row = cf.value.row
+  if (!row) return []
+  const notes = Object.fromEntries((row.choices || []).map(c => [c.key, c.note]))
+  const out = []
+  const byKey = {}
+  for (const p of row.parts) {
+    if (!p.key) { out.push({ key: null, parts: [p], extras: [] }); continue }
+    if (!byKey[p.key]) {
+      byKey[p.key] = { key: p.key, note: notes[p.key] || '', parts: [], extras: [] }
+      out.push(byKey[p.key])
+    }
+    const follows = ADJUST.includes(p.kind) && p.key.startsWith('u:')
+    byKey[p.key][follows ? 'extras' : 'parts'].push(p)
+  }
+  return out
+})
+function extraText(p) {
+  const n = Math.abs(p.hours)
+  if (p.kind === 'manual') {
+    return p.hours < 0 ? t('含手动扣减 {0} 小时（{1}）', [n, p.label])
+                       : t('含手动添加 {0} 小时（{1}）', [n, p.label])
+  }
+  return t('含{0} {1} 小时', [t(p.label), p.hours])
 }
 async function submitConfirm() {
   const c = cf.value
   c.busy = true
   try {
-    const parts = c.parts.filter(p => p.pay_ok)
-      .map(p => ({ shift_id: p.shift_id, position_id: p.position_id, reward: p.reward }))
-    const d = await api.post(`/api/me/hours/${c.row.id}/confirm`, { parts })
+    const d = await api.post(`/api/me/hours/${c.row.id}/confirm`, { choices: c.rewards })
     ElMessage.success(t('已确认：{0}', [tReward(d.reward_label)]))
     c.visible = false
     load()

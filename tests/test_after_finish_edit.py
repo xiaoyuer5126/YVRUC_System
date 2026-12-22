@@ -11,6 +11,7 @@ from datetime import timedelta
 import pytest
 
 from backend import hours
+from backend.hours import unit_key
 from backend.models import (Activity, ActivityManager, CheckinRecord,
                             CheckinTask, Enrollment, HoursRecord, HoursRequest,
                             Notification, Position, User, new_checkin_token,
@@ -29,7 +30,7 @@ def ended(db, take_student):
                    contacts=[{"name": "测试", "phone": "13900000000"}],
                    status="finished", reg_start=now() - timedelta(days=10),
                    reg_end=now() - timedelta(days=5), vb_names=["结束后调岗位志愿服务"],
-                   created_by=admin.id)
+                   pay_mode="position", created_by=admin.id)
     db.add(act)
     db.add(ActivityManager(id=uid("mgr"), activity_id=act.id,
                            user_id=admin.id, added_by=admin.id))
@@ -113,7 +114,7 @@ def test_结束后直接打开劳务_不通知不递补_核准后能选劳务(cl
     rec = client.get("/api/me/hours", headers=stu).json()["records"][0]
     assert rec["parts"][0]["pay_ok"]
     r = client.post(f"/api/me/hours/{rec['id']}/confirm", headers=stu, json={
-        "parts": [{"shift_id": g.id, "position_id": pos.id, "reward": "pay"}]})
+        "choices": {unit_key(g.id, pos.id): "pay"}})
     assert r.status_code == 200, r.text
     assert r.json()["pay_hours"] == 4.0
 
@@ -167,7 +168,7 @@ def test_关掉劳务_已选的劳务退回志愿时长(client, admin, db, ended
     stu = login(client, u.student_id)
     rec_id = client.get("/api/me/hours", headers=stu).json()["records"][0]["id"]
     r = client.post(f"/api/me/hours/{rec_id}/confirm", headers=stu, json={
-        "parts": [{"shift_id": g.id, "position_id": pos.id, "reward": "pay"}]})
+        "choices": {unit_key(g.id, pos.id): "pay"}})
     assert r.json()["pay_hours"] == 4.0
 
     r = _edit(client, admin, pos, pay_optional=False, pay_note="")
@@ -202,7 +203,7 @@ def test_党校同学结束后开了劳务也不能选(client, admin, db, ended)
     stu = login(client, u.student_id)
     rec_id = client.get("/api/me/hours", headers=stu).json()["records"][0]["id"]
     r = client.post(f"/api/me/hours/{rec_id}/confirm", headers=stu, json={
-        "parts": [{"shift_id": g.id, "position_id": pos.id, "reward": "pay"}]})
+        "choices": {unit_key(g.id, pos.id): "pay"}})
     assert r.status_code == 400 and "党校" in r.json()["detail"]
 
 

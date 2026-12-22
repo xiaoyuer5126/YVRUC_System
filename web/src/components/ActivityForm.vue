@@ -16,7 +16,7 @@
       <div class="dim">将在活动页显示为「组织单位 × 联合主办方」</div>
     </el-form-item>
     <el-form-item label="活动类型" required>
-      <el-radio-group v-model="f.recruit_mode">
+      <el-radio-group v-model="f.recruit_mode" :disabled="props.finished">
         <el-radio-button v-for="(m, key) in shownModes" :key="key" :value="key">
           {{ m.name }}
         </el-radio-button>
@@ -65,29 +65,31 @@
     <el-form-item v-if="!isRecord" label="招募范围">
       <div class="two-col">
         <el-select v-model="f.recruit_campuses" multiple clearable collapse-tags
-                   placeholder="校区（不限）">
+                   :disabled="props.finished" placeholder="校区（不限）">
           <el-option v-for="c in campuses" :key="c" :value="c" :label="c" />
         </el-select>
         <el-select v-model="f.recruit_stages" multiple clearable collapse-tags
-                   placeholder="学段（不限）">
+                   :disabled="props.finished" placeholder="学段（不限）">
           <el-option v-for="s in stages" :key="s" :value="s" :label="s" />
         </el-select>
         <!-- 学院选项从已有用户档案汇总（统一身份认证原文），要逐字匹配 -->
         <el-select v-model="f.recruit_colleges" multiple clearable collapse-tags
-                   filterable placeholder="学院（不限）">
+                   filterable :disabled="props.finished" placeholder="学院（不限）">
           <el-option v-for="c in colleges" :key="c" :value="c" :label="c" />
         </el-select>
       </div>
       <div class="dim">留空即不限</div>
     </el-form-item>
     <el-form-item v-if="!isRecord" label="报名时间" required>
-      <div class="two-col">
+      <!-- 活动结束后报名时间不得修改：选择器没有只读态，直接写出来 -->
+      <el-input v-if="props.finished" disabled :model-value="regText" />
+      <div v-else class="two-col">
         <DateTimeField v-model="regStart" placeholder="报名开始时间"
                        :default-time="DAY_START" />
         <DateTimeField v-model="regEnd" placeholder="报名截止时间"
                        :default-time="DAY_END" />
       </div>
-      <div class="dim">此处填写<b>报名时间</b>。活动时间无需填写，设置岗位后，活动时间将按岗位自动汇总。</div>
+      <div v-if="!props.finished" class="dim">此处填写<b>报名时间</b>。活动时间无需填写，设置岗位后，活动时间将按岗位自动汇总。</div>
     </el-form-item>
     <el-form-item label="活动简介" required>
       <el-input v-model="f.intro" type="textarea" :rows="3"
@@ -106,6 +108,7 @@
       <el-input v-model="f.volunteer_benefit" type="textarea" :rows="2"
                 placeholder="提供什么，如：志愿时长、午餐与饮水、纪念证书、意外险" />
     </el-form-item>
+    <PayModeFields :model-value="f" :record="isRecord" />
     <el-form-item v-if="!isRecord" label="志愿者联络群二维码" required>
       <div v-file-drop="{ disabled: qrUploading }" class="contacts-box">
         <el-upload :show-file-list="false" :http-request="uploadQr" :disabled="qrUploading"
@@ -141,7 +144,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Plus, Upload } from '@element-plus/icons-vue'
-import { api } from '../api'
+import { api, fmtDT } from '../api'
 import { DAY_END, DAY_START } from '../store'
 import { uploadImage } from '../composables/uploadImage'
 import { useQrImage } from '../composables/authedImage'
@@ -151,6 +154,7 @@ import DateTimeField from './DateTimeField.vue'
 import PeriodEditor from './PeriodEditor.vue'
 import GeoPicker from './GeoPicker.vue'
 import UploadBox from './UploadBox.vue'
+import PayModeFields from './PayModeFields.vue'
 
 // 示例名称带上年份与学期周次，提醒管理者把时间写进活动名称
 const today = new Date()
@@ -162,6 +166,8 @@ const props = defineProps({
   modes: { type: Object, default: () => ({}) },
   // 活动当前状态：补记录与招募活动之间只在草稿里切换（后端同样拦）
   status: { type: String, default: 'draft' },
+  // 活动已结束（提交时长审核前仍可改）：类型、招募范围和报名时间不得修改
+  finished: { type: Boolean, default: false },
 })
 const emit = defineEmits(['update:modelValue', 'update:range'])
 
@@ -169,6 +175,13 @@ const f = computed(() => props.modelValue)
 // contact_group_qr 是二维码的文件编号；图要鉴权，带凭据取回来（见 authedImage）
 const qrSrc = useQrImage(() => f.value.contact_group_qr)
 const isRecord = computed(() => f.value.recruit_mode === RECORD_MODE)
+// 结束后只读显示的报名时间：表单里存的是 Date
+const pad2 = n => String(n).padStart(2, '0')
+const isoOf = d => (d instanceof Date
+  ? `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+  : d)
+const regText = computed(
+  () => `${fmtDT(isoOf(props.range?.[0]))} 至 ${fmtDT(isoOf(props.range?.[1]))}`)
 // 草稿之后：补记录活动只剩它自己，招募活动里不再出现补记录
 const shownModes = computed(() => {
   if (props.status === 'draft') return props.modes

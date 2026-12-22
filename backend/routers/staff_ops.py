@@ -29,7 +29,7 @@ from ..qrcodes import trusted_root
 from ..integrations import msgcenter
 from ..locks import current_checkin_code
 from ..notify import notify, notify_checkin
-from ..models import (Activity, ActivitySubscription, CheckinGeo, CheckinRecord, CheckinTask,
+from ..models import (ADJUST_KINDS, Activity, ActivitySubscription, CheckinGeo, CheckinRecord, CheckinTask,
                       Department, Enrollment, HoursAppeal, HoursRecord,
                       HoursRequest, HoursSegment, Shift, ShiftPeriod,
                       Position, User,
@@ -1738,17 +1738,18 @@ def checkin_segments(db: OrmSession, act: Activity) -> dict[str, dict]:
     records = (db.query(CheckinRecord)
                .filter(CheckinRecord.activity_id == act.id)
                .order_by(CheckinRecord.checkin_at).all())
-    # 本人已经给哪几段选了劳务：按（场次, 岗位）认段，重算时原样带上——
+    # 本人已经选了劳务的那几处（见 hours.chosen_pay），重算时原样带上——
     # 不然管理者每点一次「确认全部」，本人的选择就被抹回志愿时长
     # 明细一次带出来：逐条记录各取一次，查询条数就跟着人数涨了
-    # 党校同学不带：他们只记志愿时长（见 hours.pay_positions）
+    # 党校同学不带：他们只记志愿时长（见 hours.PARTY_SCHOOL）
     party = hours_flow.party_school_users(db, act.id)
-    chose_pay = {r.user_id: {(s.shift_id, s.period_id, s.position_id)
-                             for s in r.live_segments() if s.is_pay()}
-                 for r in db.query(HoursRecord)
-                 .options(selectinload(HoursRecord.segments))
-                 .filter(HoursRecord.activity_id == act.id,
-                         HoursRecord.user_id.notin_(party or [""])).all()}
+    mode = act.pay_mode
+    chose_pay = ({r.user_id: hours_flow.chosen_pay(r, mode)
+                  for r in db.query(HoursRecord)
+                  .options(selectinload(HoursRecord.segments))
+                  .filter(HoursRecord.activity_id == act.id,
+                          HoursRecord.user_id.notin_(party or [""])).all()}
+                 if mode in ("whole", "position") else {})
     out: dict[str, dict] = {}
     # 还能不能自己签退、没签退按哪个时刻兜底：一段查一次；时间灵活的场次
     # 一张码一轮，按（场次, 时段, 码）各查一次
@@ -1786,9 +1787,14 @@ def checkin_segments(db: OrmSession, act: Activity) -> dict[str, dict]:
                            Enrollment.user_id == rec.user_id,
                            Enrollment.status == "enrolled").first())
             pos = db.get(Position, enr.position_id) if enr and enr.position_id else None
-        # 岗位后来关了劳务的，这一段回到志愿时长
-        reward = ("pay" if pos is not None and pos.pay_optional
-                  and (g.id, period.id, pos.id) in chose_pay.get(rec.user_id, ())
+        # 岗位、培训彩排后来关了劳务的，这一段回到志愿时长
+        mine_pay = chose_pay.get(rec.user_id, set())
+        pay_ok = (g.pay_optional if g.is_attached()
+                  else pos is not None and pos.pay_optional)
+        reward = ("pay" if (mode == "whole" and hours_flow.WHOLE_KEY in mine_pay)
+                  or (mode == "position" and pay_ok
+                      and hours_flow.unit_key(g.id, pos.id if pos else None)
+                      in mine_pay)
                   else "")
         mine["segments"].append({
             "kind": "shift",
@@ -1846,6 +1852,15 @@ def compute_hours(db: OrmSession, act: Activity,
             [(float(s["hours"]), part_is_pay(s["kind"], s["reward"]))
              for s in segs] + [(s.hours, s.is_pay()) for s in manual])
         fl = mine_info.get("flags", set())
+        units = _units_of(segs, existing)
+        manual_out = []
+        for s in manual:
+            row = s.out()
+            if act.pay_mode == "position" and s.kind in ADJUST_KINDS:
+                row["needs_anchor"] = hours_flow.needs_anchor(s, list(units))
+                row["anchor_label"] = (units.get(hours_flow.unit_key(
+                    s.shift_id, s.position_id), "") if s.shift_id else "")
+            manual_out.append(row)
         out.append({
             "user": {"id": u.id, "name": u.name,
                      "student_id": u.student_id, "college": u.college},
@@ -1857,10 +1872,36 @@ def compute_hours(db: OrmSession, act: Activity,
             # 没有记录，也就没有可删的段）
             "record_id": existing.id if existing else "",
             # 签到算出来的在前、手动补录的追加在后：后者是对这笔账的补充说明
-            "parts": [segment_out(s) for s in segs] + [s.out() for s in manual],
+            "parts": [segment_out(s) for s in segs] + manual_out,
+            # 这个人参加过的岗位与培训彩排：手动加扣、指定调整段计入哪一项时选
+            "units": [{"key": k, "label": v} for k, v in units.items()],
             "party_school": uid_ in party,
             **_volunteer_side(existing),
         })
+    return out
+
+
+def _unit_label(seg: dict) -> str:
+    """一项（岗位或培训彩排）在下拉里的说法：名称、分到的岗位、时段。"""
+    name = seg.get("label") or ""
+    pos = seg.get("position_name") or ""
+    parts = [name] + ([pos] if pos and pos != name else []) + [seg.get("time_text") or ""]
+    return " ".join(x for x in parts if x)
+
+
+def _units_of(segs: list[dict], rec: HoursRecord | None) -> dict[str, str]:
+    """一个人参加过的那几项：{key: 说法}。现算的签到段在前，账上已有、现在
+    算不出来的签到段（签到记录被改过）也列上，调整段指定过的那一项才认得出。"""
+    out: dict[str, str] = {}
+    rows = list(segs) + ([s.out() | {"time_text": s.time_text,
+                                     "position_name": s.position_name}
+                          for s in rec.live_segments() if s.kind == "shift"]
+                         if rec else [])
+    for seg in rows:
+        if not seg.get("shift_id"):
+            continue
+        key = hours_flow.unit_key(seg["shift_id"], seg.get("position_id"))
+        out.setdefault(key, _unit_label(seg))
     return out
 
 
@@ -1981,6 +2022,12 @@ class ManualHoursBody(BaseModel):
     """
     items: list[dict]
     date: str = Field(default="", max_length=32)
+    # 报酬方式按岗位分别选时才用：计入这些人参加过的哪一项（hours.unit_key），
+    # 空 = 不计入具体岗位；不计入时 pay_optional 决定本人能否单独选劳务。
+    # 扣减必须计入某一项（只参加过一项的可以不给，自动跟着那一项）
+    unit: str = Field(default="", max_length=80)
+    pay_optional: bool = False
+    pay_note: str = Field(default="", max_length=256)
 
 
 def _manual_day(raw: str) -> datetime:
@@ -2029,6 +2076,10 @@ def hours_manual(activity_id: str, body: ManualHoursBody,
     if not body.items:
         raise HTTPException(400, "空列表")
     day = _manual_day(body.date)
+    by_unit = act.pay_mode == "position"
+    pay_note = body.pay_note.strip()
+    if by_unit and not body.unit and body.pay_optional and not pay_note:
+        raise HTTPException(400, "请填写劳务备注")
     # 这一批要往这一笔里加段：先把这场活动的记录行按 id 顺序都锁住，再读改写。
     # 锁在读之前，中间插进来的「确认全部」「本人选报酬方式」就不会和这次写入
     # 交错成谁都没写过的组合
@@ -2036,6 +2087,7 @@ def hours_manual(activity_id: str, body: ManualHoursBody,
     added = []
     changes = []
     revoked = False
+    checkin = checkin_segments(db, act) if by_unit else {}
     for it in body.items:
         u = resolve_student_id(db, (it.get("student_id") or "").strip())
         if u is None:
@@ -2062,6 +2114,11 @@ def hours_manual(activity_id: str, body: ManualHoursBody,
             # 手动动的就是账：事后只有这条备注能说明为什么加、为什么扣
             raise HTTPException(400, f"{u.name} 的备注必填（写明加/扣的原因）")
         rec = hours_record_of(db, act.id, u.id)
+        anchor: dict = {}
+        if by_unit:
+            units = _units_of(checkin.get(u.id, {}).get("segments", []), rec)
+            anchor = _manual_anchor(u, units, body.unit, hours < 0,
+                                    body.pay_optional, pay_note)
         if hours < 0:
             if rec is None:
                 raise HTTPException(400, f"{u.name} 这场活动还没有时长记录，"
@@ -2088,7 +2145,7 @@ def hours_manual(activity_id: str, body: ManualHoursBody,
         revoked = hours_flow.reopen_record(db, act, rec) or revoked
         # 段的 id 是这一段的编号，删除时按它找（见 hours_manual_delete）
         rec.add_segment(kind="manual", date=day, hours=hours, label=note,
-                        time_text=day_text(day))
+                        time_text=day_text(day), **anchor)
         # 加完就 flush：同一批里这个人再出现一次时，hours_record_of 查不到刚建的
         # 这条、扣减也看不到刚加上去的那一段（合计是 flush 时按段重算的）
         db.flush()
@@ -2103,6 +2160,86 @@ def hours_manual(activity_id: str, body: ManualHoursBody,
               changes=changes)
     db.commit()
     return {"ok": True, "count": len(added), "reapproval_required": revoked}
+
+
+def _manual_anchor(u: User, units: dict[str, str], unit: str, deduct: bool,
+                   pay_optional: bool, pay_note: str) -> dict:
+    """手动加扣那一段的归属（报酬方式按岗位分别选时）：段上要写的几列。
+
+    计入某一项的，那一项得是这个人参加过的；扣减必须计入某一项，才扣得到他在
+    那一项所选的那一边，只参加过一项的不给也行（没指定过的段自动跟着那唯一
+    一项，见 hours.follow_unit）。不计入的加时长，本人能否单独选劳务看
+    pay_optional。"""
+    if unit:
+        if unit not in units:
+            raise HTTPException(400, f"{u.name}未参加所选岗位，无法计入该项。")
+        shift_id, position_id = unit[2:].split(":", 1)
+        return {"anchored": True, "shift_id": shift_id,
+                "position_id": position_id or None}
+    if deduct:
+        if len(units) > 1:
+            raise HTTPException(400, f"{u.name}参加了多个岗位，扣减须选择岗位")
+        return {}
+    return {"anchored": True, "pay_optional": pay_optional,
+            "pay_note": pay_note if pay_optional else ""}
+
+
+class AnchorBody(BaseModel):
+    """调整段计入哪一项：unit 取 hours.unit_key，空 = 不计入具体岗位。"""
+    unit: str = Field(default="", max_length=80)
+    pay_optional: bool = False
+    pay_note: str = Field(default="", max_length=256)
+
+
+@router.post("/activities/{activity_id}/hours/segments/{record_id}/{part_id}/anchor")
+def hours_segment_anchor(activity_id: str, record_id: str, part_id: str,
+                         body: AnchorBody, db: OrmSession = Depends(db_session),
+                         user: User = Depends(require_manager)):
+    """指定一段调整（手动加扣、核定、申诉改判）计入这人参加过的哪一项，或者
+    不计入、能否单独选劳务。报酬方式按岗位分别选时才有意义。
+
+    归属变了，这一段记志愿时长还是劳务跟着变：本人得重新表态，核准过的撤销
+    核准（同手动加扣，见 hours.reopen_record）。"""
+    ensure_activity_manager(db, user, activity_id)
+    act = _act(db, activity_id, for_update=True)
+    if act.pay_mode != "position":
+        raise HTTPException(409, "报酬方式为「按岗位分别选择」时才需要指定计入哪一项")
+    rec = db.get(HoursRecord, record_id, with_for_update=True)
+    if rec is None or rec.activity_id != act.id:
+        raise HTTPException(404, "时长记录不存在")
+    ensure_hours_editable(db, act)
+    seg = next((s for s in rec.live_segments() if s.id == part_id), None)
+    if seg is None or seg.kind not in ADJUST_KINDS:
+        raise HTTPException(404, "这一段不是手动加扣或调整的时长")
+    pay_note = body.pay_note.strip()
+    if not body.unit and body.pay_optional and not pay_note:
+        raise HTTPException(400, "请填写劳务备注")
+    u = db.get(User, rec.user_id)
+    checkin = checkin_segments(db, act)
+    units = _units_of(checkin.get(rec.user_id, {}).get("segments", []), rec)
+    anchor = _manual_anchor(u, units, body.unit, seg.hours < 0,
+                            body.pay_optional, pay_note)
+    before = (seg.anchored, seg.shift_id, seg.position_id, seg.pay_optional,
+              seg.pay_note)
+    seg.shift_id = anchor.get("shift_id")
+    seg.position_id = anchor.get("position_id")
+    seg.anchored = anchor.get("anchored", False)
+    seg.pay_optional = anchor.get("pay_optional", False)
+    seg.pay_note = anchor.get("pay_note", "")
+    after = (seg.anchored, seg.shift_id, seg.position_id, seg.pay_optional,
+             seg.pay_note)
+    if before == after:
+        return {"ok": True, "reapproval_required": False}
+    revoked = hours_flow.reopen_record(db, act, rec)
+    where = (units.get(body.unit, "") if body.unit
+             else "不计入具体岗位" + ("，可选劳务" if seg.pay_optional else ""))
+    audit_log(db, actor=user, action="hours_confirm", target_type="hours",
+              target_id=act.id, target_label=act.title, activity_id=act.id,
+              summary=f"指定 {u.name if u else '?'} 的「{seg.label}」"
+                      f"{seg.hours:g} 小时计入：{where}"
+                      + ("（原核准已撤销）" if revoked else ""))
+    db.commit()
+    return {"ok": True, "reapproval_required": revoked}
 
 
 @router.delete("/activities/{activity_id}/hours/manual/{record_id}/{part_id}")
@@ -2224,6 +2361,8 @@ def hours_confirm(activity_id: str, body: HoursConfirmBody | None = None,
             db.add(rec)
         before = existing.settled_hours() if existing is not None else None
         _align_shift_segments(rec, computed_segments.get(user_id, []))
+        # 签到段变了，跟着某一项走的调整段要重新对齐
+        hours_flow.sync_rewards(db, rec, act=act)
         if hours is not None and rec.settled_hours() != HoursRecord.round_hours(hours):
             # 管理者给的数就是这一笔的结算合计：差额记成一段核定调整（见
             # HoursRecord.settle_to），改回签到算出的数时那段调整随之去掉。
@@ -2347,7 +2486,7 @@ def activity_overview(activity_id: str, db: OrmSession = Depends(db_session),
     # 志愿时长那一半：按笔把两半各自求和交给 SQL（段上的 record_id 有索引），
     # 结算只走一处（HoursRecord.settle_sums），不在这儿另写一个取整——两处各写
     # 一个，界面上看到的和这张卡上的迟早差 0.5
-    is_pay = and_(HoursSegment.kind == "shift", HoursSegment.reward == "pay")
+    is_pay = HoursSegment.reward == "pay"
     ledger = (db.query(HoursRecord.user_id,
                        func.coalesce(func.sum(HoursSegment.hours).filter(~is_pay),
                                      0.0),
@@ -2632,7 +2771,7 @@ def resolve_appeal(appeal_id: str, body: ResolveAppealBody,
         if body.accept:
             again = "\n请重新确认时长" + (
                 "并重新选择报酬方式（志愿时长或劳务）"
-                if hours_flow.pay_positions(db, rec) else "")
+                if hours_flow.has_pay_choice(db, rec) else "")
             again += (f"，{act.appeal_deadline:%Y-%m-%d %H:%M} 前未确认默认记为志愿时长。"
                       if act.appeal_deadline else "。")
         msgcenter.send_user(
@@ -2705,9 +2844,9 @@ def hours_approve(activity_id: str, body: ApproveHoursBody,
         if u is None:
             continue
         notified += 1
-        # 有哪一段的岗位可选劳务才需要选报酬方式，别人不必看到这一句
+        # 有能选劳务的地方才需要选报酬方式（见 hours.choices），别人不必看到这一句
         pay_line = ("\n请选择报酬方式志愿时长或劳务，超时未确认默认选择志愿时长。"
-                    if hours_flow.pay_positions(db, r) else "")
+                    if hours_flow.has_pay_choice(db, r) else "")
         # 点开去「我的志愿时长」而不是活动详情：要确认/要申诉的那笔账在那儿，
         # 活动详情页上看不到本人在这个活动里有多少时长
         msgcenter.send_user(

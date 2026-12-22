@@ -266,6 +266,7 @@ LABELS = {
     'hours_lock_request': '手动提交时长审批',
     'hours_manual': '手动加/减时长',
     'hours_manual_delete': '撤销手动加/减时长',
+    'hours_segment_anchor': '指定时长计入的岗位',
     'request_unlock': '提交时长修改审批',
     'toggle_task': '修改签到码',
     'batch_op': '手动签到/签退',

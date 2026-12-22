@@ -23,7 +23,7 @@ from pathlib import Path
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
-from sqlalchemy import and_, func
+from sqlalchemy import func
 from sqlalchemy.orm import Session as OrmSession
 from sqlalchemy.orm import selectinload
 
@@ -626,7 +626,7 @@ def activity_hours(db: OrmSession, ids: list[str] | None = None
     HoursRecord.settle_sums 一处：两处各写一个取整，界面上看到的和导出去的
     迟早差 0.5。ids 为 None 就是全部活动。
     """
-    is_pay = and_(HoursSegment.kind == "shift", HoursSegment.reward == "pay")
+    is_pay = HoursSegment.reward == "pay"
     q = (db.query(HoursRecord.activity_id,
                   func.coalesce(func.sum(HoursSegment.hours).filter(~is_pay), 0.0),
                   func.coalesce(func.sum(HoursSegment.hours).filter(is_pay), 0.0))

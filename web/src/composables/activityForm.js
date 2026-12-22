@@ -12,8 +12,19 @@ export function emptyActivity() {
     recruit_campuses: [], recruit_stages: [], recruit_colleges: [],
     // 补记录活动（不公开招募）自己的活动时间：它没有场次可算，可以有好几段
     held_periods: [],
+    // 报酬方式（hours 仅记志愿时长 / whole 整场统一选择 / position 按岗位分别选择）
+    pay_mode: 'hours', pay_note: '',
   }
 }
+
+/** 活动的报酬方式，顺序即表单里的顺序。label 也用在「时长管理」页顶部那一行。 */
+export const PAY_MODES = [
+  { code: 'hours', label: '仅记志愿时长', desc: '全部时长记为志愿时长' },
+  { code: 'whole', label: '整场统一选择',
+    desc: '志愿者确认时长时选择一次，本活动全部时长统一记为志愿时长或按劳务计' },
+  { code: 'position', label: '按岗位分别选择',
+    desc: '在岗位、培训和彩排上分别开启可选劳务，由志愿者逐段选择' },
+]
 
 /** 时长补录（或自行管理）：线下办完、只补记时长的活动。 */
 export const RECORD_MODE = 'record'
@@ -36,6 +47,7 @@ export function activityToForm(act) {
     recruit_stages: act.recruit_stages || [],
     recruit_colleges: act.recruit_colleges || [],
     held_periods: act.held_periods || [],   // iso 带 T，各端都认
+    pay_mode: act.pay_mode || 'hours', pay_note: act.pay_note || '',
   }
 }
 
@@ -51,6 +63,7 @@ export function validateActivity(f, range) {
     if (!c.phone?.trim()) return '请填写每位联系人的电话/微信'
   }
   // 补记录活动不公开、不报名：要活动时间，不要报名时间和联络群
+  if (f.pay_mode === 'whole' && !f.pay_note?.trim()) return '请填写劳务备注'
   if (f.recruit_mode === RECORD_MODE) {
     if (!f.held_periods?.length) return '请至少填写一段活动时间'
     for (const p of f.held_periods) {

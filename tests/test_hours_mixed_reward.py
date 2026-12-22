@@ -16,7 +16,7 @@ from backend.models import (Activity, ActivityManager, CheckinRecord,
                             CheckinTask, Enrollment, HoursRecord, Position,
                             Shift, User, new_checkin_token, now, uid)
 from conftest import mk_shift
-from conftest import ADMIN, POSITION_TEXT, login, student_row
+from conftest import ADMIN, POSITION_TEXT, login, pay_choices, student_row
 
 
 @pytest.fixture
@@ -29,7 +29,7 @@ def mixed(db, take_student):
                    contacts=[{"name": "测试", "phone": "13900000000"}],
                    status="finished", reg_start=now() - timedelta(days=10),
                    reg_end=now() - timedelta(days=5), vb_names=["按段报酬志愿服务"],
-                   created_by=admin.id)
+                   pay_mode="position", created_by=admin.id)
     db.add(act)
     db.add(ActivityManager(id=uid("mgr"), activity_id=act.id,
                            user_id=admin.id, added_by=admin.id))
@@ -85,9 +85,8 @@ def _mine(client, h):
 
 
 def _pick(client, h, rec_id, *choices):
-    return client.post(f"/api/me/hours/{rec_id}/confirm", headers=h, json={
-        "parts": [{"shift_id": g.id, "position_id": p.id, "reward": r}
-                  for g, p, r in choices]})
+    return client.post(f"/api/me/hours/{rec_id}/confirm", headers=h,
+                       json=pay_choices(*choices))
 
 
 def _record(db, act):
@@ -128,13 +127,13 @@ def test_不可劳务的段提交劳务被拒(client, admin, db, mixed):
     stu = login(client, u.student_id)
     rec_id = _mine(client, stu)["records"][0]["id"]
     r = _pick(client, stu, rec_id, (am, paid, "pay"), (pm, plain, "pay"))
-    assert r.status_code == 400 and "没有开放劳务" in r.json()["detail"]
+    assert r.status_code == 400 and "未开放劳务" in r.json()["detail"]
     # 拒了就整笔不动：可劳务那段也没被记成劳务，也没算确认
     rec = _record(db, act)
     assert rec.confirmed_at is None and rec.pay_hours() == 0
     # 张冠李戴（拿下午场配上午的岗位）也不行
     r = _pick(client, stu, rec_id, (pm, paid, "pay"))
-    assert r.status_code == 400 and "没有这一段" in r.json()["detail"]
+    assert r.status_code == 400 and "未开放劳务" in r.json()["detail"]
 
 
 def test_重算不丢选择_改了数就撤销核准并清掉劳务(client, admin, db, mixed):

@@ -79,6 +79,7 @@ def copy_activity(db: OrmSession, src: Activity, operator: User, *,
                    volunteer_requirement=src.volunteer_requirement,
                    precautions=src.precautions,
                    volunteer_benefit=src.volunteer_benefit,
+                   pay_mode=src.pay_mode, pay_note=src.pay_note,
                    recruit_campuses=list(src.recruit_campuses or []),
                    recruit_stages=list(src.recruit_stages or []),
                    recruit_colleges=list(src.recruit_colleges or []),
@@ -104,6 +105,8 @@ def copy_activity(db: OrmSession, src: Activity, operator: User, *,
                       note=src_shift.note, sort=src_shift.sort,
                       location=src_shift.location, kind=src_shift.kind,
                       hours_mode=src_shift.hours_mode,
+                      pay_optional=src_shift.pay_optional,
+                      pay_note=src_shift.pay_note,
                       # 适用岗位要换成新岗位的 id，照抄会指向旧活动
                       applies_to_positions=[
                           position_map[i]

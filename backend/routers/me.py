@@ -573,6 +573,7 @@ def my_hours(db: OrmSession = Depends(db_session), user=Depends(current_user)):
             act and act.hours_approved_at and not act.hours_locked()
             and (act.appeal_deadline is None or now() < act.appeal_deadline))
         parts = hours_flow.parts_view(db, r)
+        opts = hours_flow.choices(db, r, act)
         out.append({"id": r.id, "activity_title": act.title if act else "",
                     "activity_id": r.activity_id,
                     # 补记录活动不公开：前端别给它挂活动详情的链接
@@ -595,8 +596,11 @@ def my_hours(db: OrmSession = Depends(db_session), user=Depends(current_user)):
                     # 数字说的，说过之后又反悔，该找负责人核对，而不是自己再点
                     "can_appeal": (open_window and r.confirmed_at is None
                                    and (a is None or a.status == "rejected")),
-                    # 有哪一段可选劳务，确认时才需要选报酬方式
-                    "pay_allowed": any(p["pay_ok"] for p in parts),
+                    # 确认时能选报酬方式的那几处（整场统一选只有一处）；
+                    # 一处都没有就不用选。parts 里每段的 key 指向它归在哪一处
+                    "pay_mode": act.pay_mode if act else "hours",
+                    "choices": opts,
+                    "pay_allowed": bool(opts),
                     "appeal": ({"status": a.status, "label": a.status_label(),
                                 "claimed_hours": a.claimed_hours,
                                 "reason": a.reason, "reply": a.reply}
@@ -606,21 +610,22 @@ def my_hours(db: OrmSession = Depends(db_session), user=Depends(current_user)):
 
 
 class ConfirmHoursBody(BaseModel):
-    # 各段的报酬方式 [{shift_id, position_id, reward}]，reward 为 hours 记志愿时长 /
-    # pay 劳务（该段岗位可选劳务时才行）。没列到的可劳务段按志愿时长记。
-    parts: list[dict] = []
+    # 每一处的报酬方式 {key: "hours" | "pay"}，key 取自 /me/hours 返回的 choices
+    # （整场统一选只有一处）。没列到的按志愿时长记。
+    choices: dict[str, str] = {}
 
 
 @router.post("/hours/{record_id}/confirm")
 def confirm_hours(record_id: str, body: ConfirmHoursBody,
                   db: OrmSession = Depends(db_session), user=Depends(current_user)):
-    """本人确认这条时长没问题，并给每一段选定报酬方式。截止前可以改主意再点一次。
+    """本人确认这条时长没问题，并选定报酬方式。截止前可以改主意再点一次。
 
-    报酬方式按段（场次 + 岗位）选：同一场活动里有的岗位可选劳务、有的只记志愿
-    时长，一笔账里两种可以并存。"""
-    # 确认要按段改写报酬方式：先把这一行锁住再读改写，否则和
-    # 管理端的手动加减、名单导入、申诉改值并发时，后提交的那次会把对方
-    # 刚写进去的段与报酬选择一起盖上
+    怎么选看活动的报酬方式（见 hours.PAY_MODES）：整场统一选只选一次；按岗位
+    分别选按项选，同一场活动里有的项可选劳务、有的只记志愿时长，一笔账里两种
+    可以并存。"""
+    # 确认要按段改写报酬方式：先把这一行锁住再读改写，否则和管理端的手动
+    # 加减、名单导入、申诉改值并发时，后提交的那次会把对方刚写进去的段与
+    # 报酬选择一起盖上
     r = db.get(HoursRecord, record_id, with_for_update=True)
     if r is None or r.user_id != user.id:
         raise HTTPException(404, "时长记录不存在")
@@ -636,34 +641,25 @@ def confirm_hours(record_id: str, body: ConfirmHoursBody,
             .filter(HoursAppeal.record_id == r.id,
                     HoursAppeal.status == "pending").first()):
         raise HTTPException(409, "您的申诉正在处理中，处理完成后会重新核准")
-    segments = r.live_segments()
-    pay_ok = hours_flow.pay_positions(db, r)
-    # 党校同学只记志愿时长（见 hours.PARTY_SCHOOL）：下面按岗位的报错文案是
-    # 「岗位没有开放劳务」，对党校同学说不通，这里单独挡一道、说明原因
+    allowed = {c["key"] for c in hours_flow.choices(db, r, act)}
+    # 党校同学只记志愿时长（见 hours.PARTY_SCHOOL）：下面的报错文案说的是「这一项
+    # 没有开放劳务」，对党校同学说不通，这里单独挡一道、说明原因
     is_party = hours_flow.is_party_school(db, r.activity_id, r.user_id)
-    segs = {(s.shift_id, s.position_id): s for s in segments if s.kind == "shift"}
-    chosen: dict[tuple, str] = {}
-    for it in body.parts:
-        key = (it.get("shift_id"), it.get("position_id"))
-        reward = it.get("reward")
+    chosen: set[str] = set()
+    for key, reward in body.choices.items():
         if reward not in HoursRecord.REWARD_LABELS:
             raise HTTPException(400, "报酬方式只能是 志愿时长 / 劳务")
-        seg = segs.get(key)
-        if seg is None:
-            # 匹配不到就报错，不静默跳过：签到重算过之后段可能已经变了，
-            # 悄悄不生效的话，本人以为选了劳务，账上还是志愿时长
-            raise HTTPException(400, "这笔时长里没有这一段：签到重算后段可能"
-                                     "已经变了，请刷新后重试")
-        if reward == "pay" and is_party:
+        if reward != "pay":
+            continue
+        if is_party:
             raise HTTPException(400, "党校同学只记志愿时长，不能选劳务")
-        if reward == "pay" and key[1] not in pay_ok:
-            raise HTTPException(400, f"「{seg.label}」{seg.position_name}的岗位"
-                                     f"没有开放劳务，只能记志愿时长")
-        chosen[key] = reward
-    for s in segments:
-        if s.kind == "shift":
-            s.reward = ("pay" if chosen.get((s.shift_id, s.position_id)) == "pay"
-                        else "")
+        if key not in allowed:
+            # 匹配不到就报错，不静默跳过：签到重算、管理者关了劳务之后可选的
+            # 项可能已经变了，悄悄不生效的话，本人以为选了劳务，账上还是志愿时长
+            raise HTTPException(400, "这一项未开放劳务，或时长明细已经变动，"
+                                     "请刷新后重试")
+        chosen.add(key)
+    hours_flow.sync_rewards(db, r, chosen, act)
     r.confirmed_at = now()
     db.commit()
     return {"ok": True, "counted_hours": r.counted_hours(),

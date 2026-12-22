@@ -68,6 +68,11 @@
             <div v-if="act.volunteer_benefit" class="side-note benefit">
               <b>{{ t('志愿者保障') }}</b>
               <p>{{ act.volunteer_benefit }}</p>
+              <!-- 整场统一选择：劳务说在活动上，岗位上不挂标签 -->
+              <p v-if="act.pay_mode === 'whole'">
+                {{ act.pay_note ? t('报酬方式：可选劳务（本活动全部时长统一选择），{0}', [act.pay_note])
+                                : t('报酬方式：可选劳务（本活动全部时长统一选择）') }}
+              </p>
             </div>
           </div>
         </el-card>
@@ -206,7 +211,7 @@
           <p v-if="myPosition(g).attire_text" class="mine-note">
             <b>{{ t('志愿服装：') }}</b>{{ attireText(myPosition(g)) }}
           </p>
-          <p v-if="myPosition(g).pay_text" class="mine-note">
+          <p v-if="payText(myPosition(g))" class="mine-note">
             <b>{{ t('报酬方式：') }}</b>{{ t('{0}（核准时长时再选）', [payText(myPosition(g))]) }}</p>
           <MaterialList v-if="myPosition(g).attachments?.length"
                         :items="myPosition(g).attachments"
@@ -784,7 +789,7 @@ function nameTags(it) {
   const out = []
   if (it.p.needs_leader) out.push({ text: t('设组长'), type: 'warning' })
   if (it.p.attire !== 'none') out.push({ text: t('服装{0}', [t(it.p.attire_label)]), type: 'primary' })
-  if (it.p.pay_optional) out.push({ text: t('可选劳务'), type: 'warning' })
+  if (payByPosition() && it.p.pay_optional) out.push({ text: t('可选劳务'), type: 'warning' })
   if (it.p.material_count) {
     out.push({ text: t('材料 {0}{1}', [it.p.material_count, it.p.training_visible ? '' : t('·报名后可看')]),
                type: it.p.training_visible ? 'success' : 'info' })
@@ -854,8 +859,10 @@ function attireText(p) {
   if (!p || p.attire === 'none') return ''
   return p.attire_note ? t('{0}，{1}', [t(p.attire_label), p.attire_note]) : t(p.attire_label)
 }
+// 岗位上的「可选劳务」只在活动按岗位分别选择报酬方式时算数
+const payByPosition = () => act.value?.pay_mode === 'position'
 function payText(p) {
-  if (!p?.pay_optional) return ''
+  if (!payByPosition() || !p?.pay_optional) return ''
   return p.pay_note ? t('{0}，{1}', [t('可选劳务'), p.pay_note]) : t('可选劳务')
 }
 

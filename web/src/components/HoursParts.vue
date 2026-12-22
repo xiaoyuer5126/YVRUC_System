@@ -10,6 +10,16 @@
       <span v-if="p.position && p.position !== p.label" class="dim">{{ p.position }}</span>
       <b>{{ p.hours }}h</b>
       <el-tag v-if="p.reward === 'pay'" size="small" effect="plain" type="warning">{{ t('劳务') }}</el-tag>
+      <!-- 管理端、按岗位分别选择：手动加扣与调整段计入哪个岗位 -->
+      <template v-if="anchorable && ADJUST.includes(p.kind)">
+        <el-tooltip v-if="p.needs_anchor" placement="top"
+                    content="该志愿者涉及多个岗位、培训或彩排，请指定本段时长计入哪一项；未指定的按志愿时长记">
+          <el-tag size="small" type="warning">待指定</el-tag>
+        </el-tooltip>
+        <span v-else-if="p.anchor_label" class="dim">计入 {{ p.anchor_label }}</span>
+        <el-tag v-else-if="p.pay_optional" size="small" effect="plain" type="info">可选劳务</el-tag>
+        <el-button size="small" link type="primary" @click="$emit('anchor', p)">指定</el-button>
+      </template>
       <!-- 只有管理者能删，而且只删得掉手动加的那几段：签到算出来的那些段是
            记录的依据，删了账就没了出处 -->
       <el-button v-if="removable && p.kind === 'manual'" size="small" link
@@ -25,8 +35,11 @@ import { t, tTime } from '../i18n'
 defineProps({
   parts: { type: Array, default: () => [] },
   removable: { type: Boolean, default: false },
+  // 管理端：调整段可以指定计入哪个岗位（活动按岗位分别选择报酬方式时）
+  anchorable: { type: Boolean, default: false },
 })
-defineEmits(['remove'])
+defineEmits(['remove', 'anchor'])
+const ADJUST = ['manual', 'override', 'appeal']
 </script>
 
 <style scoped>

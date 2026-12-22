@@ -14,8 +14,9 @@ from sqlalchemy.orm import Session as OrmSession
 
 from .audit import log as audit_log
 from .integrations import msgcenter
-from .models import (Activity, Enrollment, HoursAppeal, HoursRecord,
-                     HoursRequest, Position, User, now, uid)
+from .models import (ADJUST_KINDS, Activity, Enrollment, HoursAppeal,
+                     HoursRecord, HoursRequest, HoursSegment, Position, Shift,
+                     User, now, uid)
 
 
 # 以党校同学身份补招进来的报名（Enrollment.source）。党校同学的志愿时长另有
@@ -123,9 +124,8 @@ def revoke_approval(db: OrmSession, act: Activity) -> bool:
 def reopen_record(db: OrmSession, act: Activity, rec: HoursRecord | None) -> bool:
     """管理者改了这一笔的数（手动加扣、删段、核定）：本人得对着新数重新表态。
 
-    确认作废、劳务选择清掉（本人是对着旧数选的；扣减只记在志愿时长上，留着
-    劳务会把志愿那一半扣成负数），重新核准时一定通知到他（approved_hours 清
-    空）。核准过的活动撤销核准。rec 为 None 是这一笔整个删掉了，只撤销核准。
+    确认作废、劳务选择清掉（本人是对着旧数选的，得对着新数重新选），重新
+    核准时一定通知到他（approved_hours 清空）。核准过的活动撤销核准。rec 为 None 是这一笔整个删掉了，只撤销核准。
     返回是否撤销了核准。
     """
     if rec is not None:
@@ -163,32 +163,183 @@ def is_party_school(db: OrmSession, activity_id: str, user_id: str) -> bool:
                     Enrollment.source == PARTY_SCHOOL).first() is not None)
 
 
-def pay_positions(db: OrmSession, rec: HoursRecord) -> dict[str, Position]:
-    """这笔时长里开了「可选劳务」的岗位，按岗位 id。
+# 活动的报酬方式（Activity.pay_mode）。补记录活动没有岗位，只给前两种
+PAY_MODES = {"hours": "仅记志愿时长", "whole": "整场统一选择",
+             "position": "按岗位分别选择"}
+RECORD_PAY_MODES = ("hours", "whole")
+# 整场统一选时，本人那一次选择的 key
+WHOLE_KEY = "all"
 
-    按岗位现在的设置判断：管理者在核准后才给岗位开劳务，本人照样能选。
-    党校同学不能选劳务：他们的时长另作党校学分认定用，只记志愿时长
-    （见 PARTY_SCHOOL），所以这里直接返回空。"""
-    if is_party_school(db, rec.activity_id, rec.user_id):
+
+def unit_key(shift_id: str | None, position_id: str | None) -> str:
+    """一项（岗位或培训彩排）的 key：签到段按（场次, 岗位）认，本人也按它选。
+
+    同一项的几个时段算一项：本人确认时选一次，几段一起走。"""
+    return f"u:{shift_id or ''}:{position_id or ''}"
+
+
+def seg_key(seg: HoursSegment) -> str:
+    """不计入任何一项、单独可选劳务的那一段的 key。"""
+    return f"s:{seg.id}"
+
+
+def _unit_of(seg: HoursSegment) -> str | None:
+    return unit_key(seg.shift_id, seg.position_id) if seg.shift_id else None
+
+
+def _own_choice(seg: HoursSegment) -> bool:
+    """不计入任何一项、单独可选劳务的调整段。"""
+    return (seg.kind in ADJUST_KINDS and seg.anchored and not seg.shift_id
+            and seg.pay_optional)
+
+
+def record_units(rec: HoursRecord) -> list[str]:
+    """这笔时长里签到算出来的那几项，按出现顺序去重。"""
+    out: list[str] = []
+    for s in rec.live_segments():
+        if s.kind == "shift" and s.shift_id:
+            k = _unit_of(s)
+            if k not in out:
+                out.append(k)
+    return out
+
+
+def follow_unit(seg: HoursSegment, units: list[str]) -> str | None:
+    """这一段跟着哪一项的报酬选择走（按岗位分别选时）。
+
+    签到段就是它自己那一项。调整段指定过的跟着指定的那一项（明确不计入的是
+    None）；没指定过的，本人只参加过一项就跟着那一项，多项的不跟（待指定，按
+    志愿时长记）。名单导入段不跟任何一项。"""
+    if seg.kind == "shift":
+        return _unit_of(seg)
+    if seg.kind in ADJUST_KINDS:
+        if seg.anchored:
+            return _unit_of(seg)
+        return units[0] if len(units) == 1 else None
+    return None
+
+
+def needs_anchor(seg: HoursSegment, units: list[str]) -> bool:
+    """按岗位分别选时，这一段调整还没指定计入哪一项、本人又参加过多项。"""
+    return seg.kind in ADJUST_KINDS and not seg.anchored and len(units) > 1
+
+
+def pay_units(db: OrmSession, rec: HoursRecord) -> dict[str, str]:
+    """按岗位分别选时，这笔时长里开了可选劳务的那几项：{项的 key: 劳务标准}。
+
+    按岗位、培训彩排现在的设置判断：管理者在核准后才开劳务，本人照样能选。
+    服务岗位看 Position.pay_optional，培训彩排看 Shift.pay_optional。"""
+    pairs = {(s.shift_id, s.position_id) for s in rec.live_segments()
+             if s.kind == "shift" and s.shift_id}
+    if not pairs:
         return {}
-    ids = {s.position_id for s in rec.live_segments()
-           if s.kind == "shift" and s.position_id}
-    if not ids:
-        return {}
-    return {p.id: p for p in db.query(Position)
-            .filter(Position.id.in_(ids), Position.pay_optional.is_(True))}
+    shifts = {g.id: g for g in db.query(Shift)
+              .filter(Shift.id.in_({p[0] for p in pairs}))}
+    pos_ids = {p[1] for p in pairs if p[1]}
+    positions = ({p.id: p for p in db.query(Position)
+                  .filter(Position.id.in_(pos_ids))} if pos_ids else {})
+    out = {}
+    for shift_id, position_id in pairs:
+        g = shifts.get(shift_id)
+        if g is None:
+            continue
+        if g.is_attached():
+            if g.pay_optional:
+                out[unit_key(shift_id, position_id)] = g.pay_note
+            continue
+        pos = positions.get(position_id)
+        if pos is not None and pos.pay_optional:
+            out[unit_key(shift_id, position_id)] = pos.pay_note
+    return out
+
+
+def choices(db: OrmSession, rec: HoursRecord,
+            act: Activity | None = None) -> list[dict]:
+    """本人确认时能选报酬方式的那几处：[{key, note}]，一处都没有就不用选。
+
+    党校同学只记志愿时长（见 PARTY_SCHOOL），没有可选的。"""
+    act = act or db.get(Activity, rec.activity_id)
+    if act is None or act.pay_mode not in ("whole", "position"):
+        return []
+    segs = rec.live_segments()
+    if not segs or is_party_school(db, rec.activity_id, rec.user_id):
+        return []
+    if act.pay_mode == "whole":
+        return [{"key": WHOLE_KEY, "note": act.pay_note}]
+    pay = pay_units(db, rec)
+    out = [{"key": k, "note": pay[k]} for k in record_units(rec) if k in pay]
+    out += [{"key": seg_key(s), "note": s.pay_note} for s in segs
+            if _own_choice(s)]
+    return out
+
+
+def chosen_pay(rec: HoursRecord, mode: str) -> set[str]:
+    """本人现在选了劳务的那几处（choices 的 key），从段上记的 reward 读出来。"""
+    segs = rec.live_segments()
+    if mode == "whole":
+        return {WHOLE_KEY} if any(s.reward == "pay" for s in segs) else set()
+    out = set()
+    for s in segs:
+        if s.reward != "pay":
+            continue
+        if s.kind == "shift" and s.shift_id:
+            out.add(_unit_of(s))
+        elif _own_choice(s):
+            out.add(seg_key(s))
+    return out
+
+
+def choice_key(seg: HoursSegment, mode: str, units: list[str]) -> str | None:
+    """这一段归在哪一处选择下（不论那一处现在能不能选）。"""
+    if mode == "whole":
+        return WHOLE_KEY
+    if mode != "position":
+        return None
+    if _own_choice(seg):
+        return seg_key(seg)
+    return follow_unit(seg, units)
+
+
+def sync_rewards(db: OrmSession, rec: HoursRecord,
+                 chosen: set[str] | None = None,
+                 act: Activity | None = None) -> None:
+    """按活动的报酬方式，把这笔时长各段的 reward 写好。不提交事务。
+
+    reward 是结算的依据（见 models.part_is_pay），这里是写它的唯一一处：哪一段
+    能选、跟着谁走只在这里定。chosen 是本人选了劳务的那几处（choices 的 key）；
+    None 表示沿用段上现在的选择——段变了（重算签到、岗位开关了劳务、调整段
+    指定了归属）之后调一次，让跟着走的段和能不能选的规则重新对齐。
+    """
+    act = act or db.get(Activity, rec.activity_id)
+    mode = act.pay_mode if act else "hours"
+    allowed = {c["key"] for c in choices(db, rec, act)}
+    if chosen is None:
+        chosen = chosen_pay(rec, mode)
+    picked = chosen & allowed
+    units = record_units(rec)
+    for s in rec.live_segments():
+        s.reward = "pay" if choice_key(s, mode, units) in picked else ""
+
+
+def has_pay_choice(db: OrmSession, rec: HoursRecord) -> bool:
+    """这个人确认时要不要选报酬方式：通知里那句「请选择报酬方式」看它。"""
+    return bool(choices(db, rec))
 
 
 def parts_view(db: OrmSession, rec: HoursRecord) -> list[dict]:
-    """给本人看的明细：每段带上能不能选劳务（pay_ok）、劳务说明和眼下记的
-    报酬方式（reward，同 HoursRecord.split 的口径，跟合计对得上）。"""
-    segs = rec.live_segments()
-    pay = pay_positions(db, rec)
+    """给本人看的明细：每段带上它归在哪一处选择下（key，为空就是不能选、只记
+    志愿时长）和眼下记的报酬方式（reward，同 HoursRecord.split 的口径，跟合计
+    对得上）。"""
+    act = db.get(Activity, rec.activity_id)
+    mode = act.pay_mode if act else "hours"
+    notes = {c["key"]: c["note"] for c in choices(db, rec, act)}
+    units = record_units(rec)
     out = []
-    for s in segs:
-        pos = pay.get(s.position_id) if s.kind == "shift" else None
-        out.append({**s.out(), "pay_ok": pos is not None,
-                    "pay_note": pos.pay_note if pos else "",
+    for s in rec.live_segments():
+        k = choice_key(s, mode, units)
+        k = k if k in notes else None
+        out.append({**s.out(), "key": k, "pay_ok": k is not None,
+                    "pay_note": notes.get(k, "") if k else "",
                     "reward": "pay" if s.is_pay() else "hours"})
     return out
 
