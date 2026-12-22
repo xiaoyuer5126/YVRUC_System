@@ -338,7 +338,11 @@ def parts_view(db: OrmSession, rec: HoursRecord) -> list[dict]:
     for s in rec.live_segments():
         k = choice_key(s, mode, units)
         k = k if k in notes else None
-        out.append({**s.out(), "key": k, "pay_ok": k is not None,
+        # unit：这一段计入哪一项（按岗位分别选时）。那一项不能选劳务时 key 为空，
+        # 弹窗仍靠它把计入的手动加扣并进那一项显示
+        unit = (follow_unit(s, units)
+                if mode == "position" and not _own_choice(s) else None)
+        out.append({**s.out(), "key": k, "unit": unit, "pay_ok": k is not None,
                     "pay_note": notes.get(k, "") if k else "",
                     "reward": "pay" if s.is_pay() else "hours"})
     return out

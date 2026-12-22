@@ -45,7 +45,7 @@
         <template #actions="{ row }">
           <el-button v-if="canReconfirm(row)" size="small" type="primary"
                      :plain="!!row.confirmed_at" @click="openConfirm(row)">
-            {{ t(row.confirmed_at ? '改报酬方式' : '确认无误') }}
+            {{ t(confirmLabel(row)) }}
           </el-button>
           <el-button v-if="row.can_appeal" size="small" plain @click="openAppeal(row)">{{ t('时长有异议') }}</el-button>
         </template>
@@ -80,7 +80,7 @@
             <div class="btn-row">
               <el-button v-if="canReconfirm(row)" size="small" type="primary"
                          :plain="!!row.confirmed_at" @click="openConfirm(row)">
-                {{ t(row.confirmed_at ? '改报酬方式' : '确认无误') }}
+                {{ t(confirmLabel(row)) }}
               </el-button>
               <el-button v-if="row.can_appeal" size="small" plain @click="openAppeal(row)">{{ t('时长有异议') }}</el-button>
               <span v-if="!canReconfirm(row) && !row.can_appeal" class="dim">—</span>
@@ -93,9 +93,12 @@
     <!-- 校外自行报名的活动单独一条账：没有场次、报名和签到，见后端 hours_claims -->
     <HoursClaims @total="claimsTotal = $event" />
 
-    <el-dialog v-model="cf.visible" :title="t('确认时长')" width="480"
+    <el-dialog v-model="cf.visible"
+               :title="t(cf.row?.pay_allowed ? '确认时长并选择报酬方式' : '确认时长')" width="480"
                :before-close="guardConfirm" @opened="guardConfirm.snap">
-      <p class="dim">{{ t('「{0}」记 {1} 小时。确认后到截止前仍可改。', [cf.row?.activity_title, cf.row?.hours]) }}</p>
+      <!-- 有可选的报酬方式时写明「先选再确认」：只写「确认无误」，志愿者看不出点开后还要选 -->
+      <p v-if="cf.row?.pay_allowed" class="dim">{{ t('「{0}」本次服务共 {1} 小时。请在下方选择报酬方式，再点击「确认无误」；确认后无法再提出申诉，如有异议请先点击「时长有异议」；截止前仍可修改报酬方式。', [cf.row?.activity_title, cf.row?.hours]) }}</p>
+      <p v-else class="dim">{{ t('「{0}」记 {1} 小时。确认后无法再提出申诉；如有异议，请先点击「时长有异议」。', [cf.row?.activity_title, cf.row?.hours]) }}</p>
       <!-- 整场统一选择：只选一次，这场活动的全部时长都跟着走 -->
       <template v-if="cf.row?.pay_allowed && cf.row?.pay_mode === 'whole'">
         <div class="dim" style="margin-bottom:8px">{{ t('报酬方式（本活动的全部时长统一选择）') }}</div>
@@ -109,22 +112,24 @@
             <span>{{ partName(p) }}</span>
             <span v-if="p.time" class="dim">{{ tTime(p.time) }}</span>
             <span v-if="p.position && p.position !== p.label" class="dim">{{ p.position }}</span>
-            <b>{{ p.hours }}h</b>
+            <b>{{ t('{0} 小时', [p.hours]) }}</b>
           </div>
         </div>
       </template>
       <!-- 按岗位分别选择：开了劳务的岗位、培训彩排各选一次，计入它的手动加扣跟着它走 -->
       <template v-else-if="cf.row?.pay_allowed">
-        <div class="dim" style="margin-bottom:8px">{{ t('报酬方式（选劳务的段不记志愿时长）') }}</div>
+        <div class="dim" style="margin-bottom:8px">{{ t('报酬方式（选择劳务的部分不计入志愿时长）') }}</div>
         <div v-for="(b, i) in cfBlocks" :key="i" class="seg">
           <div v-for="(p, j) in b.parts" :key="j" class="seg-head">
             <span>{{ partName(p) }}</span>
             <span v-if="p.time" class="dim">{{ tTime(p.time) }}</span>
             <!-- 普通岗位的标签就是岗位名，不写第二遍 -->
             <span v-if="p.position && p.position !== p.label" class="dim">{{ p.position }}</span>
-            <b>{{ p.hours }}h</b>
+            <!-- 有计入这一项的手动加扣、调整时，数字写这一项的合计，下面一句拆开 -->
+            <b v-if="!b.extras.length">{{ t('{0} 小时', [p.hours]) }}</b>
+            <b v-else-if="j === 0">{{ t('{0} 小时', [b.total]) }}</b>
           </div>
-          <div v-for="(p, j) in b.extras" :key="'x' + j" class="dim">{{ extraText(p) }}</div>
+          <div v-if="b.extras.length" class="dim">{{ breakdown(b) }}</div>
           <template v-if="b.key">
             <el-radio-group v-model="cf.rewards[b.key]" size="small">
               <el-radio value="hours">{{ t('志愿时长') }}</el-radio>
@@ -202,6 +207,9 @@ const AppealTag = (props) => {
 /** 能不能点确认：没确认过就确认；确认过之后只有这笔账里有可选劳务的段，
  *  才有「改报酬方式」可做，没有就不再给按钮。 */
 const canReconfirm = row => row.can_confirm && (!row.confirmed_at || row.pay_allowed)
+// 有可选的报酬方式时按钮写明要选：只写「确认无误」看不出点开后还要选
+const confirmLabel = row => (row.confirmed_at ? '改报酬方式'
+  : row.pay_allowed ? '确认并选择报酬' : '确认无误')
 
 const cf = ref({ visible: false, row: null, rewards: {}, busy: false })
 const guardConfirm = useCloseGuard(() => ({ ...cf.value.rewards }))
@@ -223,24 +231,40 @@ const cfBlocks = computed(() => {
   const notes = Object.fromEntries((row.choices || []).map(c => [c.key, c.note]))
   const out = []
   const byKey = {}
+  // 按计入的那一项归组（unit）：那一项不能选劳务时 key 为空，计入它的扣时
+  // 照样并进它，不单独成行。不计入任何一项的段各占一块
   for (const p of row.parts) {
-    if (!p.key) { out.push({ key: null, parts: [p], extras: [] }); continue }
-    if (!byKey[p.key]) {
-      byKey[p.key] = { key: p.key, note: notes[p.key] || '', parts: [], extras: [] }
-      out.push(byKey[p.key])
+    const g = p.unit || p.key
+    if (!g) { out.push({ key: null, parts: [p], extras: [] }); continue }
+    if (!byKey[g]) {
+      byKey[g] = { key: null, note: '', parts: [], extras: [] }
+      out.push(byKey[g])
     }
-    const follows = ADJUST.includes(p.kind) && p.key.startsWith('u:')
-    byKey[p.key][follows ? 'extras' : 'parts'].push(p)
+    const b = byKey[g]
+    if (p.key && !b.key) { b.key = p.key; b.note = notes[p.key] || '' }
+    b[ADJUST.includes(p.kind) && p.unit ? 'extras' : 'parts'].push(p)
+  }
+  for (const b of out) {
+    // 指定到的那一项没有签到段（极少见）：调整段自己当标题行
+    if (!b.parts.length) { b.parts = b.extras; b.extras = [] }
+    b.total = round2([...b.parts, ...b.extras].reduce((s, p) => s + p.hours, 0))
   }
   return out
 })
-function extraText(p) {
-  const n = Math.abs(p.hours)
-  if (p.kind === 'manual') {
-    return p.hours < 0 ? t('含手动扣减 {0} 小时（{1}）', [n, p.label])
-                       : t('含手动添加 {0} 小时（{1}）', [n, p.label])
+function round2(n) { return Math.round(n * 100) / 100 }
+// 「其中服务 4 小时、手动添加 1 小时（提前到场布置）、申诉改判 1 小时」
+function breakdown(b) {
+  const items = [t('服务 {0} 小时', [round2(b.parts.reduce((s, p) => s + p.hours, 0))])]
+  for (const p of b.extras) {
+    const n = Math.abs(p.hours)
+    if (p.kind === 'manual') {
+      items.push(p.hours < 0 ? t('手动扣减 {0} 小时（{1}）', [n, p.label])
+                             : t('手动添加 {0} 小时（{1}）', [n, p.label]))
+    } else {
+      items.push(t('{0} {1} 小时', [t(p.label), p.hours]))
+    }
   }
-  return t('含{0} {1} 小时', [t(p.label), p.hours])
+  return t('其中{0}', [items.join(t('、'))])
 }
 async function submitConfirm() {
   const c = cf.value
@@ -278,7 +302,10 @@ function stateOf(row) {
   const how = tReward(row.reward_label)
   if (row.locked) return { type: 'success', text: t('已锁定 · {0}', [how]) }
   if (row.approved && row.confirmed_at) return { type: 'success', text: t('已确认 · {0}', [how]) }
-  if (row.approved) return { type: 'warning', text: t('已核准请确认，如有异议请申诉') }
+  if (row.approved) {
+    return { type: 'warning',
+             text: t(row.pay_allowed ? '已核准，请确认并选择报酬方式' : '已核准请确认，如有异议请申诉') }
+  }
   return { type: 'info', text: t('待核准') }
 }
 </script>

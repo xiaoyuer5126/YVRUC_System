@@ -555,18 +555,26 @@ export default {
   '已确认：{0}': 'Confirmed: {0}',
   '确认时长': 'Confirm hours',
   '确认无误': 'Confirm',
-  '「{0}」记 {1} 小时。确认后到截止前仍可改。':
-    '“{0}”: {1} h. You can still change this until the deadline.',
+  '「{0}」本次服务共 {1} 小时。请在下方选择报酬方式，再点击「确认无误」；确认后无法再提出申诉，如有异议请先点击「时长有异议」；截止前仍可修改报酬方式。':
+    '“{0}”: {1} h in total. Choose your compensation below, then click “Confirm”. After confirming you can no longer appeal; if something is wrong, click “Appeal hours” first. You can change the compensation until the deadline.',
+  '「{0}」记 {1} 小时。确认后无法再提出申诉；如有异议，请先点击「时长有异议」。':
+    '“{0}”: {1} h. After confirming you can no longer appeal; if something is wrong, click “Appeal hours” first.',
+  '确认时长并选择报酬方式': 'Confirm hours and choose compensation',
+  '确认并选择报酬': 'Confirm & choose pay',
+  '已核准，请确认并选择报酬方式': 'Approved. Please confirm and choose compensation.',
   '「{0}」当前记为 {1} 小时。请填写实际到岗、离岗时间，负责人核对后决定是否修改。':
     '“{0}” is recorded as {1} h. Give your actual arrival and departure times; the organizer will review and decide.',
-  '报酬方式（选劳务的段不记志愿时长）':
+  '报酬方式（选择劳务的部分不计入志愿时长）':
     'Compensation (time paid as work does not count as volunteer hours)',
   '手动补录': 'Manual entry',
   '报酬方式（本活动的全部时长统一选择）':
     'Compensation (one choice for all your hours in this activity)',
-  '含手动扣减 {0} 小时（{1}）': 'Includes {0} h deducted manually ({1})',
-  '含手动添加 {0} 小时（{1}）': 'Includes {0} h added manually ({1})',
-  '含{0} {1} 小时': 'Includes {0}: {1} h',
+  '手动扣减 {0} 小时（{1}）': '{0} h deducted manually ({1})',
+  '手动添加 {0} 小时（{1}）': '{0} h added manually ({1})',
+  '{0} {1} 小时': '{0}: {1} h',
+  '服务 {0} 小时': 'service {0} h',
+  '{0} 小时': '{0} h',
+  '其中{0}': 'Made up of {0}',
   '报酬方式：可选劳务（本活动全部时长统一选择），{0}':
     'Compensation: paid work available (one choice for all hours in this activity), {0}',
   '报酬方式：可选劳务（本活动全部时长统一选择）':
