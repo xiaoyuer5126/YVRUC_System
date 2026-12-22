@@ -45,7 +45,8 @@ def _make(db, sid: str, spans: list[tuple[str, float]], *, pay_idx=(),
                    contacts=[{"name": "测试", "phone": "13900000000"}],
                    status="finished", reg_start=now() - timedelta(days=10),
                    reg_end=now() - timedelta(days=5), vb_names=["分段测试志愿服务"],
-                   pay_mode="position", created_by=admin.id)
+                   pay_mode="position" if pay_idx else "hours",
+                   created_by=admin.id)
     db.add(act)
     db.add(ActivityManager(id=uid("mgr"), activity_id=act.id, user_id=admin.id,
                            added_by=admin.id))
@@ -200,8 +201,11 @@ def test_接口里的明细键名与顺序(client, admin, db, take_student):
     assert [p["label"] for p in parts] == ["上午场", "下午场", "场外搬运", "中途离场"]
     keys = {"id", "label", "time", "position", "hours", "kind", "shift_id",
             "period_id", "position_id", "date"}
+    # 手动段另带归属三项（报酬方式按岗位分别选择时用，见 models.ADJUST_KINDS）
+    adjust = {"anchored", "pay_optional", "pay_note"}
     for p in parts:
-        assert set(p) == keys, p            # 没选劳务就只有这套键，没有 reward
+        # 没选劳务就只有这套键，没有 reward
+        assert set(p) == (keys | adjust if p["kind"] == "manual" else keys), p
     assert [p["date"] for p in parts] == [f"{g1.start_time:%Y-%m-%d}"] * 2 \
         + [MANUAL_DATE] * 2
     assert parts[0]["time"] == g1.span_text() and parts[0]["position"] == "上午场岗"

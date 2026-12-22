@@ -212,8 +212,11 @@ def test_已结束的活动改不了任何东西(client, admin, db, two_shifts):
     def refused(r):
         return r.status_code == 409 and "活动已结束" in r.json()["detail"]
 
-    assert refused(client.patch(f"/api/staff/activities/{two_shifts}",
-                                headers=admin, json={"title": "改个名"}))
+    # 活动信息在时长提交审核前仍可改，类型、招募范围和报名时间除外
+    # （见 test_pay_mode）
+    r = client.patch(f"/api/staff/activities/{two_shifts}", headers=admin,
+                     json={"recruit_colleges": ["文学院"]})
+    assert r.status_code == 400 and "活动已结束" in r.json()["detail"]
     # 不进调整状态：结束后没有报名可暂停
     assert refused(client.post(f"/api/staff/activities/{two_shifts}/edit-lock",
                                headers=admin))

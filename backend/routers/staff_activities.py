@@ -687,6 +687,11 @@ def _activity_saved_hours(db: OrmSession, act: Activity,
     """
     fields = {c["field"] for c in changes}
     out: dict = {}
+    if not fields & {"held_periods", "pay_mode", "pay_note"}:
+        return out
+    # 下面取锁会按库里的值重读活动行（populate_existing），会话不自动 flush：
+    # 先把这次的改动写下去，不然刚改的报酬方式、活动时间被读回旧值
+    db.flush()
     if "held_periods" in fields and act.is_record():
         rows = act.held_rows()
         for rec in hours_flow.lock_records(db, act.id):

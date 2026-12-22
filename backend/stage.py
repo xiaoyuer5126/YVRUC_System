@@ -88,6 +88,13 @@ def after_finish_open(db: OrmSession, act: Activity) -> bool:
             and hours_flow.pending_lock(db, act.id) is None)
 
 
+def after_finish_settings_open(db: OrmSession, act: Activity) -> bool:
+    """活动已结束、时长还没提交审核：活动信息（含报酬方式）还能改。补记录活动
+    审批通过就是「已结束」，同样在这一段里能改。"""
+    return (act.status == "finished" and not act.hours_locked()
+            and hours_flow.pending_lock(db, act.id) is None)
+
+
 def ensure_after_finish_open(db: OrmSession, act: Activity) -> None:
     """结束后改岗位的闸门：时长还开着、而且活动停在「已结束」。"""
     ensure_hours_editable(db, act)

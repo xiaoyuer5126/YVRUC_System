@@ -26,28 +26,21 @@ branch_labels = None
 depends_on = None
 
 
-def _add(table: str, column: sa.Column, default) -> None:
+def _add(table: str, name: str, type_, default) -> None:
     # server_default 把存量行填上，填完去掉，插入必须显式给值（口径同模型）
-    column.server_default = default
-    op.add_column(table, column)
-    op.alter_column(table, column.name, server_default=None)
+    op.add_column(table, sa.Column(name, type_, nullable=False,
+                                   server_default=default))
+    op.alter_column(table, name, server_default=None)
 
 
 def upgrade() -> None:
-    _add("activities", sa.Column("pay_mode", sa.String(length=12),
-                                 nullable=False), "hours")
-    _add("activities", sa.Column("pay_note", sa.String(length=256),
-                                 nullable=False), "")
-    _add("shifts", sa.Column("pay_optional", sa.Boolean(), nullable=False),
-         sa.false())
-    _add("shifts", sa.Column("pay_note", sa.String(length=256),
-                             nullable=False), "")
-    _add("hours_segments", sa.Column("anchored", sa.Boolean(), nullable=False),
-         sa.false())
-    _add("hours_segments", sa.Column("pay_optional", sa.Boolean(),
-                                     nullable=False), sa.false())
-    _add("hours_segments", sa.Column("pay_note", sa.String(length=256),
-                                     nullable=False), "")
+    _add("activities", "pay_mode", sa.String(length=12), "hours")
+    _add("activities", "pay_note", sa.String(length=256), "")
+    _add("shifts", "pay_optional", sa.Boolean(), sa.false())
+    _add("shifts", "pay_note", sa.String(length=256), "")
+    _add("hours_segments", "anchored", sa.Boolean(), sa.false())
+    _add("hours_segments", "pay_optional", sa.Boolean(), sa.false())
+    _add("hours_segments", "pay_note", sa.String(length=256), "")
     op.execute(
         "UPDATE activities SET pay_mode = 'position' WHERE id IN ("
         " SELECT s.activity_id FROM shifts s"

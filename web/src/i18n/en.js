@@ -562,6 +562,15 @@ export default {
   '报酬方式（选劳务的段不记志愿时长）':
     'Compensation (time paid as work does not count as volunteer hours)',
   '手动补录': 'Manual entry',
+  '报酬方式（本活动的全部时长统一选择）':
+    'Compensation (one choice for all your hours in this activity)',
+  '含手动扣减 {0} 小时（{1}）': 'Includes {0} h deducted manually ({1})',
+  '含手动添加 {0} 小时（{1}）': 'Includes {0} h added manually ({1})',
+  '含{0} {1} 小时': 'Includes {0}: {1} h',
+  '报酬方式：可选劳务（本活动全部时长统一选择），{0}':
+    'Compensation: paid work available (one choice for all hours in this activity), {0}',
+  '报酬方式：可选劳务（本活动全部时长统一选择）':
+    'Compensation: paid work available (one choice for all hours in this activity)',
   '管理者核定时调整': 'Adjusted by the organizer',
   '申诉改判': 'Changed after appeal',
   '小时': 'h',

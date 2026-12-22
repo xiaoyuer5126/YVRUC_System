@@ -34,14 +34,16 @@
       </template>
       <template #extra>
         <!-- 「调整岗位」只在岗位设置那一页出现一次，页头不重复放 -->
-        <el-button v-if="!isRecord" @click="openPoster">活动招募</el-button>
+        <!-- 结束之后不再招募，招募文案与二维码用不上了 -->
+        <el-button v-if="!isRecord && !isOver" @click="openPoster">活动招募</el-button>
         <!-- 急招置顶：全校层面的调度，只给会长团/管理员 -->
         <el-button v-if="canSee.pin() && act.status === 'published'"
                    :type="act.pinned ? 'danger' : 'default'" :plain="act.pinned"
                    :loading="pinBusy" @click="togglePin">
           {{ act.pinned ? '取消急招置顶' : '置顶为急招' }}
         </el-button>
-        <el-button v-if="!isOver" @click="editBase = true">编辑基本信息</el-button>
+        <!-- 结束后、时长提交审核前活动信息仍可改（见后端 after_finish_settings_open） -->
+        <el-button v-if="!isOver || act.settings_open" @click="editBase = true">编辑基本信息</el-button>
         <!-- 暂停招募管的是整个活动的报名期（提前截止），和岗位上的「暂停报名」不是一回事 -->
         <el-popconfirm v-if="act.status === 'published'"
                        title="暂停招募后不再接受新报名和候补，确认暂停？"
@@ -192,7 +194,7 @@
         <!-- 结束之后名单定死了。时长提交审核前，已有岗位的时段、计时、劳务和
              文字还能直接改（不进调整状态，没人报名可暂停），其余只读 -->
         <el-alert v-if="finishedEdit" type="info" show-icon :closable="false"
-                  title="活动已结束。提交时长审核前，仍可调整岗位的时段、时长认定、可选劳务和说明文字。" />
+                  title="活动已结束。提交时长审核前，仍可修改活动信息和岗位的时段、时长认定、可选劳务和说明文字；活动类型、招募范围和报名时间不得修改。" />
         <el-alert v-else-if="isOver" type="info" show-icon :closable="false"
                   :title="`活动${act.status_label}，安排与信息均为只读`" />
         <el-alert v-else-if="structureLocked" type="info" show-icon :closable="false">
@@ -426,10 +428,12 @@
           <span class="dim">{{ t.time_text }} · {{ t.location || act.location || '地点待定' }}</span>
           <span class="dim">{{ t.hours_label }}</span>
           <el-tag size="small" effect="plain">{{ t.applies_text }}参加</el-tag>
+          <el-tag v-if="payByPosition && t.pay_optional" size="small" type="info">可选劳务</el-tag>
           <span class="dim">已带上 {{ t.enrolled }} 人</span>
           <span v-if="t.note" class="dim">备注：{{ t.note }}</span>
           <span class="btn-row" style="margin-left:auto">
-            <el-button size="small" link type="primary" :disabled="addLocked"
+            <!-- 结束后、提交时长审核前也能改（时段、计时、劳务和文字） -->
+            <el-button size="small" link type="primary" :disabled="structureLocked"
                        @click="openAttached(t)">编辑</el-button>
             <el-popconfirm :title="`删除「${t.name}」？相关签到记录会同时清除`"
                            @confirm="delShift(t)" :disabled="addLocked">
@@ -812,6 +816,14 @@
           <!-- 说明文字要能换行：窄屏下 toolbar 的子项不收缩，不给宽度就会被裁掉 -->
           <span class="dim" style="flex:1 1 260px">第一页用于志愿北京时长录入，选择劳务的人和党校同学不在其中，包含身份证号；第二页「劳务」列出有劳务的人和时段，下载留痕</span>
         </div>
+        <!-- 报酬方式在这一页直接看、直接改：核准前最后核对的就是它 -->
+        <div class="pay-line">
+          <span>报酬方式：<b>{{ payModeLabel }}</b></span>
+          <span v-if="act.pay_mode === 'position'" class="dim">（可选劳务：{{ payNames.join('、') || '暂无' }}）</span>
+          <span v-else-if="act.pay_mode === 'whole'" class="dim pre">劳务备注：{{ act.pay_note }}</span>
+          <el-button v-if="act.settings_open || !isOver" size="small" link type="primary"
+                     @click="openPayDlg">修改</el-button>
+        </div>
 
         <!-- 时长申诉：出了岔子的那一条才走这里，不是全员自报 -->
         <template v-if="appeals.length">
@@ -985,8 +997,8 @@
             <div v-if="hoursState.approved_at" class="mh-row">
               <span class="dim">本人表态</span><VolunteerSide :row="row" />
             </div>
-            <HoursParts :parts="row.parts" removable
-                        @remove="p => delManualPart(row, p)" />
+            <HoursParts :parts="row.parts" removable :anchorable="payByPosition && !hoursFrozen"
+                        @remove="p => delManualPart(row, p)" @anchor="p => openAnchor(row, p)" />
           </template>
         </DataCards>
         <div v-else-if="hours.length" class="scroll-x">
@@ -996,7 +1008,8 @@
           <el-table-column type="expand" width="30">
             <template #default="{row}">
               <HoursParts :parts="row.parts" removable
-                          @remove="p => delManualPart(row, p)" />
+                          :anchorable="payByPosition && !hoursFrozen"
+                          @remove="p => delManualPart(row, p)" @anchor="p => openAnchor(row, p)" />
             </template>
           </el-table-column>
           <el-table-column label="姓名" width="110">
@@ -1066,12 +1079,34 @@
                             style="width:150px" />
             <el-input v-model="mh.note" placeholder="备注（必填，写明为什么）"
                       :disabled="hoursFrozen" style="width:220px" />
+          </div>
+          <!-- 按岗位分别选择：这段时长计入哪个岗位，就跟着志愿者在那个岗位的选择走 -->
+          <div v-if="payByPosition" class="toolbar" style="align-items:flex-start;margin-top:8px">
+            <span>计入岗位</span>
+            <el-select v-model="mh.unit" :disabled="hoursFrozen" style="width:300px;max-width:100%">
+              <el-option v-if="mh.sign === 'add'" value="" label="不计入具体岗位" />
+              <el-option v-for="u in mhUnits" :key="u.key" :value="u.key" :label="u.label" />
+            </el-select>
+            <template v-if="mh.sign === 'add' && !mh.unit">
+              <el-checkbox v-model="mh.pay_optional" :disabled="hoursFrozen">可选劳务</el-checkbox>
+              <el-input v-if="mh.pay_optional" v-model="mh.pay_note" maxlength="256"
+                        :disabled="hoursFrozen" placeholder="劳务备注：标准与发放方式"
+                        style="width:220px" />
+            </template>
+          </div>
+          <div class="toolbar" style="margin-top:8px">
             <el-button type="primary"
                        :disabled="hoursFrozen || !mh.userIds.length || !mh.note.trim()
                                   || !mh.date"
                        @click="addManualHours">
               {{ mh.sign === 'deduct' ? '批量扣减' : '批量添加' }}{{ mh.userIds.length ? `（${mh.userIds.length} 人）` : '' }}
             </el-button>
+          </div>
+          <div v-if="payByPosition && mh.sign === 'deduct'" class="dim">
+            扣减须选择岗位，按该志愿者在该岗位所选的报酬方式扣减。
+          </div>
+          <div v-else-if="act.pay_mode === 'whole'" class="dim">
+            本活动为整场统一选择，手动增减的时长随志愿者所选报酬方式记为志愿时长或按劳务计。
           </div>
           <div class="dim">
             只列这场活动已确认报名的志愿者；未报名的人员请在时长补录活动中补录。
@@ -1257,12 +1292,14 @@
     <el-dialog v-model="attDlg.visible"
                :title="(attDlg.editing ? '编辑' : '添加') + '培训 / 彩排'" width="620"
                :before-close="guardAttached" @opened="guardAttached.snap">
+      <el-alert v-if="finishedEdit" type="info" :closable="false" show-icon
+                title="活动已结束，仅可修改时段、时长认定、可选劳务和说明文字" />
       <p class="dim">
         与需培训岗位绑定报名，可以圈好几条岗位，有独立的签到码与时长。
       </p>
       <el-form label-width="100px">
         <el-form-item label="类型" required>
-          <el-radio-group v-model="attForm.kind">
+          <el-radio-group v-model="attForm.kind" :disabled="finishedEdit">
             <el-radio-button value="training">培训</el-radio-button>
             <el-radio-button value="rehearsal">彩排</el-radio-button>
           </el-radio-group>
@@ -1283,7 +1320,7 @@
           <div style="width:100%">
             <el-select v-model="attForm.applies_to_positions" multiple collapse-tags
                        collapse-tags-tooltip placeholder="留空 = 本活动所有报上名的人"
-                       style="width:100%">
+                       :disabled="finishedEdit" style="width:100%">
               <el-option-group v-if="posts.length" label="岗位">
                 <el-option v-for="x in posts" :key="x.p.id" :value="x.p.id"
                            :label="`${x.p.name}（${x.p.shift.time_text}）`" />
@@ -1310,6 +1347,16 @@
           <div class="dim" style="width:100%">
             {{ HOURS_HINT[attForm.hours_mode] }}
           </div>
+        </el-form-item>
+        <el-form-item v-if="payByPosition" label="报酬方式">
+          <el-checkbox v-model="attForm.pay_optional">
+            {{ attForm.kind === 'training' ? '本培训可选劳务' : '本彩排可选劳务' }}
+          </el-checkbox>
+          <div class="dim">按需勾选。若勾选，志愿者确认时长时选择报酬方式，劳务与志愿时长二选一</div>
+        </el-form-item>
+        <el-form-item v-if="payByPosition && attForm.pay_optional" label="劳务备注" required>
+          <el-input v-model="attForm.pay_note" maxlength="256" show-word-limit
+                    placeholder="标准与发放方式：如 50 元/次，活动后一周内发放" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -1779,11 +1826,12 @@
             </div>
           </div>
         </el-form-item>
-        <el-form-item label="报酬方式">
+        <!-- 可选劳务只在活动按岗位分别选择报酬方式时生效，别的方式下不显示 -->
+        <el-form-item v-if="payByPosition" label="报酬方式">
           <el-checkbox v-model="stationForm.pay_optional">本岗位可选劳务</el-checkbox>
-          <div class="dim">按需勾选。若勾选，志愿者确认时长时选择报酬方式，劳务与时长二选一</div>
+          <div class="dim">按需勾选。若勾选，志愿者确认时长时选择报酬方式，劳务与志愿时长二选一</div>
         </el-form-item>
-        <el-form-item v-if="stationForm.pay_optional" label="劳务备注" required
+        <el-form-item v-if="payByPosition && stationForm.pay_optional" label="劳务备注" required
                       class="fi-pay-note">
           <el-input v-model="stationForm.pay_note" maxlength="256" show-word-limit
                     placeholder="标准与发放方式：如 60元/小时，活动后一周内发放" />
@@ -2141,14 +2189,56 @@
     </template>
 
     <!-- 基本信息编辑 -->
+    <!-- 「时长管理」页上改报酬方式：和基本信息里那一项是同一份 -->
+    <el-dialog v-model="payDlg.visible" title="报酬方式" width="560"
+               :before-close="guardPay" @opened="guardPay.snap">
+      <el-form label-width="88px">
+        <PayModeFields :model-value="payDlg.form" :record="isRecord" />
+      </el-form>
+      <div v-if="hours.length" class="dim">修改报酬方式将撤销时长核准，并清除志愿者已选的报酬方式和确认。</div>
+      <template #footer>
+        <el-button @click="payDlg.visible = false">取消</el-button>
+        <el-button type="primary" :loading="payDlg.busy" @click="savePayMode">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 指定一段手动加扣或调整计入哪个岗位（按岗位分别选择时） -->
+    <el-dialog v-model="anchorDlg.visible" title="指定计入" width="480">
+      <p class="dim">{{ anchorDlg.name }} · {{ anchorDlg.part?.label }} {{ anchorDlg.part?.hours }} 小时</p>
+      <el-form label-width="88px">
+        <el-form-item label="计入岗位">
+          <el-select v-model="anchorDlg.unit" style="width:100%">
+            <el-option v-if="anchorDlg.part?.hours > 0" value="" label="不计入具体岗位" />
+            <el-option v-for="u in anchorDlg.units" :key="u.key" :value="u.key" :label="u.label" />
+          </el-select>
+        </el-form-item>
+        <template v-if="!anchorDlg.unit">
+          <el-form-item label="报酬方式">
+            <el-checkbox v-model="anchorDlg.pay_optional">可选劳务</el-checkbox>
+          </el-form-item>
+          <el-form-item v-if="anchorDlg.pay_optional" label="劳务备注" required>
+            <el-input v-model="anchorDlg.pay_note" maxlength="256"
+                      placeholder="标准与发放方式：如 80 元/次" />
+          </el-form-item>
+        </template>
+      </el-form>
+      <div class="dim">计入某个岗位后，本段时长按该志愿者在该岗位所选的报酬方式确定；修改后将撤销核准，并清除该志愿者的确认。</div>
+      <template #footer>
+        <el-button @click="anchorDlg.visible = false">取消</el-button>
+        <el-button type="primary" :loading="anchorDlg.busy" @click="saveAnchor">保存</el-button>
+      </template>
+    </el-dialog>
+
     <el-dialog v-model="editBase" title="编辑活动基本信息" width="620"
                :before-close="guardBase" @opened="guardBase.snap">
+      <el-alert v-if="isOver" type="info" :closable="false" show-icon
+                title="活动已结束。提交时长审核前，仍可修改活动信息，保存后不通知志愿者；活动类型、招募范围和报名时间不得修改。" />
       <ActivityForm v-model="baseForm" v-model:range="baseRange" :modes="modes"
-                    :status="act.status" />
+                    :status="act.status" :finished="isOver" />
       <template #footer>
         <el-button @click="editBase = false">取消</el-button>
         <el-button type="primary" :loading="savingBase" @click="saveBase()">
-          {{ isPublic && !act.editing ? '保存并通知变更' : '保存' }}
+          {{ isPublic && !act.editing && !isOver ? '保存并通知变更' : '保存' }}
         </el-button>
       </template>
     </el-dialog>
@@ -2175,6 +2265,8 @@ import AuditChanges from '../components/AuditChanges.vue'
 import DataCards from '../components/DataCards.vue'
 import FoldTitle from '../components/FoldTitle.vue'
 import ActivityForm from '../components/ActivityForm.vue'
+import PayModeFields from '../components/PayModeFields.vue'
+import { PAY_MODES } from '../composables/activityForm'
 import ArchiveDrawer from '../components/ArchiveDrawer.vue'
 import DateTimeField from '../components/DateTimeField.vue'
 import ScoreAlert from '../components/ScoreAlert.vue'
@@ -2340,7 +2432,7 @@ const moreSummary = computed(() => {   // vuecheck: script-only
   const f = stationForm.value
   if (isPost.value) timing(f)
   if (f.group_qr) out.push('岗位群')
-  if (f.pay_optional) out.push('可选劳务')
+  if (payByPosition.value && f.pay_optional) out.push('可选劳务')
   if (f.training_note?.trim()) out.push('有培训内容')
   if (isPost.value && f.note?.trim()) out.push('有备注')
   const files = positionDlg.value.editing?.attachments?.length || 0
@@ -2519,7 +2611,8 @@ const approveDlg = ref({ visible: false, deadline: '', busy: false })
 const lockDlg = ref({ visible: false, early: false, names: [], note: '', busy: false })
 // sign：add 加 / deduct 扣。扣减传负数（见后端 hours_manual），备注两边都必填。
 // date：这段时长算哪一天的服务（不是今天录的日期），一次批量共用一个
-const mh = ref({ userIds: [], sign: 'add', hours: 0.5, note: '', date: '' })
+const mh = ref({ userIds: [], sign: 'add', hours: 0.5, note: '', date: '',
+                unit: '', pay_optional: false, pay_note: '' })
 
 /** 这场活动服务的那一天，给手动时长当默认服务日期。
  *
@@ -2902,7 +2995,7 @@ function postTags(g, p) {
   const st = p.shift
   if (st.periods.length > 1) out.push({ text: `共 ${st.periods.length} 个时段 · 需全部参加`, type: 'warning' })
   if (p.needs_leader) out.push({ text: '设组长', type: 'warning' })
-  if (p.pay_optional) out.push({ text: '可选劳务', type: 'info' })
+  if (payByPosition.value && p.pay_optional) out.push({ text: '可选劳务', type: 'info' })
   if (st.flexible_time) out.push({ text: '时间灵活·可多次签到', type: 'success' })
   if (st.hours_mode !== 'checkin') out.push({ text: HOURS_LABEL[st.hours_mode], type: 'info' })
   // 报了名却没落在岗位上的人（管理员补录留下的）：当场看见，到「志愿者管理」调岗
@@ -3126,9 +3219,11 @@ function openAttached(s, preset = []) {
     periods: (s.periods || [emptyPeriod()]).map(periodCopy),
     applies_to_positions: [...s.applies_to_positions],
     hours_mode: s.hours_mode,
+    pay_optional: !!s.pay_optional, pay_note: s.pay_note || '',
   } : { kind: 'rehearsal', name: '', location: '', note: '',
         periods: [emptyPeriod()],
-        applies_to_positions: [...preset], hours_mode: 'fixed' }
+        applies_to_positions: [...preset], hours_mode: 'fixed',
+        pay_optional: false, pay_note: '' }
 }
 
 async function saveAttached() {
@@ -3136,6 +3231,8 @@ async function saveAttached() {
   if (!f.name?.trim()) return ElMessage.warning('请填写名称')
   const bad = badPeriods(f.periods)
   if (bad) return ElMessage.warning(bad)
+  const pay = payByPosition.value && f.pay_optional
+  if (pay && !f.pay_note?.trim()) return ElMessage.warning('请填写劳务备注')
   attDlg.value.busy = true
   try {
     const body = {
@@ -3143,13 +3240,18 @@ async function saveAttached() {
       applies_to_positions: f.applies_to_positions,
       hours_mode: f.hours_mode,
       periods: f.periods,
+      // 别的报酬方式下这一项不显示，原样发回，切回按岗位分别选择时照旧生效
+      pay_optional: f.pay_optional,
+      pay_note: f.pay_optional ? f.pay_note : '',
     }
     if (attDlg.value.editing) {
-      await api.patch(`/api/staff/shifts/${attDlg.value.editing.id}`, body)
+      const d = await api.patch(`/api/staff/shifts/${attDlg.value.editing.id}`, body)
+      if (d?.after_finish) savedToast(d, '已保存')
+      else ElMessage.success('已保存；已报名的志愿者会自动带上这一场')
     } else {
       await api.post(`/api/staff/activities/${activityId}/shifts`, body)
+      ElMessage.success('已保存；已报名的志愿者会自动带上这一场')
     }
-    ElMessage.success('已保存；已报名的志愿者会自动带上这一场')
     attDlg.value.visible = false
     loadAll()
   } finally { attDlg.value.busy = false }
@@ -3438,7 +3540,7 @@ async function saveStation() {
   if (f.attire !== 'none' && !f.attire_note?.trim()) {
     return ElMessage.warning('请填写服装备注')
   }
-  if (f.pay_optional && !f.pay_note?.trim()) {
+  if (payByPosition.value && f.pay_optional && !f.pay_note?.trim()) {
     revealMore('fi-pay-note')
     return ElMessage.warning('请填写劳务备注')
   }
@@ -3599,12 +3701,14 @@ async function saveBase(keepOutsiders = false) {
   if (err) return ElMessage.warning(err)
   savingBase.value = true
   try {
-    await api.patch(`/api/staff/activities/${activityId}`,
-                    { ...activityBody(baseForm.value, baseRange.value),
-                      keep_outsiders: keepOutsiders },
-                    { skipErrorToast: true })
-    ElMessage.success(isPublic.value && !act.value.editing
-      ? '已保存，变更将推送提醒志愿者' : '已保存')
+    const d = await api.patch(`/api/staff/activities/${activityId}`,
+                              { ...activityBody(baseForm.value, baseRange.value),
+                                keep_outsiders: keepOutsiders },
+                              { skipErrorToast: true })
+    if (!payChangedToast(d)) {
+      ElMessage.success(isPublic.value && !act.value.editing && !isOver.value
+        ? '已保存，变更将推送提醒志愿者' : '已保存')
+    }
     editBase.value = false
     loadAll()
   } catch (e) {
@@ -3954,14 +4058,101 @@ async function addManualHours() {
   if (!date) return ElMessage.warning('请选择服务日期：这段时长算哪一天的服务')
   // 扣减就是同一个接口传负数——后台按正负分「加」和「扣」，台账上是一段
   const value = sign === 'deduct' ? -Math.abs(hours) : Math.abs(hours)
+  if (payByPosition.value && sign === 'add' && !mh.value.unit && mh.value.pay_optional
+      && !mh.value.pay_note.trim()) return ElMessage.warning('请填写劳务备注')
   try {
+    const extra = payByPosition.value
+      ? { unit: mh.value.unit,
+          pay_optional: !mh.value.unit && sign === 'add' && mh.value.pay_optional,
+          pay_note: mh.value.pay_note }
+      : {}
     const d = await api.post(`/api/staff/activities/${activityId}/hours/manual`,
-      { items: userIds.map(sid => ({ student_id: sid, hours: value, note })), date })
+      { items: userIds.map(sid => ({ student_id: sid, hours: value, note })), date, ...extra })
     hoursChanged(d, `已为 ${d.count} 位志愿者${sign === 'deduct' ? '扣减' : '添加'}时长`)
     // 日期留着：一场活动的时长常是连着录几条，每来一条都重挑一次日历是白费事
-    mh.value = { userIds: [], sign: 'add', hours: 0.5, note: '', date }
+    mh.value = { userIds: [], sign: 'add', hours: 0.5, note: '', date,
+                 unit: '', pay_optional: false, pay_note: '' }
     hoursPreview(true)
   } catch { /* toast by api */ }
+}
+
+// —— 报酬方式 ——
+const payByPosition = computed(() => act.value?.pay_mode === 'position')
+const payModeLabel = computed(
+  () => PAY_MODES.find(m => m.code === act.value?.pay_mode)?.label || '')
+// 按岗位分别选择时开了可选劳务的岗位与培训彩排，「时长管理」页顶部列出来
+const payNames = computed(() => [...new Set([
+  ...posts.value.filter(x => x.p.pay_optional).map(x => x.p.name),
+  ...assignShifts.value.flatMap(g => realPositions(g))
+    .filter(p => p.pay_optional).map(p => p.name),
+  ...(act.value?.trainings || []).filter(t => t.pay_optional).map(t => t.name),
+])])
+const payDlg = ref({ visible: false, busy: false, form: { pay_mode: 'hours', pay_note: '' } })
+const guardPay = useCloseGuard(() => payDlg.value.form)
+function openPayDlg() {
+  payDlg.value = { visible: true, busy: false,
+                   form: { pay_mode: act.value.pay_mode, pay_note: act.value.pay_note || '' } }
+}
+/** 改了报酬方式、撤销了核准：说清楚要重新核准。返回是否已经提示过。 */
+function payChangedToast(d) {
+  if (!d?.reapproval_required) return false
+  ElMessage.warning('报酬方式已修改，原时长核准已撤销，请重新核准；有时长记录的志愿者需重新确认。')
+  return true
+}
+async function savePayMode() {
+  const f = payDlg.value.form
+  if (f.pay_mode === 'whole' && !f.pay_note.trim()) return ElMessage.warning('请填写劳务备注')
+  payDlg.value.busy = true
+  try {
+    const d = await api.patch(`/api/staff/activities/${activityId}`,
+                              { pay_mode: f.pay_mode, pay_note: f.pay_note })
+    if (!payChangedToast(d)) ElMessage.success('已保存')
+    payDlg.value.visible = false
+    await loadAll()
+    hoursPreview(true)
+  } finally { payDlg.value.busy = false }
+}
+
+// 手动加扣「计入岗位」的选项：选中的志愿者都参加过的那几项。有人还没进时长表
+// （一次都没签到）就没有可选的，只能不计入
+const mhUnits = computed(() => {
+  const rows = mh.value.userIds.map(sid => hours.value.find(r => r.user.student_id === sid))
+  if (!rows.length || rows.some(r => !r)) return []
+  return rows[0].units.filter(u => rows.every(r => r.units.some(x => x.key === u.key)))
+})
+// 只选了一位志愿者、他只参加过一项：自动选上
+watch(() => [mh.value.userIds.length, mhUnits.value.length], () => {
+  if (mh.value.userIds.length === 1 && mhUnits.value.length === 1) {
+    mh.value.unit = mhUnits.value[0].key
+  } else if (!mhUnits.value.some(u => u.key === mh.value.unit)) {
+    mh.value.unit = ''
+  }
+})
+
+const anchorDlg = ref({ visible: false, busy: false, row: null, part: null, name: '',
+                        units: [], unit: '', pay_optional: false, pay_note: '' })
+function openAnchor(row, part) {
+  if (!row.record_id) return ElMessage.warning('该行尚无时长记录，请先确认时长')
+  anchorDlg.value = {
+    visible: true, busy: false, row, part, name: row.user.name, units: row.units || [],
+    unit: part.anchored && part.shift_id
+      ? (row.units || []).find(u => u.key === `u:${part.shift_id}:${part.position_id || ''}`)?.key || ''
+      : '',
+    pay_optional: !!part.pay_optional, pay_note: part.pay_note || '',
+  }
+}
+async function saveAnchor() {
+  const d = anchorDlg.value
+  if (!d.unit && d.pay_optional && !d.pay_note.trim()) return ElMessage.warning('请填写劳务备注')
+  d.busy = true
+  try {
+    const r = await api.post(
+      `/api/staff/activities/${activityId}/hours/segments/${d.row.record_id}/${d.part.id}/anchor`,
+      { unit: d.unit, pay_optional: !d.unit && d.pay_optional, pay_note: d.pay_note })
+    hoursChanged(r, '已指定')
+    d.visible = false
+    hoursPreview(true)
+  } finally { d.busy = false }
 }
 
 /** 删掉手动加的那一段（不是整笔账）。按段编号删，不按它在明细里排第几：
@@ -4417,6 +4608,8 @@ function toISO(v) {
 </script>
 
 <style scoped>
+/* 「时长管理」页顶部的报酬方式那一行：行内的「修改」是小号链接，不放进 toolbar */
+.pay-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .publish-row { margin-top: 8px; }
 /* 新建按钮在下拉里：下拉本身是行内的，撑满一行才和没配 AI 时那个按钮一样宽 */
 .new-post { display: flex; width: 100%; margin-top: 12px; }

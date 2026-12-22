@@ -505,12 +505,13 @@ def test_迁移_单岗位场次的旧场次名改成岗位名():
                           reg_start=base - timedelta(days=10),
                           reg_end=base - timedelta(days=1), created_by=u.id,
                           auto_publish=True)
-            pick = Shift(id=uid("g"), activity_id=act.id, name="10月24日上午场",
-                         mode="pick", kind="service", sort=0)
-            assign = Shift(id=uid("g"), activity_id=act.id, name="统一分配组",
-                           mode="assign", kind="service", sort=1)
-            session.add_all([pick, assign])
-            session.flush()
+            # 按旧库的列插：模型后来加的列（如 shifts.pay_optional）旧库里没有
+            pick = old_row(session, Shift, id=uid("g"), activity_id=act.id,
+                           name="10月24日上午场", mode="pick", kind="service",
+                           sort=0)
+            assign = old_row(session, Shift, id=uid("g"), activity_id=act.id,
+                             name="统一分配组", mode="assign", kind="service",
+                             sort=1)
             old_row(session, Position, id=uid("p"), shift_id=pick.id,
                     name="志愿者裁判", quota=2, sort=0)
             old_row(session, Position, id=uid("p"), shift_id=assign.id,

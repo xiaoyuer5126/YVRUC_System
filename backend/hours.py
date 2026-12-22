@@ -164,8 +164,8 @@ def is_party_school(db: OrmSession, activity_id: str, user_id: str) -> bool:
 
 
 # 活动的报酬方式（Activity.pay_mode）。补记录活动没有岗位，只给前两种
-PAY_MODES = {"hours": "只记志愿时长", "whole": "整场统一选",
-             "position": "按岗位分别选"}
+PAY_MODES = {"hours": "仅记志愿时长", "whole": "整场统一选择",
+             "position": "按岗位分别选择"}
 RECORD_PAY_MODES = ("hours", "whole")
 # 整场统一选时，本人那一次选择的 key
 WHOLE_KEY = "all"
