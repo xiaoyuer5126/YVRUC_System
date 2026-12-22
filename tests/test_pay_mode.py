@@ -445,3 +445,27 @@ def test_补记录活动_结束后改活动时间_导入段跟着改(client, adm
     r = client.patch(f"/api/staff/activities/{act.id}", headers=admin,
                      json={"pay_mode": "whole", "pay_note": "按项目标准发放"})
     assert r.status_code == 200, r.text
+
+
+def test_明细标出计入的那一项_不能选劳务的项也标(client, admin, db, served):
+    """确认弹窗按计入的那一项归组：计入不开劳务的岗位的扣时，key 为空，
+    unit 仍指向那个岗位，才能并进那一项显示，不单独成行。"""
+    act, am, pm, reh, paid, plain, u, _party = served
+    _confirm_all(client, admin, act, approve=False)
+    assert _manual(client, admin, act, u, -1, "中途离场",
+                   unit=unit_key(pm.id, plain.id)).status_code == 200
+    assert _manual(client, admin, act, u, 1, "提前到场",
+                   unit=unit_key(am.id, paid.id)).status_code == 200
+    assert _manual(client, admin, act, u, 2, "场外支援", pay_optional=True,
+                   pay_note="80 元/次").status_code == 200
+    _confirm_all(client, admin, act)
+    rec = _mine(client, login(client, u.student_id))
+    by_label = {p["label"]: p for p in rec["parts"]}
+    off = by_label["中途离场"]
+    assert off["key"] is None and off["unit"] == unit_key(pm.id, plain.id)
+    early = by_label["提前到场"]
+    assert early["key"] == early["unit"] == unit_key(am.id, paid.id)
+    # 不计入、单独可选劳务的：自己一处，不归任何岗位
+    extra = by_label["场外支援"]
+    assert extra["unit"] is None and extra["key"].startswith("s:")
+    assert by_label["引导"]["unit"] == unit_key(pm.id, plain.id)
