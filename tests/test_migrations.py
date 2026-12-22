@@ -255,14 +255,13 @@ def _old_shape(session):
                   reg_start=base - timedelta(days=10),
                   reg_end=base - timedelta(days=1), created_by=users[0].id,
                   auto_publish=True)
-    g = Shift(id=uid("g"), activity_id=act.id, name="运动会当天",
-              mode="pick", kind="service", location="北门", note="七点集合",
-              hours_mode="fixed", lock_hours=24, enroll_paused=True,
-              list_locked=True, auto_lock_spent=True, leader_alert_sent=True,
-              digest_sent_on=day_of(base), flexible_time=False, sort=3,
-              requirement_tags={"校区": ["中关村校区", "苏州校区"]})
-    session.add(g)
-    session.flush()
+    # 场次表后来加过列（pay_optional），按旧库里有的列插，见 old_row
+    g = old_row(session, Shift, id=uid("g"), activity_id=act.id, name="运动会当天",
+                mode="pick", kind="service", location="北门", note="七点集合",
+                hours_mode="fixed", lock_hours=24, enroll_paused=True,
+                list_locked=True, auto_lock_spent=True, leader_alert_sent=True,
+                digest_sent_on=day_of(base), flexible_time=False, sort=3,
+                requirement_tags={"校区": ["中关村校区", "苏州校区"]})
     # 时段表、报名表后来也加过列，同样按旧库里有的列插
     periods = []
     for i in range(2):
@@ -326,12 +325,13 @@ def _old_shape(session):
                       hours=3.0)
     session.add(rec)
     session.flush()
-    session.add(HoursSegment(id=uid("seg"), record_id=rec.id,
-                             activity_id=act.id, user_id=users[0].id,
-                             kind="shift", seq=0, date=day_of(base), hours=3.0,
-                             position_name="乙", time_text="第一段",
-                             shift_id=g.id, period_id=periods[0].id,
-                             position_id=moved_b.id))
+    # 时长明细表后来也加过列（anchored 等），同样按旧库里有的列插
+    old_row(session, HoursSegment, id=uid("seg"), record_id=rec.id,
+            activity_id=act.id, user_id=users[0].id,
+            kind="shift", seq=0, date=day_of(base), hours=3.0,
+            position_name="乙", time_text="第一段",
+            shift_id=g.id, period_id=periods[0].id,
+            position_id=moved_b.id)
     # 附件表后来也加过列（资料库那几列），按旧库里有的列插
     old_row(session, Attachment, id=uid("att"), owner_type="shift", owner_id=g.id,
             activity_id=act.id, kind="link", title="场地图",
