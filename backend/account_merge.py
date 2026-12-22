@@ -274,7 +274,9 @@ def _merge_hours(db: OrmSession, old: User, new: User, moved: dict) -> None:
                              reward=seg.reward, label=seg.label,
                              position_name=seg.position_name,
                              time_text=seg.time_text, shift_id=seg.shift_id,
-                             period_id=seg.period_id, position_id=seg.position_id)
+                             period_id=seg.period_id, position_id=seg.position_id,
+                             anchored=seg.anchored, pay_optional=seg.pay_optional,
+                             pay_note=seg.pay_note)
         ours.note = (f"{ours.note}；" if ours.note else "") + "账号转接时合并了两笔时长，请核对"
         ours.note = ours.note[:256]
         ours.confirmed_at = None

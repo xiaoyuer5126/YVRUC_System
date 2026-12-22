@@ -563,6 +563,8 @@ def _attached_public(s: Shift, occ: Occupancy) -> dict:
         "time_text": s.span_text(), "location": s.location,
         "note": s.note,
         "hours_mode": s.hours_mode, "hours_label": s.hours_label(),
+        # 活动按岗位分别选择报酬方式时，这一场培训彩排的时长能否选劳务
+        "pay_optional": s.pay_optional, "pay_note": s.pay_note,
         "requirement_tags": s.requirement_tags or {},
         "requirement_desc": tags_desc(s.requirement_tags) or "不限",
         "applies_to_positions": s.applies_to_positions or [],
@@ -706,6 +708,9 @@ def _detail_public(db: OrmSession, act: Activity) -> dict:
         "publish_mode": act.publish_mode,
         "publish_at": iso_of(act.publish_at) if act.publish_mode == "scheduled" else None,
         "volunteer_benefit": act.volunteer_benefit,
+        # 报酬方式（见 hours.PAY_MODES）：整场统一选择时劳务标准在 pay_note；
+        # 按岗位分别选择时看岗位、培训彩排各自的 pay_optional，别的方式下那两列不算数
+        "pay_mode": act.pay_mode, "pay_note": act.pay_note,
         # 全部培训/彩排（挂在整个活动上）：管理端列一处，「按岗位看」按岗位挑；
         # 每个服务场次的 attached 里另有叫这一场的那几个
         "trainings": [_attached_public(s, occ) for s in act.trainings()],

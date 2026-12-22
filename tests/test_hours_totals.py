@@ -118,14 +118,17 @@ def test_段一改结算就跟着重算(db, take_student):
     assert rec.pay_hours() == 0.0
 
 
-def test_导入段与手动段都只记志愿时长(db, take_student):
-    """只有 kind=shift 且选了劳务的段算劳务（见 models.part_is_pay）：
-    补记录名单导入与手动补录都是人交进来的账，不按劳务计。"""
+def test_只记志愿时长的活动_段上的劳务对齐时清掉(db, take_student):
+    """段算不算劳务由 hours.sync_rewards 按活动的报酬方式写：只记志愿时长的
+    活动里，导入段与手动段即使带着 pay，对齐之后也都记志愿时长。"""
+    from backend import hours
     act = _activity(db)
     u = student_row(db, take_student())
     rec = _record(db, act, u,
                   _seg("import", 3, reward="pay", label="补记录"),
                   _seg("manual", 1.2, reward="pay", label="现场加时"))
+    hours.sync_rewards(db, rec)
+    db.commit()
 
     assert rec.hours == 4.2                        # 段上的原始值照记
     assert (rec.counted_hours(), rec.pay_hours()) == (4.5, 0.0)

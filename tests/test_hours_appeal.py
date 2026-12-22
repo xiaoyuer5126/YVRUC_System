@@ -475,15 +475,17 @@ def _served_pay_position(db, act):
     pos = (db.query(Position).join(Shift, Position.shift_id == Shift.id)
            .filter(Shift.activity_id == act.id).first())
     pos.pay_optional, pos.pay_note = True, "按校内标准，活动后一周内发放"
+    db.get(Activity, act.id).pay_mode = "position"
     db.commit()
     return pos
 
 
 def _choose(client, h, rec, reward):
     """给这笔时长里每一段签到算出来的段都选同一种报酬方式。"""
+    from backend.hours import unit_key
     return client.post(f"/api/me/hours/{rec['id']}/confirm", headers=h, json={
-        "parts": [{"shift_id": p["shift_id"], "position_id": p["position_id"],
-                   "reward": reward} for p in rec["parts"] if p["kind"] == "shift"]})
+        "choices": {unit_key(p["shift_id"], p["position_id"]): reward
+                    for p in rec["parts"] if p["kind"] == "shift"}})
 
 
 def test_确认无误并选劳务就不记时长(client, admin, db, served):
@@ -512,7 +514,7 @@ def test_岗位没开劳务就选不了(client, admin, db, served):
     rec = _record(client, stu)
     assert not rec["pay_allowed"] and not rec["parts"][0]["pay_ok"]
     r = _choose(client, stu, rec, "pay")
-    assert r.status_code == 400 and "没有开放劳务" in r.json()["detail"]
+    assert r.status_code == 400 and "未开放劳务" in r.json()["detail"]
     assert _choose(client, stu, rec, "hours").status_code == 200
 
 
@@ -597,7 +599,8 @@ def test_时长带明细且导出时长记录(client, admin, db, served, take_st
                              "shift_id": g.id, "period_id": g.periods[0].id,
                              "position_id": pos.id,
                              "date": f"{g.start_time:%Y-%m-%d}",
-                             "pay_ok": False, "pay_note": "", "reward": "hours"}]
+                             "key": None, "pay_ok": False, "pay_note": "",
+                             "reward": "hours"}]
 
     r = client.get(f"/api/staff/activities/{act.id}/hours.xlsx", headers=admin)
     assert r.status_code == 200

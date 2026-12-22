@@ -27,13 +27,14 @@ _ACTIVITY_KEYS = ("title", "recruit_mode", "intro", "location", "location_point"
                   "organizer", "co_organizer", "contacts", "contact_group_qr",
                   "volunteer_requirement", "precautions", "volunteer_benefit",
                   "recruit_campuses", "recruit_stages", "recruit_colleges",
-                  "reg_start", "reg_end", "held_periods", "cover_hue")
+                  "reg_start", "reg_end", "held_periods", "cover_hue",
+                  "pay_mode", "pay_note")
 _TIME_KEYS = ("reg_start", "reg_end")
 
 # 暂停、锁定、自动锁定用没用掉都是单独拨的开关，不进快照
 _SHIFT_KEYS = ("name", "location", "mode", "kind", "applies_to_positions",
                "hours_mode", "requirement_tags", "note", "sort",
-               "flexible_time", "lock_hours")
+               "flexible_time", "lock_hours", "pay_optional", "pay_note")
 
 _POSITION_KEYS = ("name", "location", "quota", "waitlist_quota",
                   "requirement_tags", "service_task", "position_requirement",

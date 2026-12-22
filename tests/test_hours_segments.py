@@ -26,7 +26,8 @@ from backend.models import (Activity, ActivityManager, CheckinRecord, CheckinTas
                             User, day_of, day_text, new_checkin_token, now,
                             span_text, uid)
 from conftest import mk_shift
-from conftest import ADMIN, POSITION_TEXT, import_roster, login, student_row
+from conftest import (ADMIN, POSITION_TEXT, import_roster, login, pay_choices,
+                      student_row)
 
 MANUAL_DATE = "2026-10-05"
 
@@ -44,7 +45,7 @@ def _make(db, sid: str, spans: list[tuple[str, float]], *, pay_idx=(),
                    contacts=[{"name": "测试", "phone": "13900000000"}],
                    status="finished", reg_start=now() - timedelta(days=10),
                    reg_end=now() - timedelta(days=5), vb_names=["分段测试志愿服务"],
-                   created_by=admin.id)
+                   pay_mode="position", created_by=admin.id)
     db.add(act)
     db.add(ActivityManager(id=uid("mgr"), activity_id=act.id, user_id=admin.id,
                            added_by=admin.id))
@@ -133,9 +134,8 @@ def _confirm_all(client, admin, act, *, approve=False):
 
 def _pick(client, headers, rec_id: str, *choices):
     """本人给各段选报酬方式：choices 是 (场次, 岗位, reward)。"""
-    return client.post(f"/api/me/hours/{rec_id}/confirm", headers=headers, json={
-        "parts": [{"shift_id": g.id, "position_id": p.id, "reward": r}
-                  for g, p, r in choices]})
+    return client.post(f"/api/me/hours/{rec_id}/confirm", headers=headers,
+                       json=pay_choices(*choices))
 
 
 def _manual(client, admin, act, sid: str, hours: float, note: str = "场外搬运",
@@ -702,10 +702,10 @@ def test_申诉改判不撤销核准_清掉劳务并请本人重选(client, admi
             .filter(Notification.user_id == u.id,
                     Notification.title.like("时长申诉已采纳%")).one())
     assert "重新确认" in note.content and "报酬方式" in note.content
-    # 改判后本人照常能选劳务：差额记在志愿时长那一半
+    # 改判后本人照常能选劳务：他只参加过这一项，改判的差额跟着这一项走
     assert _pick(client, stu, rec_id, (g, pos, "pay")).status_code == 200
     rec = _invariant(db, act, u)
-    assert (rec.counted_hours(), rec.pay_hours()) == (1.0, 4.0)
+    assert (rec.counted_hours(), rec.pay_hours()) == (0.0, 5.0)
 
 
 def test_核准后手动加时_撤销核准且重新核准通知到他(client, admin, db, take_student):

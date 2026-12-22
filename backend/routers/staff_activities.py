@@ -51,7 +51,8 @@ from ..models import (MANAGER_ROLES,
                       Enrollment, FormQuestion, HoursRecord, HoursSegment,
                       Notification,
                       Position, Shift, ShiftConflict,
-                      ShiftPeriod, User, VbConfirm, day_text, iso, like_pattern, now,
+                      ShiftPeriod, User, VbConfirm, day_of, day_text, iso,
+                      like_pattern, now,
                       join_names, paren, parse_local_dt, uid, where_text)
 from ..serializers import (activity_brief, admin_status_of, answer_attachments,
                            applies_text, load_trees, published_hint)
@@ -72,7 +73,13 @@ ACTIVITY_FIELDS = {
     "recruit_colleges": "招募学院",
     "reg_start": "报名开始", "reg_end": "报名截止",
     "held_periods": "活动时间",
+    "pay_mode": "报酬方式", "pay_note": "劳务备注",
 }
+# 活动结束后、时长提交审核前，活动信息仍可修改（不通知志愿者），只有这几项不行：
+# 类型、招募范围和报名时间只跟报名有关，活动结束了改它们没有意义，还会让审批、
+# 统计里看到的和当时招募的对不上
+AFTER_FINISH_LOCKED_FIELDS = ("recruit_mode", "recruit_campuses", "recruit_stages",
+                              "recruit_colleges", "reg_start", "reg_end")
 # 必填的文字字段：新建时逐个查过，修改时也不能改成空的
 REQUIRED_TEXT = {"title": "活动名称", "organizer": "组织单位", "location": "活动地点",
                  "intro": "活动简介", "volunteer_benefit": "志愿者保障"}
@@ -263,6 +270,24 @@ class ActivityBody(BaseModel):
     reg_end: str | None = None
     # 补记录活动的活动时间（它没有场次，只能直接填），可以有好几段
     held_periods: list[PeriodBody] = []
+    # 报酬方式（见 hours.PAY_MODES）与整场统一选择时的劳务标准
+    pay_mode: str = "hours"
+    pay_note: str = Field(default="", max_length=256)
+
+
+def _clean_pay_mode(act: Activity, value) -> str:
+    """报酬方式：三选一；补记录活动没有岗位，不能按岗位分别选择。"""
+    value = str(value or "")
+    if value not in hours_flow.PAY_MODES:
+        raise HTTPException(400, "报酬方式不合法")
+    if act.is_record() and value not in hours_flow.RECORD_PAY_MODES:
+        raise HTTPException(400, "补记录活动没有岗位，报酬方式不能按岗位分别选择")
+    return value
+
+
+def _check_pay_note(act: Activity) -> None:
+    if act.pay_mode == "whole" and not (act.pay_note or "").strip():
+        raise HTTPException(400, "请填写劳务备注")
 
 
 def _clean_point(raw) -> dict | None:
@@ -489,6 +514,9 @@ def create_activity(body: ActivityBody, db: OrmSession = Depends(db_session),
                                      if user.has_role("qingxie") else None),
                    created_by=user.id, status="draft")
     ensure_reg_times(act)
+    act.pay_mode = _clean_pay_mode(act, body.pay_mode)
+    act.pay_note = body.pay_note.strip()
+    _check_pay_note(act)
     act.contacts = contacts
     db.add(act)
     db.flush()
@@ -508,7 +536,18 @@ def update_activity(activity_id: str, body: dict, bg: BackgroundTasks,
                     user: User = Depends(require_manager)):
     ensure_activity_manager(db, user, activity_id)
     act = _act(db, activity_id)
-    ensure_not_finished(act)
+    finished = is_finished(act)
+    if finished:
+        # 结束后、时长提交审核前仍可改（见 stage.ensure_after_finish_open）。
+        # 表单整份发回来：锁住的那几项没动就当没传，动了就拦
+        ensure_after_finish_open(db, act)
+        locked = [ACTIVITY_FIELDS[k] for k in AFTER_FINISH_LOCKED_FIELDS
+                  if k in body and not _same_value(act, k, body[k])]
+        if locked:
+            raise HTTPException(
+                400, f"活动已结束，{'、'.join(locked)}不得修改")
+        body = {k: v for k, v in body.items()
+                if k not in AFTER_FINISH_LOCKED_FIELDS}
     before = {k: getattr(act, k) for k in ACTIVITY_FIELDS}
     # 类型先改：后面哪些字段算数要看改完之后是不是补记录
     if "recruit_mode" in body:
@@ -548,6 +587,13 @@ def update_activity(activity_id: str, body: dict, bg: BackgroundTasks,
             act.recruit_colleges = _clean_colleges(value)
         elif key == "contact_group_qr":
             act.contact_group_qr = claim_qr(db, value, user, act)
+        elif key == "pay_mode":
+            act.pay_mode = _clean_pay_mode(act, value)
+        elif key == "pay_note":
+            value = str(value or "").strip()
+            if len(value) > 256:
+                raise HTTPException(400, "劳务备注不能超过 256 个字")
+            act.pay_note = value
         elif key == "co_organizer":
             # 选填：清空就是各自单独主办，不留空白。长度同新建时的上限，超长
             # 直接写库会撞列宽报 500
@@ -565,6 +611,10 @@ def update_activity(activity_id: str, body: dict, bg: BackgroundTasks,
         ensure_publish_before_reg(act)
     if act.is_record() and ("held_periods" in body or "recruit_mode" in body):
         _check_held_periods(act.held_periods)
+    if "pay_mode" in body or "pay_note" in body or "recruit_mode" in body:
+        if act.is_record() and act.pay_mode not in hours_flow.RECORD_PAY_MODES:
+            raise HTTPException(400, "补记录活动没有岗位，报酬方式不能按岗位分别选择")
+        _check_pay_note(act)
     if any(k in body for k in ("recruit_campuses", "recruit_stages",
                                "recruit_colleges")) \
             and not body.get("keep_outsiders"):
@@ -576,6 +626,8 @@ def update_activity(activity_id: str, body: dict, bg: BackgroundTasks,
             return "、".join(
                 f"{_parse_dt(p['start_time']):%Y-%m-%d %H:%M}-"
                 f"{_parse_dt(p['end_time']):%H:%M}" for p in v or [])
+        if k == "pay_mode":
+            return hours_flow.PAY_MODES.get(v, v)
         return _point_text(v) if k == "location_point" else v
     changes = diff_changes({k: shown(k, v) for k, v in before.items()},
                            {k: shown(k, getattr(act, k)) for k in ACTIVITY_FIELDS},
@@ -587,17 +639,74 @@ def update_activity(activity_id: str, body: dict, bg: BackgroundTasks,
     # 保存并发布时和场次、岗位的改动一起按人汇总（见 finish_editing）。
     # 只念影响志愿者的那几项（notify.NOTIFY_FIELDS），一项不剩就不发
     told = notify_changes(changes, "activity")
-    if told and not act.is_unpublished() and act.editing_since is None:
+    extra = _activity_saved_hours(db, act, changes)
+    if (told and not finished and not act.is_unpublished()
+            and act.editing_since is None):
         summary = change_text(told[:6])
         bg.add_task(_notify_activity_bg, act.id, "activity_changed",
                     activity=act.title, change_summary=summary)
     audit_log(db, actor=user, action="update", target_type="activity",
               target_id=act.id, target_label=act.title, activity_id=act.id,
-              summary=f"修改活动信息：{'、'.join(c['label'] for c in changes)}",
+              summary=f"修改活动信息：{'、'.join(c['label'] for c in changes)}"
+                      + ("（原时长核准已撤销）" if extra.get("reapproval_required")
+                         else ""),
               changes=changes,
               visible=True)
     db.commit()
-    return {"ok": True, "changes": changes}
+    return {"ok": True, "changes": changes, **extra}
+
+
+def _same_value(act: Activity, key: str, value) -> bool:
+    """表单发回来的这一项和活动上现在的一样不一样（结束后锁住的那几项用）。"""
+    cur = getattr(act, key)
+    if key in ("reg_start", "reg_end"):
+        try:
+            new = _parse_dt(value)
+        except HTTPException:
+            return False
+        if new is None or cur is None:
+            return new is None and cur is None
+        return new.replace(second=0, microsecond=0) == cur.replace(second=0,
+                                                                   microsecond=0)
+    if key in ("recruit_campuses", "recruit_stages", "recruit_colleges"):
+        vals = value if isinstance(value, list) else []
+        return ({str(v).strip() for v in vals if str(v).strip()}
+                == set(cur or []))
+    return str(value or "") == str(cur or "")
+
+
+def _activity_saved_hours(db: OrmSession, act: Activity,
+                          changes: list[dict]) -> dict:
+    """活动信息改完，落到时长上的那几步，返回要并进接口回包的几项。不提交事务。
+
+    · 报酬方式变了：每个人对着旧方式选的报酬作废，清掉劳务选择与确认，重新
+      核准时一定通知到（approved_hours 清空）；核准过的撤销核准。
+    · 只改了劳务备注：本人看到的标准变了，撤销核准让他对着新标准再确认一次。
+    · 补记录活动改了活动时间：导入的那一段写的是活动时间，服务日期与时段跟着改，
+      志愿者看到的明细和导出的备注才对得上。时长数没变，不撤销核准。
+    """
+    fields = {c["field"] for c in changes}
+    out: dict = {}
+    if "held_periods" in fields and act.is_record():
+        rows = act.held_rows()
+        for rec in hours_flow.lock_records(db, act.id):
+            for seg in rec.live_segments():
+                if seg.kind == "import":
+                    seg.refill(date=day_of(rows[0].start_time if rows
+                                           else act.created_at or now()),
+                               time_text=act.held_text() if rows else "")
+    if "pay_mode" in fields:
+        for rec in hours_flow.lock_records(db, act.id):
+            rec.clear_pay()
+            rec.confirmed_at = None
+            rec.approved_hours = None
+        out["reapproval_required"] = hours_flow.revoke_approval(db, act)
+    elif "pay_note" in fields and act.pay_mode == "whole":
+        out["reapproval_required"] = hours_flow.revoke_approval(db, act)
+    if out:
+        out["has_hours"] = db.query(HoursRecord.id).filter(
+            HoursRecord.activity_id == act.id).first() is not None
+    return out
 
 
 def enrolled_outside_scope(db: OrmSession, act: Activity) -> list[dict]:
@@ -835,23 +944,22 @@ def _after_finish_saved(db: OrmSession, act: Activity, changes: list[dict],
 
     · 撤销核准：时段、时长认定改了，算出来的时长跟着变，志愿者确认的得是
       最后报上去的那个数。
-    · pay_now 是这次「可选劳务」变了的岗位（岗位 id → 现在开没开）。上面的人
-      要重新表态：打开的，重新核准时通知他去选报酬方式（数值没变的人重新核准
-      时本来不通知，见 staff_ops.hours_approve，所以清掉 approved_hours）；
-      关掉的，已经选的劳务退回志愿时长。
+    · pay_now 是这次「可选劳务」变了的岗位或培训彩排（岗位 id / 场次 id →
+      现在开没开）。上面的人要重新表态：打开的，重新核准时通知他去选报酬方式
+      （数值没变的人重新核准时本来不通知，见 staff_ops.hours_approve，所以清掉
+      approved_hours）；关掉的，已经选的劳务退回志愿时长，跟着这一项走的调整段
+      一起退回（见 hours.sync_rewards）。
     · 不通知志愿者，也不补候补：活动结束了，没有报名可言。
     """
     if not is_finished(act) or not changes:
         return {}
     if pay_now:
         for rec in hours_flow.lock_records(db, act.id):
-            segs = [x for x in rec.live_segments()
-                    if x.kind == "shift" and x.position_id in pay_now]
-            if not segs:
+            if not any(x.kind == "shift" and (x.position_id in pay_now
+                                              or x.shift_id in pay_now)
+                       for x in rec.live_segments()):
                 continue
-            for x in segs:
-                if not pay_now[x.position_id]:
-                    x.reward = ""
+            hours_flow.sync_rewards(db, rec, act=act)
             rec.confirmed_at = None
             rec.approved_hours = None
     revoked = hours_flow.revoke_approval(db, act)
@@ -861,7 +969,7 @@ def _after_finish_saved(db: OrmSession, act: Activity, changes: list[dict],
             "has_hours": has_hours}
 
 
-def _pay_flip(s: Position, changes: list[dict]) -> dict[str, bool]:
+def _pay_flip(s: Position | Shift, changes: list[dict]) -> dict[str, bool]:
     return ({s.id: bool(s.pay_optional)}
             if any(c["field"] == "pay_optional" for c in changes) else {})
 
@@ -1449,6 +1557,9 @@ class ShiftBody(BaseModel):
     lock_hours: int | None = None
     # 时间灵活/待定的场次：每张签到码各签一次到、一次退，可以签好几轮
     flexible_time: bool = False
+    # 培训/彩排的可选劳务（活动按岗位分别选择报酬方式时生效）
+    pay_optional: bool = False
+    pay_note: str = Field(default="", max_length=256)
 
 
 def _clean_lock_hours(v) -> int:
@@ -1557,6 +1668,14 @@ def _apply_attachment(db: OrmSession, g: Shift, body: ShiftBody,
     g.requirement_tags = {}
     g.applies_to_positions = _clean_applies(act, body.applies_to_positions)
     g.mode = "pick"          # 培训/彩排不选岗位，模式对它没有意义
+    g.pay_optional = bool(body.pay_optional)
+    g.pay_note = body.pay_note.strip() if body.pay_optional else ""
+    _check_training_pay(g)
+
+
+def _check_training_pay(g: Shift) -> None:
+    if g.pay_optional and not (g.pay_note or "").strip():
+        raise HTTPException(400, "请填写劳务备注")
 
 
 def _resync_training(db: OrmSession, act: Activity, s: Shift) -> None:
@@ -1791,6 +1910,8 @@ SHIFT_FIELDS = {"name": "名称",
                 "location": "地点", "hours_mode": "时长认定",
                 "requirement_tags": "条件要求", "lock_hours": "开场前自动确认名单（小时）",
                 "flexible_time": "时间灵活（可多次签到）"}
+# 培训/彩排才有：服务场次的劳务开在岗位上
+TRAINING_PAY_FIELDS = {"pay_optional": "可选劳务", "pay_note": "劳务备注"}
 # 库里 name/location 是 String(n)、note 是 String(512)：修改是 PATCH 任意字段，
 # 超了直接写库会撞列宽 500
 _SHIFT_MAX = {"name": 128, "location": 128, "note": 512}
@@ -1849,6 +1970,13 @@ def _apply_shift_body(db: OrmSession, g: Shift, body: dict,
             g.requirement_tags = _clean_requirement_tags(v, "场次")
         elif key == "flexible_time":
             g.flexible_time = bool(v) and not g.is_attached()
+        elif key == "pay_optional":
+            g.pay_optional = bool(v)
+        elif key == "pay_note":
+            v = str(v or "").strip()
+            if len(v) > 256:
+                raise HTTPException(400, "劳务备注不能超过 256 个字")
+            g.pay_note = v
         else:
             if key == "name" and not str(v or "").strip():
                 raise HTTPException(400, "场次名不能为空")
@@ -1857,6 +1985,10 @@ def _apply_shift_body(db: OrmSession, g: Shift, body: dict,
                 raise HTTPException(400, f"「{fields[key]}」不能超过 {limit} 个字")
             setattr(g, key, str(v or "") if key == "location" else v)
     _validate_flexible_hours(g)
+    if "pay_optional" in fields:
+        if not g.pay_optional:
+            g.pay_note = ""
+        _check_training_pay(g)
     fmt = _shift_value_text
     return diff_changes(
         {"periods": before_periods,
@@ -1902,7 +2034,9 @@ def update_shift(shift_id: str, body: dict, bg: BackgroundTasks,
                  "请用「开放选岗」（POST /api/staff/shifts/{id}/open-pick）；"
                  "要按岗位各自招人，请用 POST /api/staff/activities/{id}/posts")
     last_before = act.last_shift_start()
-    changes = _apply_shift_body(db, g, body, SHIFT_FIELDS)
+    changes = _apply_shift_body(
+        db, g, body,
+        {**SHIFT_FIELDS, **TRAINING_PAY_FIELDS} if g.is_attached() else SHIFT_FIELDS)
     _ensure_after_finish_changes(act, changes)
     moved: list[dict] = []
     if "applies_to_positions" in body and g.is_attached():
@@ -1936,7 +2070,7 @@ def update_shift(shift_id: str, body: dict, bg: BackgroundTasks,
                       f"{'、'.join(c['label'] for c in changes) or '无实质变化'}",
               changes=changes + moved,
               visible=True)
-    extra = _after_finish_saved(db, act, changes, {})
+    extra = _after_finish_saved(db, act, changes, _pay_flip(g, changes))
     db.commit()
     return {"ok": True, "changes": changes, **extra}
 
@@ -2094,7 +2228,8 @@ AFTER_FINISH_POSITION_KEYS = {"name", "location", "leader_task", "attire",
                               "attire_note", "pay_optional", "pay_note",
                               "service_task", "position_requirement",
                               "training_note"}
-AFTER_FINISH_SHIFT_KEYS = {"name", "note", "location", "hours_mode", "periods"}
+AFTER_FINISH_SHIFT_KEYS = {"name", "note", "location", "hours_mode", "periods",
+                           "pay_optional", "pay_note"}
 AFTER_FINISH_ONLY = "活动已结束，岗位仅可修改时段、时长认定、可选劳务和说明文字"
 
 

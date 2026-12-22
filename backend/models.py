@@ -466,6 +466,14 @@ class Activity(Base):
     lib_upload_on: Mapped[bool] = mapped_column(Boolean, default=False)
     lib_upload_posts: Mapped[list] = mapped_column(JSON, default=list)
 
+    # —— 报酬方式（见 hours.PAY_MODES）——
+    # hours 只记志愿时长；whole 整场统一选：本人确认时选一次，这场活动他的
+    # 全部时长（岗位、培训彩排、手动加扣、核定与申诉调整）都记志愿时长或都按
+    # 劳务计，劳务标准写在 pay_note；position 按岗位分别选：岗位与培训彩排各自
+    # 开「可选劳务」，本人逐项选。
+    pay_mode: Mapped[str] = mapped_column(String(12), default="hours")
+    pay_note: Mapped[str] = mapped_column(String(256), default="")
+
     # —— 志愿时长 ——
     # 核准 = 把这场活动的时长定下来，通知每个人查看，并给一段申诉时间。
     # 截止时没人申诉就自动报校青协审批，通过即锁定，活动落「待外联确认」；
@@ -971,6 +979,10 @@ class Shift(Base):
     # 规则（见 enroll_logic.unmet_for_tags），报名时直接拦截。
     requirement_tags: Mapped[dict] = mapped_column(JSON, default=dict)
     note: Mapped[str] = mapped_column(String(512), default="")
+    # 培训/彩排的「可选劳务」：活动按岗位分别选报酬方式时，这一场培训彩排的
+    # 时长本人能选劳务。服务场次的劳务开在岗位上（Position.pay_optional），这两列不用
+    pay_optional: Mapped[bool] = mapped_column(Boolean, default=False)
+    pay_note: Mapped[str] = mapped_column(String(256), default="")
     # 管理者暂停这一场的报名（调整岗位用）：不收新报名、新申请、新候补，
     # 候补也不自动顶上，期间名单不动；已报的人可以退出，不记录。恢复时按
     # 候补顺序补齐空位。不用进编辑态就能切
@@ -1591,12 +1603,13 @@ def day_of(moment: datetime) -> datetime:
 
 
 def part_is_pay(kind: str, reward: str) -> bool:
-    """这一段按不按劳务计。
+    """这一段按不按劳务计：看段上记的 reward。
 
-    只有签到算出来的段能选劳务（岗位开了「可选劳务」，本人才选得了）；手动加/扣
-    与名单导入的段只记志愿时长。
+    reward 由 hours.sync_rewards 按活动的报酬方式与本人的选择写好，哪种段能选、
+    跟着谁走都在那一处定；这里只读结果，按段在 SQL 里求和的统计也只认
+    reward == "pay"，两边才是同一套数。kind 留着是给调用方少一层改动。
     """
-    return kind == "shift" and reward == "pay"
+    return reward == "pay"
 
 
 def segment_out(fields: dict) -> dict:
@@ -1615,7 +1628,18 @@ def segment_out(fields: dict) -> dict:
            "date": f"{fields['date']:%Y-%m-%d}" if fields.get("date") else ""}
     if part_is_pay(out["kind"], fields.get("reward", "")):
         out["reward"] = "pay"
+    if out["kind"] in ADJUST_KINDS:
+        out["anchored"] = bool(fields.get("anchored"))
+        out["pay_optional"] = bool(fields.get("pay_optional"))
+        out["pay_note"] = fields.get("pay_note", "")
     return out
+
+
+# 不是签到算出来、而是管理者记进来的调整段：手动加扣、核定调整、申诉改判。
+# 报酬方式按岗位分别选时，它们可以计入本人参加过的某一项（shift_id / position_id
+# 记那一项），跟着那一项的选择走；也可以不计入任何一项（anchored 为真、shift_id
+# 为空），这时 pay_optional 决定本人能不能单独选劳务。见 hours.sync_rewards
+ADJUST_KINDS = ("manual", "override", "appeal")
 
 
 # 时长结算：整 0.5 小时之外余下的分钟数到了这个数就进一个单位，不到就舍去
@@ -1643,7 +1667,8 @@ class HoursSegment(Base):
 
     # 定长列：这几项都是从别处抄来的（场次名、岗位名、备注），抄来的可能比列宽
     # 长。收窄放在 normalize 一处，写段的路径不必各记各的宽度
-    WIDTHS = {"label": 128, "position_name": 64, "time_text": 64}
+    WIDTHS = {"label": 128, "position_name": 64, "time_text": 64,
+              "pay_note": 256}
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     # 记录没了段跟着没：外键的 ON DELETE CASCADE 之外，代码里删记录也靠
@@ -1667,6 +1692,14 @@ class HoursSegment(Base):
     # 签到段按（场次, 时段, 岗位）认：多时段场次一人每个时段各一段
     period_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     position_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # —— 调整段（ADJUST_KINDS）的归属，报酬方式按岗位分别选时才用 ——
+    # anchored：管理者指定过这一段计入哪一项（shift_id / position_id 记那一项），
+    # 或明确不计入任何一项。没指定过的，本人只参加过一项就跟着那一项，参加过
+    # 多项的在时长表上标「待指定」，按志愿时长记
+    anchored: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 不计入任何一项、本人仍可单独选劳务；劳务标准写在 pay_note
+    pay_optional: Mapped[bool] = mapped_column(Boolean, default=False)
+    pay_note: Mapped[str] = mapped_column(String(256), default="")
 
     @staticmethod
     def normalize(fields: dict) -> dict:
@@ -1699,7 +1732,10 @@ class HoursSegment(Base):
                             "position_name": self.position_name,
                             "shift_id": self.shift_id,
                             "period_id": self.period_id,
-                            "position_id": self.position_id})
+                            "position_id": self.position_id,
+                            "anchored": self.anchored,
+                            "pay_optional": self.pay_optional,
+                            "pay_note": self.pay_note})
 
 
 class HoursRecord(Base):
@@ -1861,13 +1897,15 @@ class HoursRecord(Base):
     def settle_sums(volunteer: float, paid: float) -> tuple[float, float]:
         """两半的原始和 → 结算的（志愿时长, 劳务）。
 
-        扣减段只记志愿时长，本人又把签到段都选成劳务时，志愿那一半的原始和会
-        是负数：不足的部分从劳务里扣，志愿时长记 0。一笔的原始合计不会是负的
-        （扣减与删段都拦着），这样两半都不会出现负数。按段在 SQL 里求和的统计
-        也走这里，界面、导出与统计才是同一套数。
+        扣减段跟着它计入的那一项走，没计入的按志愿时长记：哪一半的原始和都
+        可能扣成负数。不足的部分从另一半里扣，这一半记 0。一笔的原始合计不会
+        是负的（扣减与删段都拦着），这样两半都不会出现负数。按段在 SQL 里求和
+        的统计也走这里，界面、导出与统计才是同一套数。
         """
         if volunteer < 0:
             volunteer, paid = 0.0, max(0.0, paid + volunteer)
+        elif paid < 0:
+            volunteer, paid = max(0.0, volunteer + paid), 0.0
         return HoursRecord.round_hours(volunteer), HoursRecord.round_hours(paid)
 
     def split(self) -> tuple[float, float]:

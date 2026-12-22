@@ -635,3 +635,11 @@ def make_draft(client, headers, *, proposal: bool = True) -> str:
     if proposal:
         upload_proposal(client, headers, aid)
     return aid
+
+
+def pay_choices(*picks) -> dict:
+    """本人确认时长的请求体：picks 是 (场次, 岗位, reward)，按项选报酬方式
+    （活动按岗位分别选择，见 hours.unit_key）。"""
+    from backend.hours import unit_key
+    return {"choices": {unit_key(g.id, p.id if p is not None else None): r
+                        for g, p, r in picks}}

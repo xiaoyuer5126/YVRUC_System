@@ -583,3 +583,73 @@ def test_迁移_岗位学习材料并进资料库_文件不动():
             assert (o.owner_type, o.folder_id, o.visibility) == ("application", None, "")
             act = session.get(Activity, aid)
             assert act.lib_upload_on is False and act.lib_upload_posts == []
+
+
+# ================== 0037：活动级报酬方式 ==================
+
+def test_迁移_开过劳务的活动按岗位分别选择_其余只记志愿时长():
+    """有岗位开过可选劳务的活动设成按岗位分别选择，其余只记志愿时长；培训彩排
+    段上的劳务清掉，服务岗位段上的保留；已有的手动段都算没指定过。"""
+    from datetime import datetime, timedelta
+
+    from sqlalchemy.orm import Session
+
+    from backend.models import (Activity, HoursRecord, HoursSegment, Position,
+                                Shift, now, uid)
+
+    with scratch_db("paymode") as eng:
+        upgrade_to(eng, "0036")
+        with Session(eng) as session:
+            u = old_user(session, id=uid("u"), student_id="7200002", name="劳务",
+                         user_type="student", roles=["student"])
+            session.flush()
+            base = now().replace(microsecond=0) - timedelta(days=3)
+            acts = []
+            for title in ("开过劳务", "没开劳务"):
+                acts.append(old_row(
+                    session, Activity, id=uid("act"), title=title, intro="x",
+                    location="世纪馆",
+                    contacts=[{"name": "王", "phone": "13900000000"}],
+                    contact_group_qr="x", status="finished",
+                    reg_start=base - timedelta(days=10),
+                    reg_end=base - timedelta(days=1), created_by=u.id,
+                    auto_publish=True))
+            paid_act, plain_act = acts
+            g = old_row(session, Shift, id=uid("g"), activity_id=paid_act.id,
+                        name="搬运", mode="pick", kind="service", sort=0)
+            reh = old_row(session, Shift, id=uid("g"), activity_id=paid_act.id,
+                          name="彩排", mode="pick", kind="rehearsal", sort=1)
+            p = old_row(session, Position, id=uid("p"), shift_id=g.id,
+                        name="搬运", quota=2, sort=0, pay_optional=True,
+                        pay_note="100 元/天")
+            g2 = old_row(session, Shift, id=uid("g"), activity_id=plain_act.id,
+                         name="引导", mode="pick", kind="service", sort=0)
+            old_row(session, Position, id=uid("p"), shift_id=g2.id, name="引导",
+                    quota=2, sort=0)
+            rec = old_row(session, HoursRecord, id=uid("hrs"),
+                          activity_id=paid_act.id, user_id=u.id, hours=6.0)
+            day = datetime(2026, 12, 1)
+            segs = {}
+            for name, kind, shift_id, pos_id in (
+                    ("shift", "shift", g.id, p.id), ("reh", "shift", reh.id, p.id),
+                    ("manual", "manual", None, None)):
+                segs[name] = old_row(session, HoursSegment, id=uid("seg"),
+                                     record_id=rec.id, activity_id=paid_act.id,
+                                     user_id=u.id, kind=kind, seq=len(segs) + 1,
+                                     date=day, hours=2.0,
+                                     reward="pay" if kind == "shift" else "",
+                                     shift_id=shift_id, position_id=pos_id)
+            session.commit()
+            ids = (paid_act.id, plain_act.id, reh.id,
+                   {k: v.id for k, v in segs.items()})
+        migrate.upgrade(eng)
+        with Session(eng) as session:
+            paid_id, plain_id, reh_id, seg_ids = ids
+            assert session.get(Activity, paid_id).pay_mode == "position"
+            assert session.get(Activity, plain_id).pay_mode == "hours"
+            assert session.get(Activity, paid_id).pay_note == ""
+            assert session.get(Shift, reh_id).pay_optional is False
+            assert session.get(HoursSegment, seg_ids["shift"]).reward == "pay"
+            assert session.get(HoursSegment, seg_ids["reh"]).reward == ""
+            m = session.get(HoursSegment, seg_ids["manual"])
+            assert (m.anchored, m.pay_optional, m.pay_note) == (False, False, "")
