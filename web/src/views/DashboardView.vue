@@ -87,7 +87,7 @@ const failed = ref(false)      // 最近一次取数失败：卡片显示「—�
 const trendEl = ref()
 const pieEl = ref()
 
-/** 七张卡：取值字段、标题、颜色、小数位。数组顺序就是页面上的顺序。 */
+/** 八张卡：取值字段、标题、颜色、小数位。数组顺序就是页面上的顺序。 */
 const CARDS = [
   { key: 'students', label: '注册学生', color: '#1f5aa8', digits: 0 },
   { key: 'activities_published', label: '报名中活动', color: '#ae0b2a', digits: 0 },
@@ -95,7 +95,8 @@ const CARDS = [
   { key: 'active_enrollments', label: '有效报名', color: '#1e7a52', digits: 0 },
   { key: 'waitlisted', label: '候补中', color: '#e6a23c', digits: 0 },
   { key: 'checked_recent', label: '24h内签到人次', color: '#7a4bb3', digits: 0 },
-  { key: 'hours_total', label: '累计时长(h)', color: '#b3661f', digits: 1 },
+  { key: 'hours_total', label: '志愿时长(h)', color: '#b3661f', digits: 1 },
+  { key: 'hours_pay', label: '劳务时长(h)', color: '#8a6d3b', digits: 1 },
 ]
 
 /** 卡片上此刻显示的数值，roll() 每帧改写它；模板经 cards 读。 */

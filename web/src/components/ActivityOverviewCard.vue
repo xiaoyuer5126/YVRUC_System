@@ -144,14 +144,18 @@ const kpis = computed(() => {
   if (!x) return []
   const h = x.hours
   const hours = {
-    label: h.approved ? '已核准时长(h)' : '已确认时长(h)·未核准',
+    label: h.approved ? '已核准志愿时长(h)' : '已确认志愿时长(h)·未核准',
     value: fmtH(h.total),
     sub: h.party_school ? `含党校同学 ${fmtH(h.party_school)}` : '',
   }
+  // 劳务另起一张，不与志愿时长相加：志愿时长报志愿北京，劳务发报酬。没有劳务不显示
+  // 同一批时长记录、同一个核准状态，标题跟着志愿时长那格一起标
+  const pay = h.pay ? { label: h.approved ? '已核准劳务时长(h)' : '已确认劳务时长(h)·未核准',
+                        value: fmtH(h.pay) } : null
   // 有违规才能点开：列出本活动全部违规，登记错了在那里撤
   const vio = { label: '违规记录', value: x.violations, tone: x.violations ? 'warn' : '',
                 open: x.violations ? () => vioDlg.value?.open() : null }
-  if (x.record) return [{ label: '名单人数', value: x.roster }, hours, vio]
+  if (x.record) return [{ label: '名单人数', value: x.roster }, hours, pay, vio].filter(Boolean)
   const e = x.enroll, c = x.checkin
   // 开抢前最关心有多少人在等，排第一；开始报名后挪到末尾留作参考
   const subs = { label: '订阅报名提醒', value: x.subscribers,
@@ -165,6 +169,7 @@ const kpis = computed(() => {
       sub: c.due ? `${c.arrived}/${c.due}（已开始的岗位）` : '暂无已开始的岗位' },
     { label: '未签退', value: c.not_checked_out, tone: c.not_checked_out ? 'warn' : '' },
     hours,
+    ...(pay ? [pay] : []),
     vio,
     { label: '确认后退出', value: x.locked_quit, tone: x.locked_quit ? 'warn' : '' },
     ...(x.reg_started ? [subs] : []),

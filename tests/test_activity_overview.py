@@ -102,7 +102,7 @@ def test_概况各项数字(client, admin, db, take_student):
     _checkin(db, act, s1, task, u2, out=True)
     _checkin(db, act, tr, task, u3)               # 培训的签到不算
     _hours(db, act, u1, 3)
-    _hours(db, act, u2, 2, kind="shift", reward="pay", shift_id=s1.id)  # 选了劳务，不计时长
+    _hours(db, act, u2, 2, kind="shift", reward="pay", shift_id=s1.id)  # 选了劳务：不进志愿时长，进 pay
     _hours(db, act, u4, 1.5)
     db.add(ViolationRecord(id=uid("vio"), user_id=u4.id, activity_id=act.id,
                            kind="late"))
@@ -116,7 +116,7 @@ def test_概况各项数字(client, admin, db, take_student):
                            "waitlist": 2, "applied": 0}
     assert d["checkin"] == {"due": 3, "arrived": 2, "rate": 0.6667,
                             "not_checked_out": 1}
-    assert d["hours"] == {"total": 4.5, "party_school": 1.5, "records": 3,
+    assert d["hours"] == {"total": 4.5, "party_school": 1.5, "records": 3, "pay": 2.0,
                           "approved": False, "locked": False}
     assert d["violations"] == 1 and d["locked_quit"] == 1
 
