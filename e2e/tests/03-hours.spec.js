@@ -1,4 +1,4 @@
-// 时长：管理者核准并提交时长审核 → 青协同意 → 对外联络部值班人做外联确认。
+// 时长：管理者核准、改确认截止时间、提醒未确认的人，再提交时长审核 → 青协同意 → 对外联络部值班人做外联确认。
 // 一个活动顺着走完：「学院读书会志愿服务」（补记录活动，时长已导入、未核准）。
 // 管理者李慕清 2025002；对外联络部部长周砚 2025004 安排骨干林骁 2025005 值班。
 import { test, expect, login, api, ADMIN_ID, activityId, toast } from '../lib.js'
@@ -21,6 +21,20 @@ test.describe.serial('时长审核到外联确认', () => {
     await expect(dlg).toBeVisible()
     await dlg.getByRole('button', { name: '核准并通知' }).click()
     await toast(page, '已核准')
+
+    // 核准之后不再有「重新核准」：延期走「修改确认截止时间」，催人走「提醒未确认的人」
+    await expect(page.getByRole('button', { name: /核准并通知志愿者|重新核准/ })).toHaveCount(0)
+    await page.getByRole('button', { name: '修改确认截止时间' }).click()
+    dlg = page.locator('.el-dialog:visible').filter({ hasText: '确认截止时间' })
+    await expect(dlg).toBeVisible()
+    await dlg.getByRole('button', { name: '保存并通知' }).click()
+    await toast(page, '已修改')
+
+    await page.getByRole('button', { name: /^提醒未确认的人（[1-9]\d*）$/ }).click()
+    await page.locator('.el-message-box').getByRole('button', { name: '发送提醒' }).click()
+    await toast(page, '已提醒')
+    // 30 分钟内不能再点
+    await expect(page.getByRole('button', { name: /^提醒未确认的人/ })).toBeDisabled()
 
     await page.getByRole('button', { name: '③ 提交时长审核' }).click()
     dlg = page.locator('.el-dialog:visible').filter({ hasText: '志愿北京' })

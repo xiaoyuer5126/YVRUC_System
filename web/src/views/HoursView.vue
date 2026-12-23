@@ -100,13 +100,8 @@
       <p v-if="cf.row?.pay_allowed" class="dim">{{ t('「{0}」本次服务共 {1} 小时。请在下方选择报酬方式，再点击「确认无误」；确认后无法再提出申诉，如有异议请先点击「时长有异议」；截止前仍可修改报酬方式。', [cf.row?.activity_title, cf.row?.hours]) }}</p>
       <p v-else class="dim">{{ t('「{0}」记 {1} 小时。确认后无法再提出申诉；如有异议，请先点击「时长有异议」。', [cf.row?.activity_title, cf.row?.hours]) }}</p>
       <!-- 整场统一选择：只选一次，这场活动的全部时长都跟着走 -->
+      <!-- 先列每一段时长，再选报酬方式：看清这次记了哪些、多少，再决定怎么领 -->
       <template v-if="cf.row?.pay_allowed && cf.row?.pay_mode === 'whole'">
-        <div class="dim" style="margin-bottom:8px">{{ t('报酬方式（本活动的全部时长统一选择）') }}</div>
-        <el-radio-group v-model="cf.rewards.all" size="small">
-          <el-radio value="hours">{{ t('志愿时长') }}</el-radio>
-          <el-radio value="pay">{{ t('劳务') }}</el-radio>
-        </el-radio-group>
-        <div v-if="cf.row.choices[0]?.note" class="dim">{{ cf.row.choices[0].note }}</div>
         <div v-for="(p, i) in cf.row.parts" :key="i" class="seg">
           <div class="seg-head">
             <span>{{ partName(p) }}</span>
@@ -115,6 +110,12 @@
             <b>{{ t('{0} 小时', [p.hours]) }}</b>
           </div>
         </div>
+        <div class="dim" style="margin-top:12px">{{ t('报酬方式（本活动的全部时长统一选择）') }}</div>
+        <el-radio-group v-model="cf.rewards.all" class="reward-pick">
+          <el-radio value="hours" border>{{ t('志愿时长') }}</el-radio>
+          <el-radio value="pay" border>{{ t('劳务') }}</el-radio>
+        </el-radio-group>
+        <div v-if="cf.row.choices[0]?.note" class="dim">{{ cf.row.choices[0].note }}</div>
       </template>
       <!-- 按岗位分别选择：开了劳务的岗位、培训彩排各选一次，计入它的手动加扣跟着它走 -->
       <template v-else-if="cf.row?.pay_allowed">
@@ -131,9 +132,9 @@
           </div>
           <div v-if="b.extras.length" class="dim">{{ breakdown(b) }}</div>
           <template v-if="b.key">
-            <el-radio-group v-model="cf.rewards[b.key]" size="small">
-              <el-radio value="hours">{{ t('志愿时长') }}</el-radio>
-              <el-radio value="pay">{{ t('劳务') }}</el-radio>
+            <el-radio-group v-model="cf.rewards[b.key]" class="reward-pick">
+              <el-radio value="hours" border>{{ t('志愿时长') }}</el-radio>
+              <el-radio value="pay" border>{{ t('劳务') }}</el-radio>
             </el-radio-group>
             <div v-if="b.note" class="dim">{{ b.note }}</div>
           </template>
@@ -251,6 +252,7 @@ const cfBlocks = computed(() => {
   }
   return out
 })
+const APPEAL_PREFIX = '申诉改判：'
 function round2(n) { return Math.round(n * 100) / 100 }
 // 「其中服务 4 小时、手动添加 1 小时（提前到场布置）、申诉改判 1 小时」
 function breakdown(b) {
@@ -260,6 +262,9 @@ function breakdown(b) {
     if (p.kind === 'manual') {
       items.push(p.hours < 0 ? t('手动扣减 {0} 小时（{1}）', [n, p.label])
                              : t('手动添加 {0} 小时（{1}）', [n, p.label]))
+    } else if (p.kind === 'appeal' && p.label.startsWith(APPEAL_PREFIX)) {
+      // 申诉改判的说明是「申诉改判：采纳理由」：数字跟在「申诉改判」后面，理由放括号里
+      items.push(t('申诉改判 {0} 小时（{1}）', [p.hours, p.label.slice(APPEAL_PREFIX.length)]))
     } else {
       items.push(t('{0} {1} 小时', [t(p.label), p.hours]))
     }
@@ -311,6 +316,9 @@ function stateOf(row) {
 </script>
 
 <style scoped>
+/* 报酬方式是这一步要做的选择：带边框的选项块，整块可点，手机上也好按 */
+.reward-pick { display: flex; gap: 12px; margin: 4px 0 8px; }
+.reward-pick :deep(.el-radio) { margin-right: 0; flex: 0 1 140px; }
 .stat { text-align: center; border-radius: 4px; }
 .big { font-size: 34px; font-weight: 700; color: var(--ruc-red); }
 .seg { display: flex; flex-direction: column; gap: 4px; padding: 8px 0;

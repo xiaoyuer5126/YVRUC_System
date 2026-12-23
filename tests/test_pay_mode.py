@@ -137,7 +137,7 @@ def test_整场统一选择_一次选定全部时长都按劳务计(client, admi
                 json={})
     note = (db.query(Notification).filter(Notification.user_id == u.id)
             .order_by(Notification.created_at.desc()).first())
-    assert "请选择报酬方式" in note.content
+    assert "选择「志愿时长」或「劳务」" in note.content
 
     stu = login(client, u.student_id)
     rec = _mine(client, stu)
@@ -180,7 +180,8 @@ def test_党校同学_任何方式都只记志愿时长(client, admin, db, serve
     act, am, pm, reh, paid, plain, _u, party = served
     for mode in ("whole", "position"):
         _set_mode(db, act, mode, "100 元/天")
-        _confirm_all(client, admin, act)
+        # 核准一次就够：核准着不能再核准，换报酬方式只是为了看两种方式下都选不了
+        _confirm_all(client, admin, act, approve=mode == "whole")
         h = login(client, party.student_id)
         rec = _mine(client, h)
         assert not rec["pay_allowed"]
@@ -369,7 +370,7 @@ def test_结束后改报酬方式_撤销核准并清掉确认(client, admin, db,
                 json={})
     note = (db.query(Notification).filter(Notification.user_id == u.id)
             .order_by(Notification.created_at.desc()).first())
-    assert "请选择报酬方式" in note.content
+    assert "选择「志愿时长」或「劳务」" in note.content
 
 
 def test_结束后改活动信息_不通知_类型范围报名时间不得修改(client, admin, db, served):

@@ -581,6 +581,7 @@ export default {
     'Compensation: paid work available (one choice for all hours in this activity)',
   '管理者核定时调整': 'Adjusted by the organizer',
   '申诉改判': 'Changed after appeal',
+  '申诉改判 {0} 小时（{1}）': '{0} h changed after appeal ({1})',
   '小时': 'h',
   '志愿时长': 'Volunteer hours',
   '劳务': 'Paid work',
