@@ -149,7 +149,9 @@ const kpis = computed(() => {
     sub: h.party_school ? `含党校同学 ${fmtH(h.party_school)}` : '',
   }
   // 劳务另起一张，不与志愿时长相加：志愿时长报志愿北京，劳务发报酬。没有劳务不显示
-  const pay = h.pay ? { label: '劳务时长(h)', value: fmtH(h.pay) } : null
+  // 同一批时长记录、同一个核准状态，标题跟着志愿时长那格一起标
+  const pay = h.pay ? { label: h.approved ? '已核准劳务时长(h)' : '已确认劳务时长(h)·未核准',
+                        value: fmtH(h.pay) } : null
   // 有违规才能点开：列出本活动全部违规，登记错了在那里撤
   const vio = { label: '违规记录', value: x.violations, tone: x.violations ? 'warn' : '',
                 open: x.violations ? () => vioDlg.value?.open() : null }
