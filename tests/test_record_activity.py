@@ -363,11 +363,13 @@ def test_核准_申诉_提交审核_外联确认_完成(client, admin, db, appro
     appeal = client.get(f"/api/staff/activities/{approved}/hours-appeals",
                         headers=admin).json()[0]
     r = client.post(f"/api/staff/hours-appeals/{appeal['id']}/resolve", headers=admin,
-                    json={"accept": True})
+                    json={"accept": True, "reply": "核实后采纳"})
     assert r.status_code == 200 and r.json()["hours"] == 3
     items = client.get(f"/api/staff/activities/{approved}/record-roster",
                        headers=admin).json()["items"]
-    assert next(x for x in items if x["user"]["student_id"] == a)["hours"] == 3
+    mine_row = next(x for x in items if x["user"]["student_id"] == a)
+    # 补记录的采纳改的是导入那一段：理由写进名单上这个人的备注
+    assert mine_row["hours"] == 3 and mine_row["note"] == "申诉改判：核实后采纳"
     hours = client.get(f"/api/staff/activities/{approved}/hours", headers=admin).json()
     assert next(x for x in hours["items"] if x["user"]["student_id"] == a)["hours"] == 3
 

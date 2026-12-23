@@ -664,7 +664,7 @@ def test_核定与改判的调整段删不掉(client, admin, db, take_student):
     a = client.get(f"/api/staff/activities/{act.id}/hours-appeals",
                    headers=admin).json()[0]
     assert client.post(f"/api/staff/hours-appeals/{a['id']}/resolve",
-                       headers=admin, json={"accept": True}).status_code == 200
+                       headers=admin, json={"accept": True, "reply": "核实后采纳"}).status_code == 200
     assert _override(client, admin, act, sid, 6).status_code == 200
 
     rec = _invariant(db, act, u)
@@ -697,7 +697,7 @@ def test_申诉改判不撤销核准_清掉劳务并请本人重选(client, admi
     a = client.get(f"/api/staff/activities/{act.id}/hours-appeals",
                    headers=admin).json()[0]
     r = client.post(f"/api/staff/hours-appeals/{a['id']}/resolve", headers=admin,
-                    json={"accept": True})
+                    json={"accept": True, "reply": "核实后采纳"})
     assert r.status_code == 200 and r.json()["hours"] == 5.0
     assert db.get(Activity, act.id).hours_approved_at is not None
     rec = _invariant(db, act, u)

@@ -49,8 +49,20 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     "hours_approved": (
         "请确认志愿时长｜{activity}",
         "「{activity}」的志愿时长已核准：您本次记 {hours} 小时。"
-        "\n请于 {deadline} 前到「志愿时长」页确认或提出申诉，超时未确认则视为无误，"
-        "之后修改需报审批。{pay_line}"),
+        "\n请于 {deadline} 前至「志愿时长」页面确认或提出申诉，超时未确认的，"
+        "视为时长无误，之后修改需报审批。{pay_line}"),
+    # 管理者在截止前手动催一次：只发给还没确认、也没在申诉的人
+    "hours_remind": (
+        "请尽快确认志愿时长｜{activity}",
+        "您尚未确认「{activity}」的志愿时长（本次记 {hours} 小时）。"
+        "\n请于 {deadline} 前至「志愿时长」页面确认或提出申诉，超时未确认的，"
+        "视为时长无误。{pay_line}"),
+    # 核准之后管理者改了确认截止时间：只发给还没确认、也没在申诉的人
+    "hours_deadline_changed": (
+        "志愿时长确认截止时间调整｜{activity}",
+        "「{activity}」的志愿时长确认截止时间调整为 {deadline}。"
+        "\n您本次记 {hours} 小时，请在此之前至「志愿时长」页面确认或提出申诉，"
+        "超时未确认的，视为时长无误。{pay_line}"),
     # 内部叫「锁定」，对志愿者说「已确认」。vb_line 见 hours.lock_hours：
     # 有志愿时长、又不是党校同学的，才提一句要录入志愿北京
     "hours_locked": (
@@ -177,6 +189,8 @@ TEMPLATE_LABELS: dict[str, str] = {
     "waitlist_queued": "已加入候补",
     "waitlist_closed": "候补未能递补",
     "hours_approved": "请确认志愿时长",
+    "hours_remind": "确认时长提醒",
+    "hours_deadline_changed": "确认截止调整",
     "hours_locked": "志愿时长已确认",
     "application_accepted": "录取通知",
     "application_rejected": "未录取",
@@ -222,6 +236,8 @@ TEMPLATE_PAGE: dict[str, str] = {
     "leader_appointed": "/my",
     "leader_auto": "/my",
     "hours_approved": "/hours",
+    "hours_remind": "/hours",
+    "hours_deadline_changed": "/hours",
     "hours_locked": "/hours",
     # 提醒签到是叫人去现场、看自己去哪一场，活动详情页反而要再点一层
     "checkin_reminder": "/my",
