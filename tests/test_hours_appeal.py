@@ -556,7 +556,7 @@ def _notices(db, user_id, prefix):
                     Notification.title.like(f"{prefix}%")).all())
 
 
-def _add_manual(client, admin, act, who, hours=2, note="场外补录"):
+def _give(client, admin, act, who, hours=2, note="场外补录"):
     r = client.post(f"/api/staff/activities/{act.id}/hours/manual", headers=admin,
                     json={"items": [{"student_id": who.student_id, "hours": hours,
                                      "note": note}], "date": MANUAL_DATE})
@@ -571,7 +571,7 @@ def test_改了别人时长撤销核准_申诉后已重新确认的人不再打�
     act, g, u = served
     w = _enrolled(db, act, take_student())
     other = _enrolled(db, act, take_student())
-    _add_manual(client, admin, act, w, 4)
+    _give(client, admin, act, w, 4)
     _confirm(client, admin, act)
     # u 申诉被采纳（4 → 3），之后重新确认；w 被驳回，没再确认
     _appeal(client, admin, act, u, claimed=3, accept=True)
@@ -581,7 +581,7 @@ def test_改了别人时长撤销核准_申诉后已重新确认的人不再打�
                        headers=stu, json={}).status_code == 200
     before = len(_notices(db, u.id, "请确认志愿时长"))
 
-    d = _add_manual(client, admin, act, other, 2)
+    d = _give(client, admin, act, other, 2)
     assert d["reapproval_required"]
     r = client.post(f"/api/staff/activities/{act.id}/hours/approve",
                     headers=admin, json={})
@@ -602,7 +602,7 @@ def test_采纳后时长又变了_照旧通知(client, admin, db, served):
     client.post(f"/api/me/hours/{_record(client, stu)['id']}/confirm",
                 headers=stu, json={})
     # 管理者又给他补了 1 小时：数变了，确认清掉，再核准要通知他
-    assert _add_manual(client, admin, act, u, 1)["reapproval_required"]
+    assert _give(client, admin, act, u, 1)["reapproval_required"]
     r = client.post(f"/api/staff/activities/{act.id}/hours/approve",
                     headers=admin, json={})
     assert r.status_code == 200 and r.json()["count"] == 1, r.text
@@ -614,8 +614,8 @@ def test_核准着不能再核准_改截止时间只通知未确认的人(client
     act, g, u = served
     other = _enrolled(db, act, take_student())
     pending = _enrolled(db, act, take_student())
-    _add_manual(client, admin, act, other)
-    _add_manual(client, admin, act, pending)
+    _give(client, admin, act, other)
+    _give(client, admin, act, pending)
     _confirm(client, admin, act)
     o = login(client, other.student_id)
     assert client.post(f"/api/me/hours/{_record(client, o)['id']}/confirm",
@@ -654,8 +654,8 @@ def test_提醒只发给未确认且没在申诉的人(client, admin, db, served
     act, g, u = served
     other = _enrolled(db, act, take_student())
     pending = _enrolled(db, act, take_student())
-    _add_manual(client, admin, act, other)
-    _add_manual(client, admin, act, pending)
+    _give(client, admin, act, other)
+    _give(client, admin, act, pending)
     url = f"/api/staff/activities/{act.id}/hours/remind"
     _confirm(client, admin, act, approve=False)
     r = client.post(url, headers=admin)                    # 没核准不能提醒
@@ -717,7 +717,7 @@ def test_采纳驳回都要填理由_采纳理由写进调整段_理由随通知
                                                 served, take_student):
     act, g, u = served
     w = _enrolled(db, act, take_student())
-    _add_manual(client, admin, act, w, 4)
+    _give(client, admin, act, w, 4)
     _confirm(client, admin, act)
     a = _appeal(client, admin, act, u, claimed=3)
     url = f"/api/staff/hours-appeals/{a['id']}/resolve"
