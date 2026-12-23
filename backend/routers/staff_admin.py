@@ -55,11 +55,11 @@ def _audit_window(start: str, end: str) -> tuple[datetime, datetime]:
 def overview(start: str = "", end: str = "",
              db: OrmSession = Depends(db_session),
              user: User = Depends(require_council)):
-    """数据总览。start / end 是 YYYY-MM-DD、end 含当天整天，改四张
-    「这段时间的量」的卡：活动总数、有效报名、累计时长、报名学院分布。
+    """数据总览。start / end 是 YYYY-MM-DD、end 含当天整天，改五张
+    「这段时间的量」的卡：活动总数、有效报名、志愿时长、劳务时长、报名学院分布。
     此刻的状态卡（注册学生、报名中活动、候补中、24 小时签到、近 14 天报名趋势、
     最近操作留痕）与该区间无关，参数怎么改都不动。
-    活动总数与累计时长都按活动结束时间（见 exporter.activities_ending_in）：
+    活动总数与两项时长都按活动结束时间（见 exporter.activities_ending_in）：
     一场活动整场算在它结束的那一侧，办完再补录的时长跟着活动走。
 
     都不填就是不限：这是页面清空日期时的意思「看全站」。页面默认带最近
@@ -119,6 +119,8 @@ def overview(start: str = "", end: str = "",
         activities_all = sum(by_status.values())
         hours = activity_hours(db)
     hours_total = sum(counted for counted, _pay in hours.values())
+    # 劳务单独一张卡，与汇总表的「劳务时数」同一口径；不与志愿时长相加
+    pay_total = sum(pay for _counted, pay in hours.values())
 
     # 近 14 天报名趋势：拉出来在内存按天聚合（演示规模无性能问题，
     # 且 SQLite/PG 的日期函数差异就不用管了）
@@ -157,6 +159,7 @@ def overview(start: str = "", end: str = "",
             "waitlisted": waitlisted,
             "checked_recent": checked_today,
             "hours_total": round(hours_total or 0.0, 1),
+            "hours_pay": round(pay_total or 0.0, 1),
         },
         "enroll_trend": trend,
         "colleges": colleges,

@@ -2463,7 +2463,8 @@ def activity_overview(activity_id: str, db: OrmSession = Depends(db_session),
     · 未签退：「扫码计时」场次里签了到还没签退的人次。固定计时/不计时长的
       场次本来就不用签退，算进来全是假警报。
     · 时长：已入账（HoursRecord）里计入志愿时长的合计（选了劳务的段不算，
-      见 HoursRecord.split）；党校同学的照算
+      见 HoursRecord.split），劳务另给 pay，同一套结算（settle_sums 的第二项），
+      与活动汇总表的「劳务时数」一致；两个数不相加，用处不同；党校同学的照算
       （同数据总览，那是平台自己的数），另单独给出党校部分。approved 说明
       这笔账是否已经核准。
     · 锁定后退出：本活动服务场次里有过锁定后退出（cancel_type=locked）的人数。
@@ -2496,14 +2497,16 @@ def activity_overview(activity_id: str, db: OrmSession = Depends(db_session),
               .filter(HoursRecord.activity_id == act.id)
               .group_by(HoursRecord.id, HoursRecord.user_id).all())
     roster = len(ledger)
-    counted = [(u, HoursRecord.settle_sums(volunteer, paid)[0])
+    settled = [(u, *HoursRecord.settle_sums(volunteer, paid))
                for u, volunteer, paid in ledger]
-    total = sum(c for _u, c in counted)
-    party_total = sum(c for u, c in counted if u in party_ids)
+    total = sum(c for _u, c, _p in settled)
+    pay_total = sum(p for _u, _c, p in settled)
+    party_total = sum(c for u, c, _p in settled if u in party_ids)
     violations = (db.query(func.count(ViolationRecord.id))
                   .filter(ViolationRecord.activity_id == act.id).scalar())
     out = {"record": act.is_record(),
            "hours": {"total": round(total, 2), "party_school": round(party_total, 2),
+                     "pay": round(pay_total, 2),
                      "records": roster,
                      "approved": act.hours_approved_at is not None,
                      "locked": act.hours_locked_at is not None},
