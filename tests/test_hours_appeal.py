@@ -228,7 +228,7 @@ def test_采纳过的时长不会被一键确认推回去(client, admin, db, ser
     a = client.get(f"/api/staff/activities/{act.id}/hours-appeals",
                    headers=admin).json()[0]
     client.post(f"/api/staff/hours-appeals/{a['id']}/resolve", headers=admin,
-                json={"accept": True})
+                json={"accept": True, "reply": "核实后采纳"})
 
     r = client.post(f"/api/staff/activities/{act.id}/hours/confirm",
                     headers=admin, json={})
@@ -337,7 +337,7 @@ def test_有人申诉就不自动提交审批(client, admin, db, served):
     a = client.get(f"/api/staff/activities/{act.id}/hours-appeals",
                    headers=admin).json()[0]
     client.post(f"/api/staff/hours-appeals/{a['id']}/resolve", headers=admin,
-                json={"accept": True})
+                json={"accept": True, "reply": "核实后采纳"})
     r = client.post(f"/api/staff/activities/{act.id}/hours/lock-request",
                     headers=admin, json={"note": "已按申诉改判"})
     assert r.status_code == 200, r.text
@@ -466,7 +466,7 @@ def test_非本活动管理者不能处理申诉(client, admin, initiator, db, s
     a = client.get(f"/api/staff/activities/{act.id}/hours-appeals",
                    headers=admin).json()[0]
     assert client.post(f"/api/staff/hours-appeals/{a['id']}/resolve",
-                       headers=initiator, json={"accept": True}).status_code == 403
+                       headers=initiator, json={"accept": True, "reply": "核实后采纳"}).status_code == 403
 
 
 # ======================= 本人确认与报酬方式 =======================
@@ -533,44 +533,225 @@ def test_到点未表态视同确认并按志愿时长记(client, admin, db, ser
     assert _choose(client, stu, _record(client, stu), "pay").status_code == 409
 
 
-def test_再次核准只惊动申诉过或数值变过的人(client, admin, db, served, take_student):
-    """别人已经确认过、数值也没动，第二轮不该再收一遍通知、也不该丢掉确认。"""
-    from backend.models import HoursAppeal
-
-    act, g, u = served
-    # 再来一位志愿者：手动补录 2 小时，第一轮就确认无误
-    other = _enrolled(db, act, take_student())
-    r = client.post(f"/api/staff/activities/{act.id}/hours/manual", headers=admin,
-                    json={"items": [{"student_id": other.student_id, "hours": 2, "note": "场外补录"}], "date": MANUAL_DATE})
-    assert r.status_code == 200, r.text
-    _confirm(client, admin, act)
-    o = login(client, other.student_id)
-    orec = _record(client, o)
-    assert client.post(f"/api/me/hours/{orec['id']}/confirm", headers=o,
-                       json={}).status_code == 200
-
+def _appeal(client, admin, act, u, *, claimed=3, accept=None, reply="核实后处理"):
+    """本人提一条申诉；accept 给了就接着处理。返回申诉在管理端的那一行。"""
     stu = login(client, u.student_id)
     rec = _record(client, stu)
-    client.post(f"/api/me/hours/{rec['id']}/appeal", headers=stu,
-                json={"claimed_hours": 3, "reason": "忘记签退，实际提前走了"})
-    assert not _record(client, stu)["can_confirm"]     # 申诉处理中不能确认
-    a = client.get(f"/api/staff/activities/{act.id}/hours-appeals",
-                   headers=admin).json()[0]
-    client.post(f"/api/staff/hours-appeals/{a['id']}/resolve", headers=admin,
-                json={"accept": True})
+    r = client.post(f"/api/me/hours/{rec['id']}/appeal", headers=stu,
+                    json={"claimed_hours": claimed, "reason": "签退那次扫晚了一会儿"})
+    assert r.status_code == 200, r.text
+    a = next(x for x in client.get(f"/api/staff/activities/{act.id}/hours-appeals",
+                                   headers=admin).json()
+             if x["student_id"] == u.student_id and x["status"] == "pending")
+    if accept is not None:
+        r = client.post(f"/api/staff/hours-appeals/{a['id']}/resolve", headers=admin,
+                        json={"accept": accept, "reply": reply})
+        assert r.status_code == 200, r.text
+    return a
 
-    def approved_notices(user_id):
-        return (db.query(Notification)
-                .filter(Notification.user_id == user_id,
-                        Notification.title.like("请确认志愿时长%")).count())
+
+def _notices(db, user_id, prefix):
+    return (db.query(Notification)
+            .filter(Notification.user_id == user_id,
+                    Notification.title.like(f"{prefix}%")).all())
+
+
+def _give(client, admin, act, who, hours=2, note="场外补录"):
+    r = client.post(f"/api/staff/activities/{act.id}/hours/manual", headers=admin,
+                    json={"items": [{"student_id": who.student_id, "hours": hours,
+                                     "note": note}], "date": MANUAL_DATE})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_改了别人时长撤销核准_申诉后已重新确认的人不再打扰(client, admin, db, served,
+                                            take_student):
+    """申诉处理完、本人对着通知里的数重新确认过：别人的时长变了撤销核准，
+    再核准时不清他的确认、不再通知他。申诉后还没确认的照样通知。"""
+    act, g, u = served
+    w = _enrolled(db, act, take_student())
+    other = _enrolled(db, act, take_student())
+    _give(client, admin, act, w, 4)
+    _confirm(client, admin, act)
+    # u 申诉被采纳（4 → 3），之后重新确认；w 被驳回，没再确认
+    _appeal(client, admin, act, u, claimed=3, accept=True)
+    _appeal(client, admin, act, w, claimed=5, accept=False)
+    stu = login(client, u.student_id)
+    assert client.post(f"/api/me/hours/{_record(client, stu)['id']}/confirm",
+                       headers=stu, json={}).status_code == 200
+    before = len(_notices(db, u.id, "请确认志愿时长"))
+
+    d = _give(client, admin, act, other, 2)
+    assert d["reapproval_required"]
+    r = client.post(f"/api/staff/activities/{act.id}/hours/approve",
+                    headers=admin, json={})
+    # 新加的 other + 驳回后没确认的 w；u 已经对着 3 小时确认过
+    assert r.status_code == 200 and r.json()["count"] == 2, r.text
+    db.expire_all()
+    assert len(_notices(db, u.id, "请确认志愿时长")) == before
+    mine = _record(client, stu)
+    assert mine["hours"] == 3.0 and mine["confirmed_at"]
+    assert len(_notices(db, w.id, "请确认志愿时长")) == 2
+
+
+def test_采纳后时长又变了_照旧通知(client, admin, db, served):
+    act, g, u = served
+    _confirm(client, admin, act)
+    _appeal(client, admin, act, u, claimed=3, accept=True)
+    stu = login(client, u.student_id)
+    client.post(f"/api/me/hours/{_record(client, stu)['id']}/confirm",
+                headers=stu, json={})
+    # 管理者又给他补了 1 小时：数变了，确认清掉，再核准要通知他
+    assert _give(client, admin, act, u, 1)["reapproval_required"]
+    r = client.post(f"/api/staff/activities/{act.id}/hours/approve",
+                    headers=admin, json={})
+    assert r.status_code == 200 and r.json()["count"] == 1, r.text
+    assert not _record(client, stu)["confirmed_at"]
+
+
+def test_核准着不能再核准_改截止时间只通知未确认的人(client, admin, db, served,
+                                         take_student):
+    act, g, u = served
+    other = _enrolled(db, act, take_student())
+    pending = _enrolled(db, act, take_student())
+    _give(client, admin, act, other)
+    _give(client, admin, act, pending)
+    _confirm(client, admin, act)
+    o = login(client, other.student_id)
+    assert client.post(f"/api/me/hours/{_record(client, o)['id']}/confirm",
+                       headers=o, json={}).status_code == 200
+    _appeal(client, admin, act, pending, claimed=3)       # 申诉挂着
 
     r = client.post(f"/api/staff/activities/{act.id}/hours/approve",
                     headers=admin, json={})
-    assert r.status_code == 200 and r.json()["count"] == 1
-    assert approved_notices(u.id) == 2 and approved_notices(other.id) == 1
-    assert _record(client, o)["confirmed_at"]            # 确认照旧有效
-    after = _record(client, stu)
-    assert after["hours"] == 3.0 and not after["confirmed_at"] and after["can_confirm"]
+    assert r.status_code == 409 and "修改确认截止时间" in r.json()["detail"]
+
+    url = f"/api/staff/activities/{act.id}/hours/deadline"
+    assert client.post(url, headers=admin,
+                       json={"appeal_deadline": ""}).status_code == 400
+    past = (now() - timedelta(hours=1)).isoformat()
+    assert client.post(url, headers=admin,
+                       json={"appeal_deadline": past}).status_code == 400
+    new = (now() + timedelta(days=3)).replace(second=0, microsecond=0)
+    r = client.post(url, headers=admin, json={"appeal_deadline": new.isoformat()})
+    assert r.status_code == 200 and r.json()["count"] == 1, r.text
+    db.expire_all()
+    assert db.get(Activity, act.id).appeal_deadline == new
+    sent = _notices(db, u.id, "志愿时长确认截止时间调整")
+    assert len(sent) == 1 and f"{new:%Y-%m-%d %H:%M}" in sent[0].content
+    assert not _notices(db, other.id, "志愿时长确认截止时间调整")
+    assert not _notices(db, pending.id, "志愿时长确认截止时间调整")
+    assert _record(client, o)["confirmed_at"]              # 确认照旧有效
+
+    # 截止过了、申诉还挂着、没提交审核：仍能改，给晚处理的申诉留出时间
+    db.get(Activity, act.id).appeal_deadline = now() - timedelta(minutes=5)
+    db.commit()
+    r = client.post(url, headers=admin, json={"appeal_deadline": new.isoformat()})
+    assert r.status_code == 200, r.text
+
+
+def test_提醒只发给未确认且没在申诉的人(client, admin, db, served, take_student):
+    act, g, u = served
+    other = _enrolled(db, act, take_student())
+    pending = _enrolled(db, act, take_student())
+    _give(client, admin, act, other)
+    _give(client, admin, act, pending)
+    url = f"/api/staff/activities/{act.id}/hours/remind"
+    _confirm(client, admin, act, approve=False)
+    r = client.post(url, headers=admin)                    # 没核准不能提醒
+    assert r.status_code == 409 and "核准" in r.json()["detail"]
+    _confirm(client, admin, act)
+    o = login(client, other.student_id)
+    client.post(f"/api/me/hours/{_record(client, o)['id']}/confirm", headers=o, json={})
+    _appeal(client, admin, act, pending, claimed=3)
+
+    state = client.get(f"/api/staff/activities/{act.id}/hours", headers=admin).json()
+    assert state["unconfirmed"] == 1 and state["remind_block"] == ""
+    r = client.post(url, headers=admin)
+    assert r.status_code == 200 and r.json()["count"] == 1, r.text
+    db.expire_all()
+    sent = _notices(db, u.id, "请尽快确认志愿时长")
+    deadline = db.get(Activity, act.id).appeal_deadline
+    assert len(sent) == 1 and f"{deadline:%Y-%m-%d %H:%M}" in sent[0].content
+    assert sent[0].data == {"route": "hours"}
+    assert not _notices(db, other.id, "请尽快确认志愿时长")
+    assert not _notices(db, pending.id, "请尽快确认志愿时长")
+
+    # 30 分钟内不能再点
+    r = client.post(url, headers=admin)
+    assert r.status_code == 409 and "30 分钟" in r.json()["detail"]
+    assert client.get(f"/api/staff/activities/{act.id}/hours",
+                      headers=admin).json()["remind_block"]
+    db.get(Activity, act.id).hours_reminded_at = now() - timedelta(minutes=31)
+    db.commit()
+    assert client.post(url, headers=admin).status_code == 200
+
+    # 截止之后被拦
+    a = db.get(Activity, act.id)
+    a.hours_reminded_at = None
+    a.appeal_deadline = now() - timedelta(minutes=1)
+    db.commit()
+    r = client.post(url, headers=admin)
+    assert r.status_code == 409 and "截止" in r.json()["detail"]
+
+
+def test_都确认了或已提交审核_不能提醒(client, admin, db, served):
+    act, g, u = served
+    _confirm(client, admin, act)
+    url = f"/api/staff/activities/{act.id}/hours/remind"
+    stu = login(client, u.student_id)
+    client.post(f"/api/me/hours/{_record(client, stu)['id']}/confirm",
+                headers=stu, json={})
+    r = client.post(url, headers=admin)
+    assert r.status_code == 409 and "均已确认" in r.json()["detail"]
+    assert client.post(f"/api/staff/activities/{act.id}/hours/lock-request",
+                       headers=admin, json={}).status_code == 200
+    r = client.post(url, headers=admin)
+    assert r.status_code == 409 and "审批" in r.json()["detail"]
+    r = client.post(f"/api/staff/activities/{act.id}/hours/deadline", headers=admin,
+                    json={"appeal_deadline": (now() + timedelta(days=1)).isoformat()})
+    assert r.status_code == 409
+
+
+def test_采纳驳回都要填理由_采纳理由写进调整段_理由随通知发出(client, admin, db,
+                                                served, take_student):
+    act, g, u = served
+    w = _enrolled(db, act, take_student())
+    _give(client, admin, act, w, 4)
+    _confirm(client, admin, act)
+    a = _appeal(client, admin, act, u, claimed=3)
+    url = f"/api/staff/hours-appeals/{a['id']}/resolve"
+    for body in ({"accept": True}, {"accept": True, "reply": "   "},
+                 {"accept": False, "reply": ""},
+                 {"accept": True, "reply": "长" * 101}):
+        r = client.post(url, headers=admin, json=body)
+        assert r.status_code == 400, (body, r.text)
+    assert client.get(f"/api/staff/activities/{act.id}/hours-appeals",
+                      headers=admin).json()[0]["status"] == "pending"
+
+    r = client.post(url, headers=admin,
+                    json={"accept": True, "reply": "核对签退记录，提前离场一小时"})
+    assert r.status_code == 200, r.text
+    stu = login(client, u.student_id)
+    parts = _record(client, stu)["parts"]
+    seg = next(p for p in parts if p["kind"] == "appeal")
+    assert seg["label"] == "申诉改判：核对签退记录，提前离场一小时" and seg["hours"] == -1
+    row = next(x for x in client.get(f"/api/staff/activities/{act.id}/hours",
+                                     headers=admin).json()["items"]
+               if x["user"]["id"] == u.id)
+    assert any(p["label"] == seg["label"] for p in row["parts"])
+    db.expire_all()
+    n = _notices(db, u.id, "时长申诉已采纳")
+    assert len(n) == 1 and "理由：核对签退记录，提前离场一小时" in n[0].content
+
+    # 驳回：理由随结果发给本人
+    b = _appeal(client, admin, act, w, claimed=6)
+    r = client.post(f"/api/staff/hours-appeals/{b['id']}/resolve", headers=admin,
+                    json={"accept": False, "reply": "签到记录显示服务 4 小时"})
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    n = _notices(db, w.id, "时长申诉未采纳")
+    assert len(n) == 1 and "理由：签到记录显示服务 4 小时" in n[0].content
 
 
 # ======================= 明细与导出 =======================

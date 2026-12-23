@@ -1933,9 +1933,12 @@ def _volunteer_side(rec: HoursRecord | None) -> dict:
 
 # 管理者核定与申诉改判都不动签到算出来的那几段：差额单独记成一段（kind 是
 # override / appeal），明细里看得出这个数是人改的，按 kind 认出上一次的调整段
-# （见 HoursRecord.settle_to）。这两句是明细里显示的说明
+# （见 HoursRecord.settle_to）。核定那段的说明固定；申诉改判那段的说明是
+# 「申诉改判：采纳理由」，同手动加扣的备注一样，管理端明细和本人确认时都看得到
 OVERRIDE_LABEL = "管理者核定时调整"
-APPEAL_LABEL = "申诉改判"
+APPEAL_PREFIX = "申诉改判："
+# 采纳理由要整句放进段的说明（列宽 128）：留出前缀，免得理由被截掉一截
+APPEAL_REASON_MAX = 100
 # 人判出来的调整段：不能在明细里单独删，要改就重新核定、重新判
 JUDGED_KINDS = {"override": "管理者核定时的调整", "appeal": "申诉改判"}
 
@@ -1997,6 +2000,11 @@ def hours_preview(activity_id: str, db: OrmSession = Depends(db_session),
             "appeal_deadline": iso_of(act.appeal_deadline),
             "locked_at": iso_of(act.hours_locked_at),
             "pending_appeals": pending_appeals,
+            # 「提醒未确认的人」：还有几人可提醒、为什么不能点（空串 = 能点）
+            "unconfirmed": (len(_remind_targets(db, act))
+                            if act.hours_approved_at else 0),
+            "remind_block": (_remind_block(db, act)
+                             if act.hours_approved_at else ""),
             "default_deadline": iso(hours_flow.default_appeal_deadline()),
             # 锁定审批挂着的时候整页冻结：部长看的和最终封的得是同一份账
             "lock_pending": hours_flow.pending_lock(db, act.id) is not None,
@@ -2702,7 +2710,9 @@ class ResolveAppealBody(BaseModel):
     # 可改判成第三个数，留空则按申报值。NaN/inf 挡在这一层：它会一路混进
     # 时长比较和格式化，落库后每个返回这笔账的接口都序列化不出 JSON。
     hours: float | None = Field(default=None, allow_inf_nan=False)
-    reply: str = ""
+    # 理由必填：采纳的写进这笔调整的说明（明细里解释这个数为什么改），
+    # 驳回的随结果发给本人。两种都随通知发给本人
+    reply: str = Field(default="", max_length=500)
 
 
 @router.post("/hours-appeals/{appeal_id}/resolve")
@@ -2722,6 +2732,11 @@ def resolve_appeal(appeal_id: str, body: ResolveAppealBody,
         raise HTTPException(404, "对应的时长记录已不存在")
     act = _act(db, a.activity_id)
     who = db.get(User, a.user_id)
+    reason = body.reply.strip()
+    if not reason:
+        raise HTTPException(400, "请填写理由")
+    if body.accept and len(reason) > APPEAL_REASON_MAX:
+        raise HTTPException(400, f"采纳理由不超过 {APPEAL_REASON_MAX} 字")
 
     if body.accept:
         # 采纳要改这一笔的段：先把这一行锁住再读改写，免得和本人确认、名单导入
@@ -2737,18 +2752,27 @@ def resolve_appeal(appeal_id: str, body: ResolveAppealBody,
         # 时长上，取整后的合计才恰好是改判的数，也不会把志愿那一半扣成负数
         rec.confirmed_at = None
         rec.clear_pay()
+        label = APPEAL_PREFIX + reason
         if act.is_record():
-            # 补记录的一笔只有导入那一段：段上的数跟着改，名单里看到的才是新值
+            # 补记录的一笔只有导入那一段：段上的数跟着改，名单里看到的才是新值。
+            # 导入段的说明就是名单的「备注」，理由写在那儿，名单上看得出这个数
+            # 是改判过的；之后再导入覆盖这个人，备注跟着导入的那一版走
             seg = next((s for s in rec.live_segments() if s.kind == "import"), None)
             if seg is None:
                 raise HTTPException(409, "这条记录没有导入明细，"
                                          "请到「名单导入」里重新导入")
-            seg.refill(hours=hours)
+            seg.refill(hours=hours, label=label)
         else:
             # 改判说的是「这一笔就是这么多」：差额记成一段申诉改判，签到段上的
-            # 原始值不动——动了它，明细就解释不了这个数是从哪来的
-            rec.settle_to(hours, kind="appeal", label=APPEAL_LABEL,
+            # 原始值不动——动了它，明细就解释不了这个数是从哪来的。同一笔只有一段
+            # 申诉改判，再采纳一次就按新的数和新的理由改写它
+            rec.settle_to(hours, kind="appeal", label=label,
                           date=_segment_day(rec, act))
+        # 核准着的时候，改判通知里写着新数和截止时间：之后按这个数判断变没
+        # 变，本人对着它重新确认过、之后没再变的，再核准时不打扰。核准已经
+        # 撤销时通知里没有截止时间，approved_hours 留空，再核准时照样通知他
+        if act.hours_approved_at is not None:
+            rec.approved_hours = rec.settled_hours()
         a.final_hours = hours
         a.status = "accepted"
         summary = (f"采纳 {who.name if who else ''} 的时长申诉："
@@ -2761,7 +2785,7 @@ def resolve_appeal(appeal_id: str, body: ResolveAppealBody,
         a.status = "rejected"
         summary = (f"驳回 {who.name if who else ''} 的时长申诉"
                    f"（申报 {a.claimed_hours:g}h，维持 {rec.settled_hours():g}h）")
-    a.reply = body.reply.strip()
+    a.reply = reason
     a.handled_by = user.id
     a.handled_at = now()
 
@@ -2781,10 +2805,10 @@ def resolve_appeal(appeal_id: str, body: ResolveAppealBody,
                      f"结果：{'采纳' if body.accept else '未采纳'}，"
                      f"当前时长 {rec.settled_hours():g} 小时。"
                      + again
-                     + (f"\n说明：{a.reply}" if a.reply else "")))
+                     + f"\n理由：{a.reply}"))
     audit_log(db, actor=user, action="hours_confirm", target_type="hours",
               target_id=act.id, target_label=act.title, activity_id=act.id,
-              summary=summary + (f"（说明：{a.reply}）" if a.reply else ""),
+              summary=summary + f"（理由：{a.reply}）",
               changes=changes)
     db.commit()
     return {"ok": True, "status": a.status, "hours": rec.settled_hours()}
@@ -2799,8 +2823,10 @@ def hours_approve(activity_id: str, body: ApproveHoursBody,
     截止之前志愿者要么确认无误（顺带选志愿时长还是劳务），要么提申诉；
     到点没表态的按「没问题 + 志愿时长」处理，定时任务自动提交校青协审批，
     通过即锁定，活动落「待外联确认」。
-    有人申诉就通知管理者，改完再核准一次：这一次只惊动数值
-    变过、或者申诉过的人，别人的确认照旧有效。
+    有人申诉就通知管理者，采纳、驳回各自通知本人，不撤销核准。核准之后
+    只能改截止时间（见 hours_deadline）；改了谁的时长，核准自动撤销
+    （hours.revoke_approval），再核准时只惊动数值变过、或者申诉后还没重新
+    确认的人，别人的确认照旧有效。
 
     「通知过」看每条记录的 approved_hours（通知时记下的数值）：补记录活动
     改名单会撤销活动级核准，但留着没改到的人的 approved_hours（见
@@ -2811,6 +2837,10 @@ def hours_approve(activity_id: str, body: ApproveHoursBody,
     ensure_hours_editable(db, act)
     if act.status != "finished":
         raise HTTPException(409, "活动结束后才能核准时长")
+    if act.hours_approved_at is not None:
+        # 核准着再核准一遍，只会把申诉过、已经重新确认的人再惊动一次；
+        # 要延期用「修改确认截止时间」，要改数就改，改了核准自动撤销
+        raise HTTPException(409, "时长已核准，如需延长请修改确认截止时间")
     deadline = _parse_deadline(body.appeal_deadline)
     rows = (db.query(HoursRecord)
             .filter(HoursRecord.activity_id == act.id).all())
@@ -2823,21 +2853,15 @@ def hours_approve(activity_id: str, body: ApproveHoursBody,
         return {"ok": True, "locked": True, "count": 0,
                 "message": "本活动没有时长记录，已直接锁定，活动已完成"}
 
-    since = act.hours_approved_at
-    appealed = set()
-    if since is not None:
-        appealed = {a.user_id for a in db.query(HoursAppeal)
-                    .filter(HoursAppeal.activity_id == act.id,
-                            HoursAppeal.created_at >= since).all()}
     act.hours_approved_at = now()
     act.appeal_deadline = deadline
     notified = 0
-    again = since is not None or any(r.approved_hours is not None for r in rows)
     for r in rows:
+        # 申诉后还没重新确认的人，撤销核准时已经清掉了 approved_hours
         fresh = (r.approved_hours is None
                  or r.approved_hours != r.settled_hours())
-        if not fresh and r.user_id not in appealed:
-            continue          # 通知过这个数值、没变、也没申诉：不打扰
+        if not fresh:
+            continue          # 通知过这个数值、没变：不打扰
         r.approved_hours = r.settled_hours()
         r.confirmed_at = None
         u = db.get(User, r.user_id)
@@ -2845,8 +2869,7 @@ def hours_approve(activity_id: str, body: ApproveHoursBody,
             continue
         notified += 1
         # 有能选劳务的地方才需要选报酬方式（见 hours.choices），别人不必看到这一句
-        pay_line = ("\n请选择报酬方式志愿时长或劳务，超时未确认默认选择志愿时长。"
-                    if hours_flow.has_pay_choice(db, r) else "")
+        pay_line = PAY_LINE if hours_flow.has_pay_choice(db, r) else ""
         # 点开去「我的志愿时长」而不是活动详情：要确认/要申诉的那笔账在那儿，
         # 活动详情页上看不到本人在这个活动里有多少时长
         msgcenter.send_user(
@@ -2861,6 +2884,130 @@ def hours_approve(activity_id: str, body: ApproveHoursBody,
     return {"ok": True, "locked": False, "count": notified,
             "message": f"已核准并通知 {notified} 人，"
                        f"{deadline:%Y-%m-%d %H:%M} 前无人申诉即自动锁定"}
+
+
+# 时长通知里提报酬方式的那一句：这一笔里有能选劳务的地方才加（见
+# hours.has_pay_choice）。核准、提醒、改截止时间三种通知用同一句
+PAY_LINE = "\n请在「报酬方式」中选择「志愿时长」或「劳务」，超时未确认默认选择「志愿时长」。"
+
+
+def _appealing_users(db: OrmSession, act: Activity) -> set[str]:
+    """这场活动里申诉还没处理完的人：他们在等结果，提醒和重新核准都不该
+    催他们确认。"""
+    return {uid_ for (uid_,) in db.query(HoursAppeal.user_id)
+            .filter(HoursAppeal.activity_id == act.id,
+                    HoursAppeal.status == "pending").all()}
+
+
+# 「提醒未确认的人」两次之间至少隔这么久：防连点把同一条提醒发好几遍
+REMIND_GAP = timedelta(minutes=30)
+
+
+def _remind_targets(db: OrmSession, act: Activity) -> list[HoursRecord]:
+    """该提醒确认时长的那几笔：收到过核准通知（approved_hours 有值）、还没
+    确认、也没有申诉挂着的。"""
+    pending = _appealing_users(db, act)
+    return [r for r in db.query(HoursRecord)
+            .filter(HoursRecord.activity_id == act.id,
+                    HoursRecord.approved_hours.isnot(None),
+                    HoursRecord.confirmed_at.is_(None)).all()
+            if r.user_id not in pending]
+
+
+def _remind_block(db: OrmSession, act: Activity) -> str:
+    """提醒按钮现在为什么不能点；空串 = 能点。锁定、审核中由
+    ensure_hours_editable 另外挡。"""
+    if act.hours_approved_at is None or act.appeal_deadline is None:
+        return "请先核准时长"
+    if act.appeal_deadline <= now():
+        return "确认截止时间已过"
+    if act.hours_reminded_at and act.hours_reminded_at + REMIND_GAP > now():
+        nxt = act.hours_reminded_at + REMIND_GAP
+        return (f"{REMIND_GAP.seconds // 60} 分钟内仅可提醒一次，"
+                f"{nxt:%H:%M} 后可再次提醒")
+    return ""
+
+
+@router.post("/activities/{activity_id}/hours/remind")
+def hours_remind(activity_id: str, db: OrmSession = Depends(db_session),
+                 user: User = Depends(require_manager)):
+    """截止前手动提醒还没确认时长的志愿者，内容带确认截止时间。
+
+    不改任何确认状态，也不动截止时间：要延长截止用「重新核准」。
+    """
+    ensure_activity_manager(db, user, activity_id)
+    act = _act(db, activity_id, for_update=True)
+    ensure_hours_editable(db, act)
+    block = _remind_block(db, act)
+    if block:
+        raise HTTPException(409, block)
+    targets = _remind_targets(db, act)
+    if not targets:
+        raise HTTPException(409, "志愿者均已确认")
+    deadline = f"{act.appeal_deadline:%Y-%m-%d %H:%M}"
+    sent = 0
+    for r, u, pay_line in _remind_rows(db, targets):
+        sent += 1
+        msgcenter.send_user(
+            db, u, "hours_remind", data={"route": "hours"},
+            activity=act.title, hours=f"{r.settled_hours():g}",
+            deadline=deadline, pay_line=pay_line)
+    act.hours_reminded_at = now()
+    audit_log(db, actor=user, action="hours_confirm", target_type="hours",
+              target_id=act.id, target_label=act.title, activity_id=act.id,
+              summary=f"提醒 {sent} 位未确认时长的志愿者，确认截止 {deadline}")
+    db.commit()
+    return {"ok": True, "count": sent}
+
+
+def _remind_rows(db: OrmSession, targets: list[HoursRecord]):
+    """要发确认提醒的 (记录, 本人, 报酬方式那一句)。"""
+    for r in targets:
+        u = db.get(User, r.user_id)
+        if u is None:
+            continue
+        yield r, u, PAY_LINE if hours_flow.has_pay_choice(db, r) else ""
+
+
+class DeadlineBody(BaseModel):
+    appeal_deadline: str = Field(max_length=40)
+
+
+@router.post("/activities/{activity_id}/hours/deadline")
+def hours_deadline(activity_id: str, body: DeadlineBody,
+                   db: OrmSession = Depends(db_session),
+                   user: User = Depends(require_manager)):
+    """核准之后改确认截止时间：只改时间，不动谁的确认。
+
+    新时间通知给还没确认、也没有申诉挂着的人；已经确认的不打扰。截止过了
+    但还没提交审核（比如申诉还挂着）也能改，给晚处理的申诉留出重新确认的
+    时间。
+    """
+    ensure_activity_manager(db, user, activity_id)
+    act = _act(db, activity_id, for_update=True)
+    ensure_hours_editable(db, act)
+    if act.hours_approved_at is None:
+        raise HTTPException(409, "请先核准时长")
+    if not body.appeal_deadline.strip():
+        raise HTTPException(400, "请选择确认截止时间")
+    deadline = _parse_deadline(body.appeal_deadline)
+    before = act.appeal_deadline
+    act.appeal_deadline = deadline
+    text = f"{deadline:%Y-%m-%d %H:%M}"
+    sent = 0
+    for r, u, pay_line in _remind_rows(db, _remind_targets(db, act)):
+        sent += 1
+        msgcenter.send_user(
+            db, u, "hours_deadline_changed", data={"route": "hours"},
+            activity=act.title, hours=f"{r.settled_hours():g}",
+            deadline=text, pay_line=pay_line)
+    was = f"{before:%Y-%m-%d %H:%M}" if before else "未设"
+    audit_log(db, actor=user, action="hours_confirm", target_type="hours",
+              target_id=act.id, target_label=act.title, activity_id=act.id,
+              summary=(f"修改确认截止时间：{was} → {text}，"
+                       f"通知 {sent} 位未确认的志愿者"))
+    db.commit()
+    return {"ok": True, "count": sent, "appeal_deadline": iso(deadline)}
 
 
 class LockHoursBody(BaseModel):

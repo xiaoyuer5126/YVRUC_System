@@ -489,6 +489,10 @@ class Activity(Base):
     # 还没交齐，自动报批就停下来提醒管理者一次；记下时间，别每分钟提醒一遍。
     stamped_reminded_at: Mapped[datetime | None] = mapped_column(
         DateTime, nullable=True)
+    # 管理者上一次手动「提醒未确认的人」的时间：隔一段时间才能再点，免得连点
+    # 把同一条提醒发好几遍
+    hours_reminded_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True)
     # 志愿北京上对应的活动名称（可以有好几个：分几场建的就填几个）。管理者
     # 提交时长审核时一并填写，时长锁定后推给志愿北京对接部门核对。存的是当前这一版，
     # 每次推送的快照与核对结果记在 VbConfirm 上。
@@ -1769,7 +1773,8 @@ class HoursRecord(Base):
     # 选定报酬方式（见 HoursSegment.reward）。到点没表态的按「没问题 + 全部志愿
     # 时长」处理，锁定时补上确认时间。
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    # 上一次核准时通知本人的数值：再次核准只惊动数值变过、或申诉过的人
+    # 上一次通知本人的数值：核准时记下，采纳申诉后按改判的数记（改判通知里
+    # 写着新数）。再次核准只惊动数值变过、或申诉后还没重新确认的人
     approved_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 

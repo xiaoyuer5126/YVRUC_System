@@ -894,18 +894,28 @@
               </span>
             </el-tooltip>
           </template>
-          <el-tooltip v-if="!hoursFrozen" :disabled="!approveBlock" :content="approveBlock"
-                      placement="top">
+          <!-- 核准之后不再整份重核：改了谁的时长核准自动撤销，按钮回到「② 核准」；
+               没改动只想延期，就只改截止时间，已确认的人不受打扰 -->
+          <el-tooltip v-if="!hoursFrozen && !hoursState.approved_at" :disabled="!approveBlock"
+                      :content="approveBlock" placement="top">
             <span>
               <el-button type="primary" :plain="hoursStep !== 2" :disabled="!!approveBlock"
-                         @click="openApprove">
-                {{ hoursState.approved_at ? '② 重新核准' : '② 核准并通知志愿者' }}
-              </el-button>
+                         @click="openApprove">② 核准并通知志愿者</el-button>
             </span>
           </el-tooltip>
-          <el-button v-if="hoursState.approved_at && !hoursFrozen"
-                     type="primary" :plain="hoursStep !== 3"
-                     @click="submitLockNow">③ 提交时长审核</el-button>
+          <template v-if="hoursState.approved_at && !hoursFrozen">
+            <el-button type="primary" plain @click="openDeadline">修改确认截止时间</el-button>
+            <el-tooltip :disabled="!remindBlock" :content="remindBlock" placement="top">
+              <span>
+                <el-button type="primary" plain :disabled="!!remindBlock"
+                           :loading="remindBusy" @click="doRemind">
+                  提醒未确认的人（{{ hoursState.unconfirmed || 0 }}）
+                </el-button>
+              </span>
+            </el-tooltip>
+            <el-button type="primary" :plain="hoursStep !== 3"
+                       @click="submitLockNow">③ 提交时长审核</el-button>
+          </template>
           <!-- 二级团体活动凭盖章材料报批：缺了先说，别等点了才被拦 -->
           <el-alert v-if="hoursState.stamped_missing?.length && !hoursState.locked_at"
                     type="warning" :closable="false" show-icon style="flex:1 1 100%"
@@ -952,8 +962,7 @@
                   :title="`已核准，申诉截止 ${fmtDT(hoursState.appeal_deadline)}`">
           <div style="line-height:1.6">
             志愿者已收到时长通知，将于截止前确认或提出申诉，超时未确认自动按「无误 + 志愿时长」处理。
-            截止时没有申诉将自动提交校青协审核，<b>有申诉就不会自动提交</b>——改完再核准一次
-            （只会再通知 申诉过或数值变过的人），或直接「提交时长审核」。
+            截止时没有申诉将自动提交校青协审核，<b>有申诉就不会自动提交</b>——处理完申诉后可直接提交时长审核。
             <br />此期间手动增减时长、删除手动时长或修改核定数将<b>撤销核准</b>，并清除该志愿者选择的劳务方式，修改后需重新核准；处理申诉不撤销核准。
             <template v-if="hoursState.pending_appeals">
               <br />当前有 <b>{{ hoursState.pending_appeals }}</b> 条申诉待处理
@@ -1385,6 +1394,23 @@
       </template>
     </el-dialog>
 
+    <!-- 核准之后改确认截止时间：只改时间，新时间通知还没确认、也没在申诉的人 -->
+    <el-dialog v-model="deadlineDlg.visible" title="修改确认截止时间" width="480"
+               :before-close="guardDeadline" @opened="guardDeadline.snap">
+      <p class="dim">修改后，将向尚未确认时长且没有待处理申诉的志愿者发送通知；已确认的志愿者不受影响。</p>
+      <el-form label-width="112px">
+        <el-form-item label="确认截止时间" required>
+          <DateTimeField v-model="deadlineDlg.deadline" :default-time="DAY_END" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="deadlineDlg.visible = false">取消</el-button>
+        <el-button type="primary" :loading="deadlineDlg.busy" @click="doDeadline">
+          保存并通知
+        </el-button>
+      </template>
+    </el-dialog>
+
     <!-- 提交时长审核：一并填志愿北京活动名称，锁定后推给志愿北京对接部门核对 -->
     <el-dialog v-model="lockDlg.visible" title="提交时长审核" width="520"
                :before-close="guardLock" @opened="guardLock.snap">
@@ -1552,10 +1578,12 @@
           <el-input-number v-model="resolveDlg.hours" :min="0.5" :max="24" :step="0.5" />
           <span class="dim" style="margin-left:12px">小时</span>
         </el-form-item>
-        <el-form-item label="答复">
-          <el-input v-model="resolveDlg.reply" type="textarea" :rows="2" maxlength="500"
-                    :placeholder="resolveDlg.accept ? '选填，会发给本人'
-                                                    : '建议说明理由'" />
+        <!-- 采纳的理由就是这笔调整的备注（明细里写「申诉改判：理由」），整句要放得下 -->
+        <el-form-item label="理由" required>
+          <el-input v-model="resolveDlg.reply" type="textarea" :rows="2"
+                    :maxlength="resolveDlg.accept ? 100 : 500" show-word-limit
+                    :placeholder="resolveDlg.accept ? '必填，将作为本次调整的备注发送给本人'
+                                                    : '必填，将发送给本人'" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -2567,6 +2595,7 @@ const guardMove = useCloseGuard(() => moveForm.value)
 const guardWalkin = useCloseGuard(() => walkinForm.value)
 const guardBase = useCloseGuard(() => [baseForm.value, baseRange.value])
 const guardApprove = useCloseGuard(() => approveDlg.value.deadline)
+const guardDeadline = useCloseGuard(() => deadlineDlg.value.deadline)
 const guardLock = useCloseGuard(() => [lockDlg.value.names, lockDlg.value.note])
 const guardSubmit = useCloseGuard(() => [submitDlg.value.deptId, submitDlg.value.note,
                                           submitDlg.value.publishMode, submitDlg.value.publishAt])
@@ -2608,6 +2637,8 @@ const hoursLoading = ref(false)
 const hoursSel = ref([])                       // 时长表勾选行
 const hoursState = ref({})                     // 核准/锁定状态，这一页按它决定给哪些按钮
 const approveDlg = ref({ visible: false, deadline: '', busy: false })
+const deadlineDlg = ref({ visible: false, deadline: '', busy: false })
+const remindBusy = ref(false)
 const lockDlg = ref({ visible: false, early: false, names: [], note: '', busy: false })
 // sign：add 加 / deduct 扣。扣减传负数（见后端 hours_manual），备注两边都必填。
 // date：这段时长算哪一天的服务（不是今天录的日期），一次批量共用一个
@@ -3979,6 +4010,7 @@ function openResolve(row, accept) {
 
 async function doResolve() {
   const d = resolveDlg.value
+  if (!d.reply.trim()) return ElMessage.warning('请填写理由')
   d.busy = true
   try {
     await api.post(`/api/staff/hours-appeals/${d.row.id}/resolve`,
@@ -4184,6 +4216,47 @@ async function openApprove() {
     visible: true, busy: false,
     deadline: new Date(hoursState.value.default_deadline.replace(' ', 'T')),
   }
+}
+// 提醒按钮为什么不能点；空串 = 能点。截止、30 分钟内点过由后端给原因
+const remindBlock = computed(() => {
+  const s = hoursState.value
+  if (s.remind_block) return s.remind_block
+  if (!s.unconfirmed) return '志愿者均已确认'
+  return ''
+})
+async function doRemind() {
+  const s = hoursState.value
+  try {
+    await ElMessageBox.confirm(
+      `将提醒 ${s.unconfirmed} 位尚未确认时长的志愿者于 ${fmtShortDT(s.appeal_deadline)} 前确认。有申诉待处理的志愿者不发送提醒。`,
+      '提醒未确认的人', { confirmButtonText: '发送提醒' })
+  } catch { return }
+  remindBusy.value = true
+  try {
+    const r = await api.post(`/api/staff/activities/${activityId}/hours/remind`)
+    ElMessage.success(`已提醒 ${r.count} 人`)
+  } finally {
+    remindBusy.value = false
+    hoursPreview(true)
+  }
+}
+function openDeadline() {
+  deadlineDlg.value = {
+    visible: true, busy: false,
+    deadline: new Date(hoursState.value.appeal_deadline.replace(' ', 'T')),
+  }
+}
+async function doDeadline() {
+  const d = deadlineDlg.value
+  if (!d.deadline) return ElMessage.warning('请选择确认截止时间')
+  d.busy = true
+  try {
+    const r = await api.post(`/api/staff/activities/${activityId}/hours/deadline`,
+                             { appeal_deadline: toISO(d.deadline) })
+    ElMessage.success(r.count ? `已修改，已通知 ${r.count} 人` : '已修改，无需通知')
+    d.visible = false
+    hoursPreview(true)
+  } finally { d.busy = false }
 }
 async function doApprove() {
   const d = approveDlg.value

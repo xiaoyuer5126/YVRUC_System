@@ -264,6 +264,8 @@ LABELS = {
     'hours_approve': '确认核准时长',
     'hours_confirm': '确认时长',
     'hours_lock_request': '手动提交时长审批',
+    'hours_remind': '提醒未确认时长的志愿者',
+    'hours_deadline': '修改时长确认截止时间',
     'hours_manual': '手动加/减时长',
     'hours_manual_delete': '撤销手动加/减时长',
     'hours_segment_anchor': '指定时长计入的岗位',
