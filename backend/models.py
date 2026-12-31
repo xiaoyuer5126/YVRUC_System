@@ -1533,6 +1533,12 @@ class CheckinTask(Base):
     valid_from: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     valid_to: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # 「调整签到对象」时从这张码里取消的那一行：留在组里、开关关掉，不删。
+    # 已有的签到记录还挂在它下面（task_id 是外键），组里第一行又决定这张码的
+    # 固定码和动态码——取消的恰好是第一行时，删掉它二维码就变了。所以按组做
+    # 的事（开关、改时段、锚点、大屏、补签、扫码解析）都跳过它，只有「对外
+    # 用哪一串字符」还按它在组里的位置算（见 routers/checkin.group_head）
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_by: Mapped[str] = mapped_column(String(32))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
