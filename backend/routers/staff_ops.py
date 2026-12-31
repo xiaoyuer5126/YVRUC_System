@@ -621,6 +621,9 @@ def list_tasks(activity_id: str, db: OrmSession = Depends(db_session),
                 "period_text": period.text() if period else "",
                 "period_count": len(shift.periods),
                 "position_name": st.name if st else "",
+                # 和「生成签到码」下拉同一套键（p:岗位 / s:整组），「调整签到
+                # 对象」据它勾上这张码现有的项
+                "target_key": f"p:{st.id}" if st else f"s:{shift.id}",
                 # 这一行管的签到对象：岗位名，或整组签的那一组的名字
                 "label": st.name if st else shift.name,
                 # 培训/彩排要在页面上标出来，一张码里可能混着服务岗位

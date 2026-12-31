@@ -44,6 +44,7 @@
         </el-button>
         <el-button size="small" :disabled="over" @click="openGeo(row)">定位</el-button>
         <el-button size="small" :disabled="over" @click="openWindow(row)">改时段</el-button>
+        <el-button size="small" :disabled="over" @click="openMembers(row)">调整对象</el-button>
         <el-button size="small" :type="row.active ? 'danger' : 'success'" link
                    :disabled="over" @click="toggle(row)">{{ row.active ? '关闭' : '开启' }}</el-button>
       </template>
@@ -83,7 +84,7 @@
           <el-tag v-else size="small">扫码</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="360">
+      <el-table-column label="操作" width="440">
         <template #default="{row}">
           <div class="btn-row">
             <el-button size="small" @click="openQR(row)">
@@ -93,6 +94,9 @@
             <!-- 现场最常见的意外是场次提前或拖堂：关掉重建会让已经扫过的那张码
                  作废，所以给「改时段」 -->
             <el-button size="small" :disabled="over" @click="openWindow(row)">改时段</el-button>
+            <!-- 一张码管的签到对象生成后还能增减（2026-12-31 马霄宇定）：想单独调
+                 其中一项，就把它从这张码移除、另开一张，二维码不变 -->
+            <el-button size="small" :disabled="over" @click="openMembers(row)">调整对象</el-button>
             <!-- 确认放在 toggle 里：关码的后果要写清楚（没签退的人按场次结束
                  兜底），窄屏卡片那边也走同一个确认 -->
             <el-button size="small" :type="row.active ? 'danger' : 'success'" link
@@ -304,15 +308,15 @@
       </el-card>
     </template>
 
-    <!-- 生成签到码：一张码只管一个签到对象（2026-11-27 马霄宇定：可签时段每张码
-         各调各的）。即选岗位一个一张；统一分配的一批整批一张（还没分到岗位的人
-         也在里面）；培训/彩排一项一张 -->
+    <!-- 生成签到码：签到对象可多选，共用一张码（2026-12-31 马霄宇定，改回多选）。
+         可签时段整张码一个：要单独调某一项，用「调整对象」把它移除、另开一张。
+         统一分配的一批只能整批选（还没分到岗位的人也在里面） -->
     <el-dialog v-model="creating" title="生成签到码" :width="narrow ? '94%' : '520px'"
                :before-close="guardCreate" @opened="guardCreate.snap">
       <el-form label-width="90px">
         <el-form-item label="签到对象" required>
-          <el-select v-model="form.target" filterable style="width:100%"
-                     placeholder="选一个岗位、统一分配的一批或培训/彩排"
+          <el-select v-model="form.targets" multiple filterable style="width:100%"
+                     placeholder="可多选：岗位、统一分配的一批或培训/彩排"
                      @change="onPickTarget">
             <el-option-group v-for="grp in targetGroups" :key="grp.label" :label="grp.label">
               <el-option v-for="o in grp.options" :key="o.value" :value="o.value"
@@ -321,11 +325,11 @@
                 <el-tag v-if="o.kindLabel" size="small" effect="plain"
                         style="margin-left:8px">{{ o.kindLabel }}</el-tag>
                 <span class="dim" style="margin-left:8px">{{ o.time }}</span>
-                <span v-if="o.allOpen" class="dim" style="margin-left:8px">已有开着的签到码</span>
+                <span v-if="o.allOpen" class="dim" style="margin-left:8px">已有开启的签到码</span>
               </el-option>
             </el-option-group>
           </el-select>
-          <div class="dim">一张码管一项；统一分配的一批整批签到，尚未分配岗位的志愿者也可扫码。</div>
+          <div class="dim">可多选，所选各项共用一张签到码。统一分配的一批须整批选择，尚未分配岗位的志愿者也可扫码。</div>
         </el-form-item>
         <!-- 多时段的：这一天开始的那一段才是这张码管的 -->
         <el-form-item v-if="needDate" label="签到日期" required>
@@ -333,7 +337,7 @@
             <el-option v-for="d in dateOptions" :key="d" :value="d" :label="d"
                        :disabled="openDates.includes(d)">
               <span>{{ d }}</span>
-              <span v-if="openDates.includes(d)" class="dim" style="margin-left:8px">已有开着的签到码</span>
+              <span v-if="openDates.includes(d)" class="dim" style="margin-left:8px">已有开启的签到码</span>
             </el-option>
           </el-select>
         </el-form-item>
@@ -344,16 +348,49 @@
             <DateTimeField :model-value="form.range[1]" placeholder="停止签到"
                            @update:model-value="setWindowEnd" />
           </div>
+          <!-- 放宽的分钟数取平台设置里的值，不写死 -->
           <div class="dim">
             {{ rules.checkin_window_pad_minutes
-              ? `默认是所选这一项的时段起止各放宽 ${rules.checkin_window_pad_minutes} 分钟，可以改。`
-              : '默认是所选这一项的时段起止，可以改。' }}
+              ? `整张签到码共用一个可签时段，默认为所选各项最早开始前 ${rules.checkin_window_pad_minutes} 分钟`
+                + `至最晚结束后 ${rules.checkin_window_pad_minutes} 分钟，可修改。`
+              : '整张签到码共用一个可签时段，默认为所选各项最早开始至最晚结束，可修改。' }}
           </div>
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="creating = false">取消</el-button>
         <el-button type="primary" :loading="genBusy" @click="createTask">生成</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 调整签到对象：勾上的是调整后这张码管的全部项。新加的项沿用这张码的
+         可签时段、开关和签到方式；移除的项保留已有记录，之后不能再用这张码签 -->
+    <el-dialog v-model="memDlg.visible" title="调整签到对象" :width="narrow ? '94%' : '520px'"
+               :before-close="guardMem" @opened="guardMem.snap">
+      <div class="dim" style="margin-bottom:12px">增减这张签到码的签到对象，二维码保持不变。</div>
+      <el-form label-width="90px">
+        <el-form-item label="签到对象" required>
+          <el-select v-model="memDlg.targets" multiple filterable style="width:100%"
+                     placeholder="可多选：岗位、统一分配的一批或培训/彩排">
+            <el-option-group v-for="grp in memberGroups" :key="grp.label" :label="grp.label">
+              <el-option v-for="o in grp.options" :key="o.value" :value="o.value"
+                         :label="o.name" :disabled="o.allOpen">
+                <span>{{ o.name }}</span>
+                <el-tag v-if="o.kindLabel" size="small" effect="plain"
+                        style="margin-left:8px">{{ o.kindLabel }}</el-tag>
+                <span class="dim" style="margin-left:8px">{{ o.time }}</span>
+                <span v-if="o.allOpen" class="dim" style="margin-left:8px">已有开启的签到码</span>
+              </el-option>
+            </el-option-group>
+          </el-select>
+          <div class="dim">
+            移除的项保留已有的签到、签退记录，调整后不可再使用这张签到码签到、签退。新加的项沿用这张签到码的可签时段和签到方式。至少保留一个签到对象。
+          </div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="memDlg.visible = false">取消</el-button>
+        <el-button type="primary" :loading="memDlg.busy" @click="saveMembers">保存</el-button>
       </template>
     </el-dialog>
 
@@ -532,10 +569,11 @@ const actId = computed(() => props.activityId)   // vuecheck: script-only
 const creating = ref(false)
 const genBusy = ref(false)
 const batchBusy = ref('')
-// target 是 "p:岗位 id"（即选岗位）或 "s:组 id"（统一分配的一批、培训/彩排，整组签）
-const form = ref({ target: '', date: '', range: [] })
+// targets 里每项是 "p:岗位 id"（即选岗位）或 "s:组 id"（统一分配的一批、培训/彩排，整组签）
+const form = ref({ targets: [], date: '', range: [] })
 const guardCreate = useCloseGuard(() => form.value)
 const guardWin = useCloseGuard(() => winDlg.value.range)
+const guardMem = useCloseGuard(() => memDlg.value.targets)
 const guardGeo = useCloseGuard(() => geoForm.value)
 const guardReminder = useCloseGuard(() => [reminderScope.value, reminderGroup.value, reminderPositions.value, reminderAck.value])
 
@@ -616,7 +654,7 @@ const openTargets = ref({})   // vuecheck: script-only，模板经 targetGroups�
 /** 签到对象分三组列：即选岗位、报名后统一分配的批次、培训/彩排，各标时段。
  *  每个时段都已经开着码的对象没得选，统一挪到最后一组灰着：岗位一多，
  *  混在中间的话要处理的那些就被淹掉了。 */
-const targetGroups = computed(() => {
+function buildTargetGroups(isOpen, doneLabel) {
   const pick = []
   const batch = []
   const train = []
@@ -635,7 +673,7 @@ const targetGroups = computed(() => {
   }
   const done = []
   const keep = list => list.filter(o => {
-    o.allOpen = !!openTargets.value[o.value]?.all_open
+    o.allOpen = isOpen(o.value)
     if (o.allOpen) done.push(o)
     return !o.allOpen
   })
@@ -643,33 +681,52 @@ const targetGroups = computed(() => {
     { label: '岗位', options: keep(pick) },
     { label: '报名后统一分配（尚未分配岗位的志愿者也可签到）', options: keep(batch) },
     { label: '培训 / 彩排', options: keep(train) },
-    { label: '已有开着的签到码（先关掉旧码才能再生成）', options: done },
+    { label: doneLabel, options: done },
   ].filter(grp => grp.options.length)
-})
+}
 
-/** 选中的对象所在那一组时段：日期选项、默认可签时段、截止提醒都看它。 */
-const pickedShift = computed(() => {   // vuecheck: script-only，供下面几处用
+const targetGroups = computed(() => buildTargetGroups(
+  v => !!openTargets.value[v]?.all_open,
+  '已有开启的签到码（须先关闭旧签到码方可重新生成）'))
+
+/** 选中的各项，带上各自所在的那一组时段：日期选项、默认可签时段、截止提醒都看它。 */
+const pickedOptions = computed(() => {   // vuecheck: script-only，供下面几处用
+  const out = []
   for (const grp of targetGroups.value) {
-    for (const o of grp.options) if (o.value === form.value.target) return o.shift
+    for (const o of grp.options) if (form.value.targets.includes(o.value)) out.push(o)
   }
-  return null
+  return out
 })
 
-// 多时段的必须说清是哪一天那一段：后端定不出来会 400
-const needDate = computed(() => (pickedShift.value?.periods || []).length > 1)
+const multiPeriod = computed(() => pickedOptions.value   // vuecheck: script-only
+  .filter(o => (o.shift?.periods || []).length > 1))
 
-const dateOptions = computed(() => [...new Set((pickedShift.value?.periods || [])
+// 所选里有多时段的，必须说清是哪一天那一段：后端定不出来会 400
+const needDate = computed(() => multiPeriod.value.length > 0)
+
+const dateOptions = computed(() => [...new Set(multiPeriod.value.flatMap(o => o.shift.periods)
   .map(p => String(p.start_time).slice(0, 10)))].sort())
 
-/** 所选对象哪几天的时段都已经开着码：这几天在「签到日期」里灰着。 */
-const openDates = computed(() => openTargets.value[form.value.target]?.open_dates || [])
+/** 所选对象里有一项在这天已经开着码，这天就生成不了：在「签到日期」里灰着。 */
+const openDates = computed(() => [...new Set(form.value.targets
+  .flatMap(v => openTargets.value[v]?.open_dates || []))])
 
-/** 这张码管的那一段：单时段就是它；多时段按选的日期，当天只有一段才定得下。 */
-const pickedPeriod = computed(() => {   // vuecheck: script-only
-  const periods = pickedShift.value?.periods || []
-  if (periods.length <= 1) return periods[0] || null
-  const day = periods.filter(p => String(p.start_time).slice(0, 10) === form.value.date)
-  return day.length === 1 ? day[0] : null
+/** 每一项这张码管的那一段：单时段就是它；多时段按选的日期，当天只有一段才定得下。
+ *  有一项定不下就返回 null，默认可签时段留空交给后端报清楚。 */
+const pickedPeriods = computed(() => {   // vuecheck: script-only
+  const out = []
+  for (const o of pickedOptions.value) {
+    const periods = o.shift?.periods || []
+    if (periods.length <= 1) {
+      if (!periods[0]) return null
+      out.push(periods[0])
+      continue
+    }
+    const day = periods.filter(p => String(p.start_time).slice(0, 10) === form.value.date)
+    if (day.length !== 1) return null
+    out.push(day[0])
+  }
+  return out.length ? out : null
 })
 
 // 本页自己持有的场次选择，与「志愿者管理」互不影响
@@ -895,8 +952,8 @@ async function openCreate() {
     ? `s:${g.id}` : ''
   if (openTargets.value[target]?.all_open) target = ''
   const period = boardPeriodId.value && g?.periods?.find(p => p.id === boardPeriodId.value)
-  form.value = { target, date: period ? String(period.start_time).slice(0, 10) : '',
-                 range: [] }
+  form.value = { targets: target ? [target] : [],
+                 date: period ? String(period.start_time).slice(0, 10) : '', range: [] }
   onPickTarget()
   creating.value = true
 }
@@ -914,34 +971,37 @@ function onPickTarget() {
   fillRange()
 }
 
-/** 默认可签时段：这张码那一段的起止各放宽平台设置里的分钟数
- *  （rules.checkin_window_pad_minutes，管理员在「平台设置」里改）。
+/** 默认可签时段：所选各项里最早开始往前、最晚结束往后，各放宽平台设置里的
+ *  分钟数（rules.checkin_window_pad_minutes，管理员在「平台设置」里改）。
+ *  整张码一个时段，不分项各算各的。
  *  卡着时间开闸的话，提前到岗的人签不了、拖堂散场的人也签不了。
- *  当天有几段、定不下是哪段时留空，交给后端报清楚。 */
+ *  有一项当天有几段、定不下是哪段时留空，交给后端报清楚。 */
 function fillRange() {
-  const p = pickedPeriod.value
-  const s = parseLocal(p?.start_time)
-  const e = parseLocal(p?.end_time)
+  const ps = pickedPeriods.value || []
+  const starts = ps.map(p => parseLocal(p.start_time)).filter(Boolean)
+  const ends = ps.map(p => parseLocal(p.end_time)).filter(Boolean)
   const pad = (rules.checkin_window_pad_minutes || 0) * 60 * 1000
-  form.value.range = s && e ? [new Date(s.getTime() - pad), new Date(e.getTime() + pad)] : []
+  form.value.range = starts.length && ends.length && starts.length === ps.length
+    ? [new Date(Math.min(...starts) - pad), new Date(Math.max(...ends) + pad)] : []
 }
 
-/** 这张码那一段的结束时间：手动设的截止早于它就要先提醒。 */
+/** 所选各项里最晚的结束时间：手动设的截止早于它就要先提醒。 */
 function pickedEnd() {
-  return pickedPeriod.value?.end_time || pickedShift.value?.end_time || ''
+  const ends = (pickedPeriods.value || pickedOptions.value.map(o => o.shift))
+    .map(p => p?.end_time).filter(Boolean).sort()
+  return ends[ends.length - 1] || ''
 }
 
 async function createTask() {
   if (genBusy.value) return
   const [f1, f2] = form.value.range || []
-  const target = form.value.target
-  if (!target) return ElMessage.warning('请选择签到对象')
+  const targets = form.value.targets
+  if (!targets.length) return ElMessage.warning('请选择签到对象')
   if (needDate.value && !form.value.date) return ElMessage.warning('请选择签到日期')
   // 一端留空的话另一端按默认算，同一张码两种口径，没人说得清
   if (!f1 !== !f2) return ElMessage.warning('可签时段须全部留空，或完整填写起止时间')
   if (f1 && f2 && f2 <= f1) return ElMessage.warning('结束时间要晚于开始时间')
-  const id = target.slice(2)
-  const body = target.startsWith('p:') ? { position_ids: [id] } : { shift_ids: [id] }
+  const body = targetBody(targets)
   if (needDate.value) body.date = form.value.date
   if (f1) body.valid_from = toISO(f1)
   if (f2) body.valid_to = toISO(f2)
@@ -995,6 +1055,59 @@ function toISO(v) {
   const d = v instanceof Date ? v : new Date(v)
   const p = n => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+/** 下拉里选的项 → 接口要的 position_ids / shift_ids。 */
+function targetBody(targets) {
+  return {
+    position_ids: targets.filter(v => v.startsWith('p:')).map(v => v.slice(2)),
+    shift_ids: targets.filter(v => v.startsWith('s:')).map(v => v.slice(2)),
+  }
+}
+
+// ======================= 调整签到对象 =======================
+
+const memDlg = ref({ visible: false, task: null, targets: [], busy: false })
+
+/** 这张码现有的项不灰：它们「开着码」正是因为在这张码里。 */
+const memberGroups = computed(() => {
+  const mine = new Set((memDlg.value.task?.members || []).map(m => m.target_key))
+  return buildTargetGroups(
+    v => !mine.has(v) && !!openTargets.value[v]?.all_open,
+    '已有开启的签到码（须先关闭旧签到码方可加入）')
+})
+
+async function openMembers(row) {
+  await loadTargets()
+  memDlg.value = { visible: true, task: row, busy: false,
+                   targets: [...new Set((row.members || []).map(m => m.target_key))] }
+}
+
+async function saveMembers() {
+  const targets = memDlg.value.targets
+  if (!targets.length) return ElMessage.warning('请至少保留一个签到对象')
+  const url = `/api/staff/checkin-tasks/${memDlg.value.task.id}/members`
+  memDlg.value.busy = true
+  try {
+    let d = await api.put(url, targetBody(targets))
+    if (d.need_confirm) {
+      const total = d.open.reduce((n, x) => n + x.count, 0)
+      const names = d.open.map(x => `「${x.label}」`).join('、')
+      const each = d.open.map(x => `「${x.label}」有 ${x.count} 人已签到、尚未签退。`).join('')
+      const ok = await ElMessageBox.confirm(
+        `${each}移除后，这 ${total} 人不可再使用这张签到码签退；`
+        + `可扫为${names}另行生成的签到码签退，或由管理者补签退。确定移除吗？`,
+        '移除后有人尚未签退',
+        { type: 'warning', confirmButtonText: '确定移除', cancelButtonText: '再想想' })
+        .then(() => true).catch(() => false)
+      if (!ok) return
+      d = await api.put(url, { ...targetBody(targets), confirm: true })
+    }
+    ElMessage.success('已调整签到对象')
+    memDlg.value.visible = false
+    await loadTasks()
+    loadBoard()
+  } finally { memDlg.value.busy = false }
 }
 
 // ======================= 改可签时段 =======================

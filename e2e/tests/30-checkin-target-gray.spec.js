@@ -1,4 +1,4 @@
-// 生成签到码：已经有开着的码的签到对象排到下拉最后、灰着，标「已有开着的签到码」；
+// 生成签到码：已经有开着的码的签到对象排到下拉最后、灰着，标「已有开启的签到码」；
 // 多时段的岗位按天灰，所有天都开着才整个挪到最后。用自己现建的活动，不碰演示数据。
 import { request as pwRequest } from '@playwright/test'
 import { test, expect, login, api, ADMIN_ID, BASE, toast, confirmBox, localTime,
@@ -65,9 +65,9 @@ test('已开码的对象排到最后灰着；多时段的按天灰，生成后�
   await expect(target).not.toContainText(names.a)
   await target.click()
   const groups = page.locator('.el-select-dropdown:visible .el-select-group__title')
-  await expect(groups.last()).toContainText('已有开着的签到码')
+  await expect(groups.last()).toContainText('已有开启的签到码')
   await expect(item(page, names.a)).toHaveClass(/is-disabled/)
-  await expect(item(page, names.a)).toContainText('已有开着的签到码')
+  await expect(item(page, names.a)).toContainText('已有开启的签到码')
   await expect(item(page, names.b)).not.toHaveClass(/is-disabled/)
   await expect(item(page, names.c)).not.toHaveClass(/is-disabled/)
   // 没开码的在前，仍按时间：乙在丙前，甲在最后
@@ -79,6 +79,8 @@ test('已开码的对象排到最后灰着；多时段的按天灰，生成后�
 
   // 选丙：第一天开着码，日期默认跳到第二天，第一天灰着
   await item(page, names.c).click()
+  // 签到对象是多选，点完下拉不收起：点一下弹窗标题收起它，再去点日期
+  await dlg.locator('.el-dialog__title').click()
   const date = dlg.locator('.el-form-item').filter({ hasText: '签到日期' }).locator('.el-select')
   await expect(date).toContainText(days[1])
   await date.click()
