@@ -229,38 +229,23 @@ def _group_period(name: str, g: Shift, day: datetime | None,
     return cands[0]
 
 
-@router.post("/activities/{activity_id}/checkin-tasks")
-def create_group_task(activity_id: str, body: GroupTaskBody,
-                      db: OrmSession = Depends(db_session),
-                      user: User = Depends(require_manager)):
-    """生成签到码：一张码管几个签到对象——即选岗位、统一分配的批次、培训/彩排。
+# 一行一格：(岗位或 None, 所属那一组, 那一段)
+TargetRow = tuple
 
-    岗位自带时段（一岗一场），所以多选往往就是跨场次。建出来的仍是一行
-    一格（场次, 时段, 岗位），共用一个 code_group：对外一张码，扫码的人按
-    他的报名落到自己那一格（见 checkin.task_of_user）。整组的那几行岗位留空，
-    这一组报上名的人都对得上，统一分配里还没分到岗位的人也在内。
-    每人的可签时间按**他自己那一段**起止各外扩 CHECKIN_WINDOW_PAD_MINUTES；
-    管理者手填了起止，整张码就统一按填的算。
+
+def _target_rows(db: OrmSession, act: Activity, position_ids: list[str],
+                 shift_ids: list[str], day: datetime | None,
+                 valid_from: datetime | None,
+                 valid_to: datetime | None) -> list[TargetRow]:
+    """页面选的签到对象 → 一行一格（岗位或 None, 所属那一组, 那一段）。
+
+    岗位为 None 是整组签（统一分配的一批、培训/彩排）。生成签到码和调整签到
+    对象共用这一份校验：哪些能选、整批和其中岗位不能同时选，两处必须一样。
     """
-    ensure_activity_manager(db, user, activity_id)
-    act = _act(db, activity_id)
-    ensure_not_finished(act)
     # 去重：同一个岗位勾两次会在组里开出两行同岗位的，冲突检查只比库里已有的
-    wanted = list(dict.fromkeys([p for p in body.position_ids if p]))
-    whole = list(dict.fromkeys([x for x in body.shift_ids if x]))
-    if not wanted and not whole:
-        raise HTTPException(400, "请选择这张码的签到对象")
-    try:
-        valid_from = parse_local_dt(body.valid_from) if body.valid_from else None
-        valid_to = parse_local_dt(body.valid_to) if body.valid_to else None
-        day = day_of(parse_local_dt(body.date)) if body.date else None
-    except ValueError:
-        raise HTTPException(400, "时间格式不正确") from None
-    if valid_from and valid_to and valid_to <= valid_from:
-        raise HTTPException(400, "结束时间要晚于开始时间")
-
-    # 每一行：(岗位或 None, 所属那一组, 那一段)。岗位为 None 是整组签
-    rows: list[tuple[Position | None, Shift, ShiftPeriod]] = []
+    wanted = list(dict.fromkeys([p for p in position_ids if p]))
+    whole = list(dict.fromkeys([x for x in shift_ids if x]))
+    rows: list[TargetRow] = []
     whole_ids = set()
     for sid in whole:
         g = db.get(Shift, sid)
@@ -282,6 +267,59 @@ def create_group_task(activity_id: str, body: GroupTaskBody,
             # 整批已经在码里了，再挂其中一个岗位就是同一批人两行，冲突检查也拦不住
             raise HTTPException(400, f"「{st.name}」已包含在「{g.name}」里，不用再单选")
         rows.append((st, g, _group_period(st.name, g, day, valid_from, valid_to)))
+    return rows
+
+
+def _new_row(db: OrmSession, act: Activity, user: User, group: str,
+             row: TargetRow, valid_from: datetime, valid_to: datetime,
+             active: bool = True) -> CheckinTask:
+    st, g, period = row
+    return insert_with_unique_code(
+        db, CheckinTask.token, new_checkin_token,
+        lambda code: CheckinTask(
+            id=uid("tsk"), activity_id=act.id, shift_id=g.id,
+            period_id=period.id, position_id=st.id if st else None,
+            mode="position" if st else "shift", token=code, code_group=group,
+            valid_from=valid_from, valid_to=valid_to, active=active,
+            created_by=user.id))
+
+
+def _rows_text(rows: list[TargetRow]) -> str:
+    return "、".join(f"{st.name if st else g.name}（{period.text()}）"
+                     for st, g, period in rows)
+
+
+@router.post("/activities/{activity_id}/checkin-tasks")
+def create_group_task(activity_id: str, body: GroupTaskBody,
+                      db: OrmSession = Depends(db_session),
+                      user: User = Depends(require_manager)):
+    """生成签到码：一张码管几个签到对象——即选岗位、统一分配的批次、培训/彩排。
+
+    岗位自带时段（一岗一场），所以多选往往就是跨场次。建出来的仍是一行
+    一格（场次, 时段, 岗位），共用一个 code_group：对外一张码，扫码的人按
+    他的报名落到自己那一格（见 checkin.task_of_user）。整组的那几行岗位留空，
+    这一组报上名的人都对得上，统一分配里还没分到岗位的人也在内。
+
+    **可签时段整张码一个**（2026-12-31 马霄宇定）：没填时取所选各项里最早
+    开始往前、最晚结束往后各放宽 CHECKIN_WINDOW_PAD_MINUTES。不分项各算各的：
+    要单独调某一项，就把它从这张码里取消、给它另开一张。
+    """
+    ensure_activity_manager(db, user, activity_id)
+    act = _act(db, activity_id)
+    ensure_not_finished(act)
+    if not [p for p in body.position_ids if p] and not [x for x in body.shift_ids if x]:
+        raise HTTPException(400, "请选择这张码的签到对象")
+    try:
+        valid_from = parse_local_dt(body.valid_from) if body.valid_from else None
+        valid_to = parse_local_dt(body.valid_to) if body.valid_to else None
+        day = day_of(parse_local_dt(body.date)) if body.date else None
+    except ValueError:
+        raise HTTPException(400, "时间格式不正确") from None
+    if valid_from and valid_to and valid_to <= valid_from:
+        raise HTTPException(400, "结束时间要晚于开始时间")
+
+    rows = _target_rows(db, act, body.position_ids, body.shift_ids, day,
+                        valid_from, valid_to)
 
     # 先把冲突查完再建：一处撞上就整张码不建，别开出半张
     for st, g, period in rows:
@@ -290,28 +328,19 @@ def create_group_task(activity_id: str, body: GroupTaskBody,
             raise HTTPException(409, _conflict_message(db, live, g))
 
     pad = timedelta(minutes=rules.CHECKIN_WINDOW_PAD_MINUTES)
+    valid_from = valid_from or min(p.start_time for _, _, p in rows) - pad
+    valid_to = valid_to or max(p.end_time for _, _, p in rows) + pad
     group = uid("cg")
-    made: list[CheckinTask] = []
-    for st, g, period in rows:
-        made.append(insert_with_unique_code(
-            db, CheckinTask.token, new_checkin_token,
-            lambda code, st=st, g=g, period=period: CheckinTask(
-                id=uid("tsk"), activity_id=act.id, shift_id=g.id,
-                period_id=period.id, position_id=st.id if st else None,
-                mode="position" if st else "shift", token=code, code_group=group,
-                valid_from=valid_from or period.start_time - pad,
-                valid_to=valid_to or period.end_time + pad,
-                created_by=user.id)))
+    made = [_new_row(db, act, user, group, row, valid_from, valid_to)
+            for row in rows]
     head = made[0]
     # 一张码一条留痕，写清它管哪些岗位：一组一行地记，事后翻起来认不出
     # 这几行本来是同一张码
-    names = "、".join(f"{st.name if st else g.name}（{period.text()}）"
-                      for st, g, period in rows)
     audit_log(db, actor=user, action="checkin_task", target_type="checkin",
               target_id=head.id, target_label=f"{act.title}·签到码",
               activity_id=act.id,
               summary=f"生成签到码：{head.token}（"
-                      f"{len(rows)} 项共用一张：{names}）")
+                      f"{len(rows)} 项共用一张：{_rows_text(rows)}）")
     db.commit()
     return {"id": head.id, "token": head.token, "code_group": group,
             # 组里每一行各是一格（场次, 时段, 岗位）
@@ -319,6 +348,166 @@ def create_group_task(activity_id: str, body: GroupTaskBody,
                        "period_id": t.period_id, "position_id": t.position_id,
                        "valid_from": iso(t.valid_from),
                        "valid_to": iso(t.valid_to)} for t in made]}
+
+
+class MembersBody(BaseModel):
+    """调整后这张码管的全部签到对象（不是增量），写法同 GroupTaskBody。
+
+    confirm：取消的项里有人签了到还没签退时，第一次不改、只回人数，
+    管理者确认后带 confirm=true 再提交一次。
+    """
+    position_ids: list[str] = []
+    shift_ids: list[str] = []
+    confirm: bool = False
+
+
+def _open_records(db: OrmSession, t: CheckinTask, g: Shift) -> int:
+    """这一行管的人里，签了到还没签退的有几个。
+
+    一般场次一人一段只有一条记录，可能是之前那张码上签的，所以按「场次 +
+    时段 + 岗位」数；时间灵活的场次一张码一轮，只数这张码上的。
+    """
+    q = db.query(func.count(CheckinRecord.id)).filter(
+        CheckinRecord.shift_id == t.shift_id,
+        CheckinRecord.checkout_at.is_(None))
+    if g.flexible_time:
+        q = q.filter(CheckinRecord.task_id == t.id)
+    else:
+        q = q.filter(CheckinRecord.period_id == t.period_id)
+        if t.position_id:
+            q = q.filter(CheckinRecord.position_id == t.position_id)
+    return q.scalar() or 0
+
+
+@router.put("/checkin-tasks/{task_id}/members")
+def set_members(task_id: str, body: MembersBody,
+                db: OrmSession = Depends(db_session),
+                user: User = Depends(require_manager)):
+    """调整签到对象：给一张已经生成的码加项、取消项，二维码不变。
+
+    2026-12-31 马霄宇定：abc 一张码，想单独调 a，就从这张码里取消 a，再给 a
+    另开一张。
+    - 加的项：沿用这张码的可签时段、开关和定位锚点；码开着时同样遵守「一个
+      岗位只能有一张开着的码」（live_task_conflict）。码关着时不查，重新开启
+      时 toggle_task 会查。
+    - 取消的项：行不删（记录还挂着，第一行还决定二维码），标 removed_at 并
+      关掉，之后这张码上没有它；已有的签到签退记录不动。里面有人签了到还没
+      签退时先回人数等确认，确认后照样取消——他们到这一项的新码上签退，
+      find_record 会接上原来那一条。
+    - 至少留一项。
+    """
+    task = db.get(CheckinTask, task_id)
+    if task is None or task.removed_at is not None:
+        raise HTTPException(404, "签到码不存在")
+    ensure_activity_manager(db, user, task.activity_id)
+    act = _act(db, task.activity_id)
+    ensure_not_finished(act)
+    if not [p for p in body.position_ids if p] and not [x for x in body.shift_ids if x]:
+        raise HTTPException(400, "请至少保留一个签到对象")
+
+    current = group_tasks(db, task)
+    head = current[0]
+    valid_from, valid_to = head.valid_from, head.valid_to
+    key = lambda shift_id, position_id: (shift_id, position_id)  # noqa: E731
+    have = {key(t.shift_id, t.position_id): t for t in current}
+    # 已经在码里的项不再按时段重新推：多时段的岗位只认码里已有的那一段
+    keep_pos = [p for p in body.position_ids if p]
+    keep_whole = [x for x in body.shift_ids if x]
+    wanted_keys = set()
+    for pid in keep_pos:
+        st = db.get(Position, pid)
+        if st is not None:
+            wanted_keys.add(key(st.shift_id, st.id))
+    for sid in keep_whole:
+        wanted_keys.add(key(sid, None))
+    new_pos = [pid for pid in keep_pos
+               if not any(k[1] == pid for k in have)]
+    new_whole = [sid for sid in keep_whole if key(sid, None) not in have]
+    for pid in new_pos:
+        st = db.get(Position, pid)
+        if st is not None and st.shift_id in keep_whole:
+            sh = db.get(Shift, st.shift_id)
+            raise HTTPException(400, f"「{st.name}」已包含在「{sh.name}」里，不用再单选")
+    # 新加的项落在哪一段：按这张码的可签时段去套（多时段的岗位套不上就报错）
+    try:
+        adding = (_target_rows(db, act, new_pos, new_whole, None,
+                               valid_from, valid_to)
+                  if new_pos or new_whole else [])
+    except HTTPException as e:
+        if e.status_code == 400 and "多个时段" in str(e.detail):
+            name = str(e.detail).split("」")[0] + "」"
+            raise HTTPException(400, f"{name}有多个时段，与这张签到码的可签时段"
+                                     "不一致，请为该项单独生成签到码") from None
+        raise
+    removing = [t for k, t in have.items() if k not in wanted_keys]
+    if not adding and not removing:
+        return {"ok": True}
+
+    if head.active:
+        for st, g, period in adding:
+            live = live_task_conflict(db, g.id, period.id, st.id if st else None)
+            if live is not None:
+                raise HTTPException(409, _conflict_message(db, live, g))
+
+    if removing and not body.confirm:
+        pending = []
+        for t in removing:
+            n = _open_records(db, t, db.get(Shift, t.shift_id))
+            if n:
+                pending.append({"label": _row_label(db, t), "count": n})
+        if pending:
+            return {"ok": False, "need_confirm": True, "open": pending}
+
+    t_now = now()
+    for t in removing:
+        t.removed_at = t_now
+        t.active = False
+
+    if not head.code_group:
+        # 改版前独享一张码的行没有组号：要加项先给它编上
+        head.code_group = uid("cg")
+    group = head.code_group
+    anchor = (db.query(CheckinGeo)
+              .filter(CheckinGeo.task_id.in_([t.id for t in current])).first())
+    removed = {(t.shift_id, t.position_id, t.period_id): t
+               for t in group_tasks(db, head, with_removed=True)
+               if t.removed_at is not None and t not in removing}
+    added: list[CheckinTask] = []
+    for st, g, period in adding:
+        # 之前从这张码里取消过的同一格，接着用那一行：记录还挂在它下面
+        row = removed.get((g.id, st.id if st else None, period.id))
+        if row is not None:
+            row.removed_at = None
+            row.active = head.active
+            row.valid_from, row.valid_to = valid_from, valid_to
+        else:
+            row = _new_row(db, act, user, group, (st, g, period),
+                           valid_from, valid_to, active=head.active)
+        added.append(row)
+        geo = db.query(CheckinGeo).filter(CheckinGeo.task_id == row.id).first()
+        if anchor is None:
+            if geo is not None:
+                db.delete(geo)
+        else:
+            if geo is None:
+                geo = CheckinGeo(id=uid("geo"), task_id=row.id)
+                db.add(geo)
+            geo.lat, geo.lng = anchor.lat, anchor.lng
+            geo.radius_m, geo.accuracy_m = anchor.radius_m, anchor.accuracy_m
+            geo.set_by, geo.set_at = anchor.set_by, anchor.set_at
+
+    parts = []
+    if adding:
+        parts.append(f"加上 {_rows_text(adding)}")
+    if removing:
+        parts.append(f"取消 {_code_label(db, removing)}")
+    audit_log(db, actor=user, action="checkin_task", target_type="checkin",
+              target_id=head.id, target_label=f"{act.title}·签到码",
+              activity_id=act.id,
+              summary=f"调整签到对象：{group_head(db, head).token}，"
+                      + "；".join(parts))
+    db.commit()
+    return {"ok": True}
 
 
 @router.get("/activities/{activity_id}/checkin-targets")
@@ -409,6 +598,12 @@ def list_tasks(activity_id: str, db: OrmSession = Depends(db_session),
     out = []
     for rows in codes:
         rows.sort(key=lambda t: (t.created_at, t.id))
+        # 二维码按组里第一行出，哪怕它已被取消（见 checkin.group_head）；
+        # 其余全按还在码里的那几行算
+        token = rows[0].token
+        rows = [t for t in rows if t.removed_at is None]
+        if not rows:
+            continue
         head = rows[0]
         g = db.get(Shift, head.shift_id)
         members = []
@@ -440,7 +635,7 @@ def list_tasks(activity_id: str, db: OrmSession = Depends(db_session),
         x = geos.get(head.id)
         names = [m["position_name"] for m in members if m["position_name"]]
         out.append({
-            "id": head.id, "token": head.token, "mode": head.mode,
+            "id": head.id, "token": token, "mode": head.mode,
             "code_group": head.code_group or "",
             "shift_id": head.shift_id,
             # 一张码可以跨场次，所以场次、时段都把组里几行的写全
@@ -763,7 +958,8 @@ def toggle_task(task_id: str, body: dict,
                       target_id=head.id,
                       target_label=f"{_act(db, task.activity_id).title}·{label}",
                       activity_id=task.activity_id,
-                      summary=f"{'开启' if want else '关闭'}签到码：{head.token}")
+                      summary=f"{'开启' if want else '关闭'}签到码："
+                              f"{group_head(db, head).token}")
         for t in rows:
             t.active = want
     db.commit()
@@ -975,7 +1171,7 @@ def board(task_id: str, db: OrmSession = Depends(db_session),
                   for s in wanted]
     return {
         "flexible_time": g.flexible_time,
-        "task": {"id": head.id, "token": head.token, "mode": head.mode,
+        "task": {"id": head.id, "token": group_head(db, head).token, "mode": head.mode,
                  "active": head.active, "code_group": head.code_group or ""},
         "activity_title": act.title, "shift_name": g.name,
         "period_id": head.period_id,

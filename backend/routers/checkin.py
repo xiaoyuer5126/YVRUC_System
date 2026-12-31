@@ -64,26 +64,30 @@ def _load_task(db: OrmSession, code: str) -> tuple[CheckinTask, Activity, Shift]
     return task, act, g
 
 
-def group_tasks(db: OrmSession, task: CheckinTask) -> list[CheckinTask]:
+def group_tasks(db: OrmSession, task: CheckinTask, *,
+                with_removed: bool = False) -> list[CheckinTask]:
     """共用一张码的那几行，按建的先后排；独享一张码的行只有它自己。
 
     一张码管好几个岗位（可以跨场次）：组里每行仍是（场次, 时段, 岗位）一格，
-    按组做的事（开关、改时段、锚点、动态码、大屏）都从这一份名单出发。
+    按组做的事（开关、改时段、锚点、大屏、补签）都从这一份名单出发。
+    「调整签到对象」时取消的行（removed_at）不算在内，with_removed 才带上。
     """
     if not task.code_group:
         return [task]
-    return (db.query(CheckinTask)
-            .filter(CheckinTask.code_group == task.code_group)
-            .order_by(CheckinTask.created_at, CheckinTask.id).all())
+    q = db.query(CheckinTask).filter(CheckinTask.code_group == task.code_group)
+    if not with_removed:
+        q = q.filter(CheckinTask.removed_at.is_(None))
+    return q.order_by(CheckinTask.created_at, CheckinTask.id).all()
 
 
 def group_head(db: OrmSession, task: CheckinTask) -> CheckinTask:
     """对外的那一行：固定码、动态码都按组里第一行出。
 
     一张码只能有一串字符——组里每行各出一串的话，现场那块屏要么同时亮几张，
-    要么谁扫到哪张全凭运气。
+    要么谁扫到哪张全凭运气。第一行被取消了也还按它出：打印出去、亮在屏上的
+    那张二维码不能因为调整签到对象就换掉。
     """
-    return group_tasks(db, task)[0]
+    return group_tasks(db, task, with_removed=True)[0]
 
 
 def tasks_of_user(db: OrmSession, task: CheckinTask,
@@ -249,7 +253,18 @@ def find_record(db: OrmSession, user_id: str, g: Shift,
     if g.flexible_time:
         if task is None:
             return None
-        q = q.filter(CheckinRecord.task_id == task.id)
+        rec = (q.filter(CheckinRecord.task_id == task.id)
+               .order_by(CheckinRecord.checkin_at.desc()).first())
+        if rec is not None:
+            return rec
+        # 他这一轮是用另一张码签的到，那一项后来被从那张码里取消了（调整签到
+        # 对象）：取消时说好了这些人到新码上签退，所以接上那一条，而不是在新码
+        # 上另起一轮、把原来那一轮丢给兜底
+        return (q.join(CheckinTask, CheckinTask.id == CheckinRecord.task_id)
+                .filter(CheckinRecord.checkout_at.is_(None),
+                        CheckinTask.removed_at.is_not(None),
+                        CheckinTask.period_id == task.period_id)
+                .order_by(CheckinRecord.checkin_at.desc()).first())
     elif task is not None:
         q = q.filter(CheckinRecord.period_id == task.period_id)
     return q.order_by(CheckinRecord.checkin_at.desc()).first()

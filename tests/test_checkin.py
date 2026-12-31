@@ -1316,30 +1316,42 @@ def test_不在这张码里的岗位扫了挡回去(client, admin, db, two_pos_a
                        headers=outsider).status_code == 403
 
 
-def test_没手动设时段时各岗位按自己那一段算(client, admin, db, two_pos_act):
-    """甲场次正在进行、乙场次在明天：同一张码，甲签得上，乙还没开始。
-
-    一张码管好几个岗位，可签时间要按各人自己那一段外扩，否则要么卡住先
-    开始的那一摊，要么提前半天就能替后面那一摊签到。
-    """
-    act, (a, b), (pa, pb), ((ha, _ua), (hb, _ub)) = two_pos_act
-    b.periods[0].start_time = now() + timedelta(days=1)
-    b.periods[0].end_time = now() + timedelta(days=1, hours=2)
+@pytest.fixture
+def pad45(db):
+    """平台设置里把可签时段放宽改成 45 分钟，用完清回去（库是整场测试共用的）。"""
+    from backend import rules
+    from backend.models import PlatformSetting
+    db.merge(PlatformSetting(key="CHECKIN_WINDOW_PAD_MINUTES", value=45))
     db.commit()
-    token = make_group(client, admin, act, [pa.id, pb.id])["token"]
+    rules.changed()
+    yield
+    db.query(PlatformSetting).filter(
+        PlatformSetting.key == "CHECKIN_WINDOW_PAD_MINUTES").delete()
+    db.commit()
+    rules.changed()
 
-    assert client.post(f"/api/checkin/task/{token}",
-                       headers=ha).json()["action"] == "checkin"
-    r = client.post(f"/api/checkin/task/{token}", headers=hb)
-    assert r.status_code == 409 and "签到未开始" in r.json()["detail"]
-    assert client.get(f"/api/checkin/task/{token}",
-                      headers=hb).json()["state"] == "early"
-    # 码表里这一行是整张码的范围，并标明各岗位各算
+
+def test_没手动设时段时整张码一个时段_按最早开始和最晚结束放宽(
+        client, admin, db, two_pos_act, pad45):
+    """2026-12-31 马霄宇定：可签时段整张码一个，不分项各算各的。默认从所选
+    各项最早开始往前、最晚结束往后各放宽平台设置里的分钟数（不写死 30）。"""
+    act, (a, b), (pa, pb), ((ha, _ua), (hb, _ub)) = two_pos_act
+    b.periods[0].start_time = now() + timedelta(hours=1)
+    b.periods[0].end_time = now() + timedelta(hours=5)
+    db.commit()
+    d = make_group(client, admin, act, [pa.id, pb.id])
+    pad = timedelta(minutes=45)
+    db.expire_all()
+    rows = [db.get(CheckinTask, x["id"]) for x in d["tasks"]]
+    assert {(r.valid_from, r.valid_to) for r in rows} == {
+        (a.periods[0].start_time - pad, b.periods[0].end_time + pad)}
+    # 乙那一段还没开始，但整张码已经开放：乙岗位的人也签得上
+    for h in (ha, hb):
+        assert client.post(f"/api/checkin/task/{d['token']}",
+                           headers=h).json()["action"] == "checkin"
     row = client.get(f"/api/staff/activities/{act.id}/checkin-tasks",
                      headers=admin).json()[0]
-    assert row["window_varies"] is True
-    assert row["valid_from"] < row["valid_to"]
-    pad = timedelta(minutes=config.CHECKIN_WINDOW_PAD_MINUTES)
+    assert row["window_varies"] is False
     assert row["valid_from"] == iso_min(a.periods[0].start_time - pad)
     assert row["valid_to"] == iso_min(b.periods[0].end_time + pad)
 
@@ -1878,3 +1890,176 @@ def test_到场名单在后端筛选_超过上限的人也搜得到(client, admi
     assert r["records"] == [] and r["matched"] == 0
     assert client.get(url, params={"limit": staff_ops.BOARD_ROWS_MAX + 1},
                       headers=admin).status_code == 422
+
+
+# ======================= 调整签到对象 =======================
+# 2026-12-31 马霄宇定：一张码生成后可以加项、移除项，二维码不变；加项守
+# 「一个岗位只能有一张开着的码」；移除项里有人没签退要先确认；至少留一项。
+
+def set_members(client, admin, tid, position_ids=(), shift_ids=(), **extra):
+    return client.put(f"/api/staff/checkin-tasks/{tid}/members", headers=admin,
+                      json={"position_ids": list(position_ids),
+                            "shift_ids": list(shift_ids), **extra})
+
+
+def _signed_long_ago(db, user_id):
+    """把签到时间往回拨过保护窗，第二扫才算签退。"""
+    rec = db.query(CheckinRecord).filter(CheckinRecord.user_id == user_id).one()
+    rec.checkin_at = now() - timedelta(minutes=config.CHECKOUT_MIN_GAP_MINUTES + 1)
+    db.commit()
+
+
+def test_多选生成_岗位和培训一起选(client, admin, db, two_shift_act):
+    act, am, train = two_shift_act
+    pos = db.query(Position).filter(Position.shift_id == am.id).one()
+    r = client.post(f"/api/staff/activities/{act.id}/checkin-tasks", headers=admin,
+                    json={"position_ids": [pos.id], "shift_ids": [train.id]})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert len(d["tasks"]) == 2
+    rows = client.get(f"/api/staff/activities/{act.id}/checkin-tasks",
+                      headers=admin).json()
+    assert len(rows) == 1 and len(rows[0]["members"]) == 2
+    assert rows[0]["token"] == d["token"]
+
+
+def test_移除一项后二维码不变_被移除的人不能再用这张码签(client, admin, db, two_pos_act):
+    act, (_a, _b), (pa, pb), ((ha, _ua), (hb, _ub)) = two_pos_act
+    d = make_group(client, admin, act, [pa.id, pb.id])
+    # 移除的恰好是组里第一行（决定二维码的那一行）
+    r = set_members(client, admin, d["id"], [pb.id])
+    assert r.status_code == 200 and r.json()["ok"], r.text
+    r = client.post(f"/api/checkin/task/{d['token']}", headers=ha)
+    assert r.status_code == 403 and "不包含您报名的岗位" in r.json()["detail"]
+    # 留下的那一项照样扫同一张码
+    assert client.post(f"/api/checkin/task/{d['token']}",
+                       headers=hb).json()["action"] == "checkin"
+    rows = client.get(f"/api/staff/activities/{act.id}/checkin-tasks",
+                      headers=admin).json()
+    assert len(rows) == 1 and rows[0]["token"] == d["token"]
+    assert [m["position_name"] for m in rows[0]["members"]] == [pb.name]
+    # 对留下的那一行取动态码，跟原来是同一张
+    code = client.get(f"/api/staff/checkin-tasks/{rows[0]['id']}/code",
+                      headers=admin).json()["code"]
+    code2 = client.get(f"/api/staff/checkin-tasks/{d['id']}/code",
+                       headers=admin).json()["code"]
+    assert code == code2
+
+
+def test_移除后该项能另开一张码(client, admin, db, two_pos_act):
+    """abc 一张码，移除 a，再单独给 a 开一张。"""
+    act, (_a, _b), (pa, pb), _who = two_pos_act
+    d = make_group(client, admin, act, [pa.id, pb.id])
+    assert client.post(f"/api/staff/activities/{act.id}/checkin-tasks", headers=admin,
+                       json={"position_ids": [pa.id]}).status_code == 409
+    assert set_members(client, admin, d["id"], [pb.id]).json()["ok"]
+    assert client.post(f"/api/staff/activities/{act.id}/checkin-tasks", headers=admin,
+                       json={"position_ids": [pa.id]}).status_code == 200
+
+
+def test_加项受一岗一码限制(client, admin, db, two_pos_act):
+    act, (_a, _b), (pa, pb), ((ha, _ua), _whob) = two_pos_act
+    d = make_group(client, admin, act, [pb.id])
+    other = make_group(client, admin, act, [pa.id])
+    assert set_members(client, admin, d["id"], [pa.id, pb.id]).status_code == 409
+    # 关掉另一张就能加；加上的项沿用这张码的可签时段，扫同一张码能签
+    client.patch(f"/api/staff/checkin-tasks/{other['id']}", headers=admin,
+                 json={"active": False})
+    r = set_members(client, admin, d["id"], [pa.id, pb.id])
+    assert r.status_code == 200 and r.json()["ok"], r.text
+    db.expire_all()
+    rows = (db.query(CheckinTask)
+            .filter(CheckinTask.code_group == d["code_group"]).all())
+    assert len(rows) == 2 and len({(x.valid_from, x.valid_to) for x in rows}) == 1
+    assert all(x.active for x in rows)
+    assert client.post(f"/api/checkin/task/{d['token']}",
+                       headers=ha).json()["action"] == "checkin"
+
+
+def test_加项沿用定位签到(client, admin, db, two_pos_act):
+    from backend.models import CheckinGeo
+    act, (_a, _b), (pa, pb), _who = two_pos_act
+    d = make_group(client, admin, act, [pb.id])
+    r = client.put(f"/api/staff/checkin-tasks/{d['id']}/geo", headers=admin,
+                   json={"lat": LAT, "lng": LNG, "accuracy": 8, "radius_m": 200})
+    assert r.status_code == 200, r.text
+    assert set_members(client, admin, d["id"], [pa.id, pb.id]).json()["ok"]
+    db.expire_all()
+    rows = (db.query(CheckinTask)
+            .filter(CheckinTask.code_group == d["code_group"]).all())
+    assert len(rows) == 2
+    assert all(db.query(CheckinGeo).filter(CheckinGeo.task_id == x.id).count() == 1
+               for x in rows)
+
+
+def test_至少留一项(client, admin, two_pos_act):
+    act, (_a, _b), (pa, pb), _who = two_pos_act
+    d = make_group(client, admin, act, [pa.id, pb.id])
+    r = set_members(client, admin, d["id"], [])
+    assert r.status_code == 400 and "至少保留一个签到对象" in r.json()["detail"]
+
+
+def test_移除的项有人未签退_先回人数_确认后移除_新码上能签退(
+        client, admin, db, two_pos_act):
+    act, (_a, _b), (pa, pb), ((ha, ua), _whob) = two_pos_act
+    d = make_group(client, admin, act, [pa.id, pb.id])
+    assert client.post(f"/api/checkin/task/{d['token']}",
+                       headers=ha).json()["action"] == "checkin"
+
+    r = set_members(client, admin, d["id"], [pb.id]).json()
+    assert r["ok"] is False and r["need_confirm"]
+    assert r["open"] == [{"label": pa.name, "count": 1}]
+    db.expire_all()
+    assert all(x.removed_at is None for x in db.query(CheckinTask)
+               .filter(CheckinTask.code_group == d["code_group"]))
+
+    assert set_members(client, admin, d["id"], [pb.id], confirm=True).json()["ok"]
+    _signed_long_ago(db, ua.id)
+    new = make_group(client, admin, act, [pa.id])
+    r = client.post(f"/api/checkin/task/{new['token']}", headers=ha).json()
+    assert r["action"] == "checkout", r
+    db.expire_all()
+    recs = db.query(CheckinRecord).filter(CheckinRecord.user_id == ua.id).all()
+    assert len(recs) == 1 and recs[0].checkout_at is not None
+
+
+def test_时间灵活的岗位移除后在新码上签退接上原来那一轮(
+        client, admin, db, two_pos_act):
+    """时间灵活的场次一张码一轮；但移除时说好了到新码上签退，不能另起一轮。"""
+    act, (a, _b), (pa, pb), ((ha, ua), _whob) = two_pos_act
+    a.flexible_time = True
+    db.commit()
+    d = make_group(client, admin, act, [pa.id, pb.id])
+    assert client.post(f"/api/checkin/task/{d['token']}",
+                       headers=ha).json()["action"] == "checkin"
+    assert set_members(client, admin, d["id"], [pb.id], confirm=True).json()["ok"]
+    _signed_long_ago(db, ua.id)
+    new = make_group(client, admin, act, [pa.id])
+    assert client.post(f"/api/checkin/task/{new['token']}",
+                       headers=ha).json()["action"] == "checkout"
+    db.expire_all()
+    assert db.query(CheckinRecord).filter(CheckinRecord.user_id == ua.id).count() == 1
+
+
+def test_移除后再加回来_接着用原来那一行(client, admin, db, two_pos_act):
+    act, (_a, _b), (pa, pb), _who = two_pos_act
+    d = make_group(client, admin, act, [pa.id, pb.id])
+    assert set_members(client, admin, d["id"], [pb.id]).json()["ok"]
+    assert set_members(client, admin, d["id"], [pa.id, pb.id]).json()["ok"]
+    db.expire_all()
+    rows = (db.query(CheckinTask)
+            .filter(CheckinTask.code_group == d["code_group"]).all())
+    assert len(rows) == 2 and all(x.removed_at is None and x.active for x in rows)
+
+
+def test_重新开启整张码不会把移除的项也打开(client, admin, db, two_pos_act):
+    act, (_a, _b), (pa, pb), _who = two_pos_act
+    d = make_group(client, admin, act, [pa.id, pb.id])
+    assert set_members(client, admin, d["id"], [pb.id]).json()["ok"]
+    keep = d["tasks"][1]["id"]
+    for want in (False, True):
+        assert client.patch(f"/api/staff/checkin-tasks/{keep}", headers=admin,
+                            json={"active": want}).status_code == 200
+    db.expire_all()
+    removed = db.get(CheckinTask, d["id"])
+    assert removed.removed_at is not None and not removed.active
