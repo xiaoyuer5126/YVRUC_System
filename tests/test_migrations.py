@@ -299,16 +299,15 @@ def _old_shape(session):
             user_id=users[3].id, position_id=None,
             status="applied", joined_at=now())
 
-    whole = CheckinTask(id=uid("tsk"), activity_id=act.id, shift_id=g.id,
-                        period_id=periods[0].id, mode="shift", token="AAA111",
-                        created_by=users[0].id,
-                        valid_from=periods[0].start_time,
-                        valid_to=periods[0].end_time)
-    session.add(whole)
-    session.add(CheckinTask(id=uid("tsk"), activity_id=act.id, shift_id=g.id,
-                            period_id=periods[1].id, position_id=moved_b.id,
-                            mode="position", token="BBB222",
-                            created_by=users[0].id))
+    # 签到码表后来也加过列（removed_at），同样按旧库里有的列插
+    whole = old_row(session, CheckinTask, id=uid("tsk"), activity_id=act.id,
+                    shift_id=g.id, period_id=periods[0].id, mode="shift",
+                    token="AAA111", created_by=users[0].id,
+                    valid_from=periods[0].start_time,
+                    valid_to=periods[0].end_time)
+    old_row(session, CheckinTask, id=uid("tsk"), activity_id=act.id,
+            shift_id=g.id, period_id=periods[1].id, position_id=moved_b.id,
+            mode="position", token="BBB222", created_by=users[0].id)
     session.flush()
     session.add(CheckinGeo(id=uid("geo"), task_id=whole.id, lat=39.9, lng=116.3,
                            radius_m=100, set_by=users[0].id))

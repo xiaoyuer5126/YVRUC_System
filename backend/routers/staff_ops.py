@@ -397,7 +397,7 @@ def set_members(task_id: str, body: MembersBody,
     - 至少留一项。
     """
     task = db.get(CheckinTask, task_id)
-    if task is None or task.removed_at is not None:
+    if task is None:
         raise HTTPException(404, "签到码不存在")
     ensure_activity_manager(db, user, task.activity_id)
     act = _act(db, task.activity_id)

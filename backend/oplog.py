@@ -271,6 +271,7 @@ LABELS = {
     'hours_segment_anchor': '指定时长计入的岗位',
     'request_unlock': '提交时长修改审批',
     'toggle_task': '修改签到码',
+    'set_members': '调整签到对象',
     'batch_op': '手动签到/签退',
     'set_geo': '设置定位签到',
     'clear_geo': '设置扫码签到',
