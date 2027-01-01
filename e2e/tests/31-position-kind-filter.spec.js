@@ -62,27 +62,6 @@ test.beforeAll(async () => {
   await enroll(stu, posts.mine)
 })
 
-
-async function shot(page, name) {  // 临时：把截图打进日志（CI 机器没有中文字体，现挂一份）
-  // 页面的 CSP 只许同源样式和字体：CSS 内联进去，字体文件走同源地址、由这里代取
-  const css = await (await fetch('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;600&display=block',
-    { headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36' } })).text()
-  await page.route('**/__gf/**', async r => {
-    const u = decodeURIComponent(r.request().url().split('/__gf/')[1])
-    const f = await fetch(u)
-    await r.fulfill({ body: Buffer.from(await f.arrayBuffer()), contentType: 'font/woff2' })
-  })
-  const local = css.replace(/url\((https:\/\/fonts\.gstatic\.com[^)]+)\)/g, (_, u) => `url(/__gf/${encodeURIComponent(u)})`)
-  await page.addStyleTag({ content: local + " * { font-family: 'Noto Sans SC', sans-serif !important; }" })
-  await page.waitForTimeout(2000)
-  await page.evaluate(() => document.fonts.ready)
-  await page.locator('.toolbar').evaluate(el => el.scrollIntoView({ block: 'start' }))
-  await page.waitForTimeout(500)
-  await page.evaluate(() => document.fonts.ready)
-  const b = (await page.screenshot({ type: 'jpeg', quality: 70 })).toString('base64')
-  for (let i = 0; i < b.length; i += 4000) console.log(`SHOT ${name} ${i / 4000} ${b.slice(i, i + 4000)}`)
-}
-
 /** 三个勾选按钮之一。「不可报名」里含「可报名」，按整段文字认 */
 const kind = (page, label) => page.locator('[data-test="kind-filter"] .el-checkbox-button')
   .filter({ hasText: new RegExp(`^\\s*${label} \\d+\\s*$`) })
@@ -94,7 +73,6 @@ test('电脑：三类各自勾选，至少留一个；本人报上的岗位始�
   await expect(kind(page, '仅候补')).toHaveText(/仅候补 1/)
   await expect(kind(page, '不可报名')).toHaveText(/不可报名 1/)
   await expect(page.locator('[data-test="kind-filter"] .el-checkbox-button.is-checked')).toHaveCount(3)
-  await shot(page, 'desktop-all')
   // 按钮和分类是同一套判断
   await expect(positionRow(page, names.open).getByRole('button', { name: '选中' })).toBeEnabled()
   await expect(positionRow(page, names.wait).getByRole('button', { name: '候补' })).toBeEnabled()
@@ -104,7 +82,6 @@ test('电脑：三类各自勾选，至少留一个；本人报上的岗位始�
   await expect(positionRow(page, names.open)).toHaveCount(0)
   await expect(positionRow(page, names.wait)).toBeVisible()
   await expect(positionRow(page, names.mine)).toBeVisible()
-  await shot(page, 'desktop-filtered')
 
   await kind(page, '仅候补').click()
   await expect(positionRow(page, names.wait)).toHaveCount(0)
@@ -138,7 +115,6 @@ test('手机：只看仅候补；岗位暂停后刷新跟着挪类，一个不�
   await expect(card(names.open)).toHaveCount(0)
   await expect(card(names.full)).toHaveCount(0)
   await expect(card(names.mine)).toHaveCount(0)
-  await shot(page, 'phone-wait')
 
   await api(admin, 'POST', `/api/staff/posts/${posts.wait.id}/pause`, { paused: true }, 'admin')
   await page.getByRole('button', { name: '刷新' }).first().click()
@@ -146,13 +122,4 @@ test('手机：只看仅候补；岗位暂停后刷新跟着挪类，一个不�
   await expect(kind(page, '不可报名')).toHaveText(/不可报名 3/)
   await expect(card(names.wait)).toHaveCount(0)
   await expect(page.getByText('没有符合所选类别的岗位')).toBeVisible()
-  await shot(page, 'phone-empty')
-})
-
-test('临时：手机全貌截图', async ({ asUser }) => {
-  const page = await asUser(stu)
-  await page.setViewportSize(PHONE)
-  await page.goto(`/activity/${actId}`)
-  await expect(kind(page, '可报名')).toBeVisible()
-  await shot(page, 'phone-all')
 })
