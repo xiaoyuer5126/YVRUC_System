@@ -62,6 +62,12 @@ test.beforeAll(async () => {
   await enroll(stu, posts.mine)
 })
 
+
+async function shot(page, name) {  // 临时：把截图打进日志
+  const b = (await page.screenshot({ fullPage: true, type: 'jpeg', quality: 60 })).toString('base64')
+  for (let i = 0; i < b.length; i += 4000) console.log(`SHOT ${name} ${i / 4000} ${b.slice(i, i + 4000)}`)
+}
+
 /** 三个勾选按钮之一。「不可报名」里含「可报名」，按整段文字认 */
 const kind = (page, label) => page.locator('[data-test="kind-filter"] .el-checkbox-button')
   .filter({ hasText: new RegExp(`^\\s*${label} \\d+\\s*$`) })
@@ -73,6 +79,7 @@ test('电脑：三类各自勾选，至少留一个；本人报上的岗位始�
   await expect(kind(page, '仅候补')).toHaveText(/仅候补 1/)
   await expect(kind(page, '不可报名')).toHaveText(/不可报名 1/)
   await expect(page.locator('[data-test="kind-filter"] .el-checkbox-button.is-checked')).toHaveCount(3)
+  await shot(page, 'desktop-all')
   // 按钮和分类是同一套判断
   await expect(positionRow(page, names.open).getByRole('button', { name: '选中' })).toBeEnabled()
   await expect(positionRow(page, names.wait).getByRole('button', { name: '候补' })).toBeEnabled()
@@ -82,6 +89,7 @@ test('电脑：三类各自勾选，至少留一个；本人报上的岗位始�
   await expect(positionRow(page, names.open)).toHaveCount(0)
   await expect(positionRow(page, names.wait)).toBeVisible()
   await expect(positionRow(page, names.mine)).toBeVisible()
+  await shot(page, 'desktop-filtered')
 
   await kind(page, '仅候补').click()
   await expect(positionRow(page, names.wait)).toHaveCount(0)
@@ -115,6 +123,7 @@ test('手机：只看仅候补；岗位暂停后刷新跟着挪类，一个不�
   await expect(card(names.open)).toHaveCount(0)
   await expect(card(names.full)).toHaveCount(0)
   await expect(card(names.mine)).toHaveCount(0)
+  await shot(page, 'phone-wait')
 
   await api(admin, 'POST', `/api/staff/posts/${posts.wait.id}/pause`, { paused: true }, 'admin')
   await page.getByRole('button', { name: '刷新' }).first().click()
@@ -122,4 +131,13 @@ test('手机：只看仅候补；岗位暂停后刷新跟着挪类，一个不�
   await expect(kind(page, '不可报名')).toHaveText(/不可报名 3/)
   await expect(card(names.wait)).toHaveCount(0)
   await expect(page.getByText('没有符合所选类别的岗位')).toBeVisible()
+  await shot(page, 'phone-empty')
+})
+
+test('临时：手机全貌截图', async ({ asUser }) => {
+  const page = await asUser(stu)
+  await page.setViewportSize(PHONE)
+  await page.goto(`/activity/${actId}`)
+  await expect(kind(page, '可报名')).toBeVisible()
+  await shot(page, 'phone-all')
 })
