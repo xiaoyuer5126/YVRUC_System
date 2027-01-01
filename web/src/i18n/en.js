@@ -167,6 +167,10 @@ export default {
   '以下岗位供报名参考，提交申请后负责人安排录取。':
     'For reference only. The organizer assigns positions to selected volunteers.',
   '按岗位看': 'By position',
+  '可报名 {0}': 'Open {0}',
+  '仅候补 {0}': 'Waitlist only {0}',
+  '不可报名 {0}': 'Closed {0}',
+  '没有符合所选类别的岗位': 'No positions in the selected categories.',
   '报名只锁定时段；岗位在报名截止后统一分配。':
     'Signing up reserves the time only. Positions are assigned after sign-up closes.',
   '暂不选岗位 · 由负责人后续统一分配': 'No position yet · assigned by the organizer later',

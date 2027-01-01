@@ -239,6 +239,13 @@
         <el-radio-button value="time">{{ t('按时间看') }}</el-radio-button>
         <el-radio-button value="role">{{ t('按岗位看') }}</el-radio-button>
       </el-radio-group>
+      <!-- 按报名按钮的状态分三类，各自勾选；至少留一个勾着（min=1） -->
+      <el-checkbox-group v-if="showKinds" v-model="kinds" :min="1" size="small"
+                         data-test="kind-filter">
+        <el-checkbox-button v-for="k in KINDS" :key="k.value" :value="k.value">
+          {{ t(k.label, [kindCount[k.value]]) }}
+        </el-checkbox-button>
+      </el-checkbox-group>
     </div>
 
     <!-- 窄屏：竖排卡片。手机上选岗位是最要紧的动作，按钮直接铺开 -->
@@ -280,6 +287,7 @@
           </div>
         </el-card>
       </template>
+      <div v-if="items.length && !cardRows.length" class="dim kind-empty">{{ t('没有符合所选类别的岗位') }}</div>
       <div v-if="showPickRule" class="dim">{{ PICK_RULE }}</div>
     </div>
 
@@ -288,7 +296,8 @@
          每条岗位下面挂它要参加的培训/彩排 -->
     <el-card v-else-if="items.length" shadow="never">
       <el-table :data="tableRows" row-key="key" :span-method="rowSpan"
-                :row-class-name="rowClass" size="small" border>
+                :row-class-name="rowClass" :empty-text="t('没有符合所选类别的岗位')"
+                size="small" border>
         <el-table-column :label="t('岗位')" min-width="170">
           <template #default="{ row }">
             <div v-if="row.type === 'training'" class="att-list att-in-row">
@@ -540,6 +549,7 @@ import { loadRules, rules } from '../composables/platformRules'
 import { useCloseGuard } from '../composables/closeGuard'
 import { Bell, BellFilled, Clock, Warning } from '@element-plus/icons-vue'
 import { posName, t, tTags, tTime } from '../i18n'
+import { positionKind } from '../composables/positionState'
 
 const route = useRoute()
 const router = useRouter()
@@ -671,11 +681,41 @@ const items = computed(() => {
                             || a.name.localeCompare(b.name, 'zh'))
 })
 
+/** 「可报名 / 仅候补 / 不可报名」筛选。分类和报名按钮用同一个函数
+ * （positionKind），按钮显示什么、它就归哪一类；名额实时刷新后跟着挪类。
+ * 本人报上、候补中、待确认的那条不归任何一类，怎么勾都显示。
+ * 每次进页面都是三类全勾，不记上次的选择。 */
+const KINDS = [
+  { value: 'open', label: '可报名 {0}' },
+  { value: 'wait', label: '仅候补 {0}' },
+  { value: 'closed', label: '不可报名 {0}' },
+]
+const kinds = ref(KINDS.map(k => k.value))
+// 报名后筛选的活动、老师视角：按钮全是灰的，分类没有意义
+const showKinds = computed(() => !isTeacher.value && act.value?.recruit_mode !== 'screened')
+const kindOf = it => positionKind(it.g, it.p, enrollCtx)
+const kindCount = computed(() => {
+  const n = { open: 0, wait: 0, closed: 0 }
+  for (const it of items.value) {
+    const k = kindOf(it)
+    if (k in n) n[k] += 1
+  }
+  return n
+})
+/** 筛过之后列出来的岗位；两种看法、表格和卡片都从它排 */
+const shown = computed(() => {  // vuecheck: script-only
+  if (!showKinds.value) return items.value
+  return items.value.filter(it => {
+    const k = kindOf(it)
+    return k === 'mine' || kinds.value.includes(k)
+  })
+})
+
 /** 按岗位看：同名的普通岗位合成一组（可以分别报的几个时段），统一分配各自一组。
  * 组之间按组名排（统一分配的按它的叫法），组内各时段仍按时间。 */
 const roles = computed(() => {  // vuecheck: script-only（表格行与卡片由它排出）
   const by = new Map()
-  for (const it of items.value) {
+  for (const it of shown.value) {
     const k = it.assign ? `assign:${it.g.id}` : `post:${it.name}`
     if (!by.has(k)) by.set(k, { key: k, name: it.name, slots: [] })
     by.get(k).slots.push(it)
@@ -726,7 +766,7 @@ function roleLayout(r) {
 const tableRows = computed(() => {
   if (detailView.value === 'time') {
     const rows = []
-    for (const it of [...items.value].sort((a, b) => a.g.start_time.localeCompare(b.g.start_time))) {
+    for (const it of [...shown.value].sort((a, b) => a.g.start_time.localeCompare(b.g.start_time))) {
       rows.push({ type: 'slot', key: it.key, it, name: it.name, count: 1 })
       for (const tr of callsOf(it)) {
         rows.push({ type: 'training', key: `${it.key}:${tr.id}`, tr, here: attends(it) })
@@ -905,9 +945,10 @@ function enrollText(g) {
   return t(g.remaining > 0 ? '立即报名' : '加入候补')
 }
 // 岗位的报名按钮（PositionAction）在几种视角里共用，动作和状态从这里给
-provide('enrollCtx', { deadlineTs, confirmPromo, cancelEnroll, canCancel, queuedShift,
-                       queuedHere, openFor, doEnroll, enrollText, closedText, paused,
-                       queueNote: QUEUE_NOTE })
+const enrollCtx = { deadlineTs, confirmPromo, cancelEnroll, canCancel, queuedShift,
+                    queuedHere, openFor, doEnroll, enrollText, closedText, paused,
+                    queueNote: QUEUE_NOTE }
+provide('enrollCtx', enrollCtx)
 
 /** 点岗位名：普通岗位看岗位详情，统一分配看这一批的人数与说明 */
 function showDetail(it) {
@@ -1168,6 +1209,7 @@ const openProfileDialog = () => profileDialog.value.open(true)
 
 <style scoped>
 .pick-rule { margin-top: 12px; }
+.kind-empty { padding: 24px 0; text-align: center; }
 /* 页头：宽屏标题与标签同一行，窄屏标签落到下一行 */
 .hd-title { font-weight: 600; }
 .hd-tags { display: inline-flex; gap: 8px; margin-left: 12px; vertical-align: middle; }

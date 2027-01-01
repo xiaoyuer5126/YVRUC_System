@@ -1,10 +1,11 @@
 <!-- 一个岗位的报名动作：选中 / 候补 / 退选 / 确认转正，以及为什么点不了。
      手机的岗位卡片、桌面的岗位表、按时间看和按岗位看共用这一份：规则只写一处，
      几种视角下按钮状态一定一致。报名、退选这些动作和「我报了哪」的状态由活动
-     详情页 provide('enrollCtx') 给进来，这里只决定显示哪一种。 -->
+     详情页 provide('enrollCtx') 给进来；显示哪一种由 positionState 算，详情页的
+     「可报名 / 仅候补 / 不可报名」筛选用的是同一个函数。 -->
 <template>
   <div class="pa">
-    <template v-if="mine">
+    <template v-if="state === 'mine'">
       <template v-if="mine.status === 'pending_confirm'">
         <el-countdown format="HH:mm:ss" :value="ctx.deadlineTs(g)" />
         <el-button type="primary" size="small" :disabled="ctx.paused.value"
@@ -24,26 +25,27 @@
       </template>
     </template>
     <!-- 统一分配：报名只从「待分配」进，真实岗位由负责人分 -->
-    <span v-else-if="g.needs_assign && !s.is_placeholder" class="dim">{{ t('由负责人分配') }}</span>
-    <span v-else-if="g.my_enrollment" class="dim">{{ takenText }}</span>
-    <el-button v-else-if="ctx.queuedShift(g)" size="small" disabled
+    <span v-else-if="state === 'assigned'" class="dim">{{ t('由负责人分配') }}</span>
+    <span v-else-if="state === 'taken'" class="dim">{{ takenText }}</span>
+    <el-button v-else-if="state === 'queued'" size="small" disabled
                :loading="ctx.queuedHere(g, s)">
       {{ ctx.queuedHere(g, s) ? t('排队中…') : t(s.remaining > 0 ? '选中' : '候补') }}
     </el-button>
-    <el-button v-else-if="s.eligible === false" size="small" disabled>{{ t('不符合条件') }}</el-button>
-    <el-button v-else-if="ctx.paused.value || g.enroll_paused || s.enroll_paused"
-               size="small" disabled>{{ t('报名暂停') }}</el-button>
+    <el-button v-else-if="state === 'ineligible'" size="small" disabled>{{ t('不符合条件') }}</el-button>
+    <el-button v-else-if="state === 'paused'" size="small" disabled>{{ t('报名暂停') }}</el-button>
     <!-- 和本活动已报的岗位撞上（报名时会被拦）：文字照旧、灰着点不了。
          电脑上悬停说原因；手机没有悬停，点一下弹出同一句。按钮本身禁用后收不到
          点击，所以点击落在外面这层 span 上 -->
-    <el-tooltip v-else-if="ctx.openFor(g) && g.my_clash" :content="g.my_clash"
+    <el-tooltip v-else-if="state === 'clash'" :content="g.my_clash"
                 placement="top" :disabled="narrow">
       <span class="pa-clash" data-test="clash" @click="narrow && ElMessage.info(g.my_clash)">
         <el-button size="small" plain disabled>{{ enrollLabel }}</el-button>
       </span>
     </el-tooltip>
+    <!-- 名额和候补都满：文字照旧、灰着点不了，报了也会被拒 -->
+    <el-button v-else-if="state === 'full'" size="small" plain disabled>{{ enrollLabel }}</el-button>
     <!-- 满员只能候补：橙色描边，和报上后「候补第 N 位」的标签同色，跟「选中」分得开 -->
-    <el-button v-else-if="ctx.openFor(g)" size="small" plain
+    <el-button v-else-if="state === 'enroll' || state === 'waitlist'" size="small" plain
                :type="!s.is_placeholder && s.remaining <= 0 ? 'warning' : 'primary'"
                @click="ctx.doEnroll(g, s)">
       {{ enrollLabel }}
@@ -61,6 +63,7 @@ import { computed, inject } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useNarrow } from '../composables/useNarrow'
 import { posName, t, tTags } from '../i18n'
+import { positionState } from '../composables/positionState'
 
 const props = defineProps({
   g: { type: Object, required: true },        // 岗位自带的场次，或一批统一分配
@@ -73,6 +76,7 @@ const narrow = useNarrow()
 const enrollLabel = computed(() => t(props.s.is_placeholder ? ctx.enrollText(props.g)
   : props.s.remaining > 0 ? '选中' : '候补'))
 
+const state = computed(() => positionState(props.g, props.s, ctx))
 const mine = computed(() => (props.g.my_enrollment
   && props.g.my_enrollment.position_id === props.s.id ? props.g.my_enrollment : null))
 // 同一批统一分配里已经报了别的（还没分到岗位，或分到了另一个）
