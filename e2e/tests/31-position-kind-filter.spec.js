@@ -53,9 +53,10 @@ test.beforeAll(async () => {
   const [filler, a, b] = [pool.at(-8), pool.at(-7), pool.at(-6)].map(u => u.student_id)
   stu = a
   other = b
-  // filler 占掉候补岗和满员岗的唯一名额；stu 报上「我的岗」（满员、不设候补）
+  // filler 占掉候补岗和满员岗的唯一名额；stu 报上「我的岗」（满员、不设候补）。
+  // 用例失败重试时 beforeAll 会再建一个同时段的活动，跨活动冲突直接确认
   const enroll = async (who, p) => api(await login(who), 'POST',
-    `/api/activities/${id}/shifts/${p.shift_id}/enroll`, { position_id: p.id })
+    `/api/activities/${id}/shifts/${p.shift_id}/enroll`, { position_id: p.id, confirm_conflict: true })
   await enroll(filler, posts.wait)
   await enroll(filler, posts.full)
   await enroll(stu, posts.mine)
@@ -87,9 +88,9 @@ test('电脑：三类各自勾选，至少留一个；本人报上的岗位始�
   await expect(positionRow(page, names.full)).toBeVisible()
   await expect(positionRow(page, names.mine)).toBeVisible()
 
-  // 最后一个勾点不掉
-  await kind(page, '不可报名').click()
+  // 最后一个勾点不掉：只剩它时它就灰着点不了
   await expect(kind(page, '不可报名')).toHaveClass(/is-checked/)
+  await expect(kind(page, '不可报名')).toHaveClass(/is-disabled/)
   await expect(positionRow(page, names.full)).toBeVisible()
 
   // 按岗位看用的是同一份筛选
