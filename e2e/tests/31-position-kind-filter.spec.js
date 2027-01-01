@@ -63,8 +63,13 @@ test.beforeAll(async () => {
 })
 
 
-async function shot(page, name) {  // 临时：把截图打进日志
-  const b = (await page.screenshot({ fullPage: true, type: 'jpeg', quality: 60 })).toString('base64')
+async function shot(page, name) {  // 临时：把截图打进日志（CI 机器没有中文字体，现挂一份）
+  await page.addStyleTag({ content: "@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;600&display=block'); * { font-family: 'Noto Sans SC', sans-serif !important; }" })
+  await page.waitForTimeout(3000)
+  await page.evaluate(() => document.fonts.ready)
+  await page.locator('.toolbar').evaluate(el => el.scrollIntoView({ block: 'start' }))
+  await page.waitForTimeout(300)
+  const b = (await page.screenshot({ type: 'jpeg', quality: 70 })).toString('base64')
   for (let i = 0; i < b.length; i += 4000) console.log(`SHOT ${name} ${i / 4000} ${b.slice(i, i + 4000)}`)
 }
 
