@@ -63,7 +63,7 @@ test.beforeAll(async () => {
 })
 
 /** 三个勾选按钮之一。「不可报名」里含「可报名」，按整段文字认 */
-const kind = (page, label) => page.locator('[data-test="kind-filter"] .el-checkbox-button')
+const kind = (page, label) => page.locator('[data-test="kind-filter"] .el-checkbox')
   .filter({ hasText: new RegExp(`^\\s*${label} \\d+\\s*$`) })
 
 test('电脑：三类各自勾选，至少留一个；本人报上的岗位始终显示', async ({ asUser }) => {
@@ -72,7 +72,7 @@ test('电脑：三类各自勾选，至少留一个；本人报上的岗位始�
   await expect(kind(page, '可报名')).toHaveText(/可报名 1/)
   await expect(kind(page, '仅候补')).toHaveText(/仅候补 1/)
   await expect(kind(page, '不可报名')).toHaveText(/不可报名 1/)
-  await expect(page.locator('[data-test="kind-filter"] .el-checkbox-button.is-checked')).toHaveCount(3)
+  await expect(page.locator('[data-test="kind-filter"] .el-checkbox.is-checked')).toHaveCount(3)
   // 按钮和分类是同一套判断
   await expect(positionRow(page, names.open).getByRole('button', { name: '选中' })).toBeEnabled()
   await expect(positionRow(page, names.wait).getByRole('button', { name: '候补' })).toBeEnabled()

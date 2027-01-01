@@ -239,12 +239,12 @@
         <el-radio-button value="time">{{ t('按时间看') }}</el-radio-button>
         <el-radio-button value="role">{{ t('按岗位看') }}</el-radio-button>
       </el-radio-group>
-      <!-- 按报名按钮的状态分三类，各自勾选；至少留一个勾着（min=1） -->
+      <!-- 按报名按钮的状态分三类，复选框各自勾选；至少留一个勾着（min=1） -->
       <el-checkbox-group v-if="showKinds" v-model="kinds" :min="1" size="small" class="kind-filter"
                          data-test="kind-filter">
-        <el-checkbox-button v-for="k in KINDS" :key="k.value" :value="k.value">
+        <el-checkbox v-for="k in KINDS" :key="k.value" :value="k.value">
           {{ t(k.label, [kindCount[k.value]]) }}
-        </el-checkbox-button>
+        </el-checkbox>
       </el-checkbox-group>
     </div>
 
@@ -1210,11 +1210,15 @@ const openProfileDialog = () => profileDialog.value.open(true)
 <style scoped>
 .pick-rule { margin-top: 12px; }
 .kind-empty { padding: 24px 0; text-align: center; }
+/* 复选框和左边的看法切换隔开一点；一排放不下时各自换行 */
+.kind-filter { display: inline-flex; flex-wrap: wrap; margin-left: 8px; }
+.kind-filter :deep(.el-checkbox) { margin-right: 16px; }
 /* 只剩一个勾时 Element 会把它置灰，看着像没勾；照旧显示成勾上的样子 */
-.kind-filter :deep(.el-checkbox-button.is-checked.is-disabled .el-checkbox-button__inner) {
-  background: var(--el-color-primary); border-color: var(--el-color-primary); color: #fff;
-  box-shadow: -1px 0 0 0 var(--el-color-primary-light-7);
+.kind-filter :deep(.el-checkbox.is-checked.is-disabled .el-checkbox__inner) {
+  background: var(--el-color-primary); border-color: var(--el-color-primary);
 }
+.kind-filter :deep(.el-checkbox.is-checked.is-disabled .el-checkbox__inner::after) { border-color: #fff; }
+.kind-filter :deep(.el-checkbox.is-disabled .el-checkbox__label) { color: var(--el-text-color-regular); }
 /* 页头：宽屏标题与标签同一行，窄屏标签落到下一行 */
 .hd-title { font-weight: 600; }
 .hd-tags { display: inline-flex; gap: 8px; margin-left: 12px; vertical-align: middle; }
